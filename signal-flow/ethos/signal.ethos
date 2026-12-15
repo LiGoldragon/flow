@@ -188,20 +188,22 @@
 ; compose Error and never reaches Flow. A Done naming the task closes it; a
 ; Done naming no open task is refused NoOpenTask.
 ;
-; Restart closes a live flow's harness and resumes the same native session
-; in a new pane, keeping its FlowId, session, Model and transcript, with the
+; HarnessReset names a faculty, closes its live flow's harness and resumes
+; the same native session in a new pane, keeping its FlowId, Model and transcript, with the
 ; current launch configuration, modules and hooks of its Address aimed at
 ; this Nexus, and no prompt typed. Anybody may restart a flow, as anybody
 ; may refresh one. A Claude flow resumes its session with --resume; a Codex
 ; flow's TUI resumes its thread through the app-server, which keeps it. A
-; resting seat is restarted at once; a working one answers RestartQueued,
+; resting seat is restarted at once; a working one answers HarnessResetQueued,
 ; the restart recorded and carried out at its next idle event, as a
 ; refresh is, its background work ended; Interrupt forces that event. The
-; last flow of an Asleep metaflow has no harness to close: Restart answers
+; last flow of an Asleep metaflow has no harness to close: HarnessReset answers
 ; Asleep and does nothing. A past flow is Unsupported.
 ; While its restart is under way the flow's Address is held: a Send queues,
-; and the queue is handed to the resumed seat once it is bound. Restarted
-; names the flow, resumed and bound. A refusal names why: UnknownFlow,
+; and the queue is handed to the resumed seat once it is bound. HarnessResetCompleted
+; names the flow, resumed and bound. UnknownFaculty names an unresolved
+; faculty; NoSeat names a faculty with no incumbent or previous seat.
+; Further refusals name the selected flow: UnknownFlow,
 ; NoHeldSession (no native session recorded), TranscriptAbsent, Busy (a
 ; launch, wake, hand-over or restart is under way for it), CloseRefused
 ; (the old harness was not shown closed), ResumeRefused (the resume or its
@@ -466,7 +468,7 @@ Signal
   Rehearse.LaunchRequest
   BindSeat.{ Address SeatPane }
   Adopt.{ Address SeatPane NativeSessionId }
-  Restart.FlowId
+  HarnessReset.Faculty
   Keep.{ Address Section }
   Drop.{ Address Title }
   Glance.Address
@@ -520,7 +522,7 @@ Signal
   Rehearsed.Command
   SeatBound.FlowId
   Adopted.FlowId
-  Restarted.FlowId
+  HarnessResetCompleted.FlowId
   Kept.{ Address Title Touch }
   Dropped.{ Address Title Touch }
   Glanced.⟦ Heading ⟧
@@ -552,7 +554,7 @@ Signal
   Refused.Refusal
   SendRefused.VisibleRefusal
   Failed.VisibleSendFailure
-  RestartRefused.RestartRefusal
+  HarnessResetRefused.HarnessResetRefusal
   KeepRefused.HandoverRefusal
   DropRefused.HandoverRefusal
   GlanceRefused.HandoverRefusal
@@ -571,7 +573,7 @@ Signal
   SilenceRejected.RequestRejection
   AnswerRejected.AnswerRejection
   CloseRequestRejected.RequestRejection
-  RestartQueued.FlowId
+  HarnessResetQueued.FlowId
   ReapPending
   HandoverPending
   HandoverSuperseded
@@ -858,11 +860,11 @@ Signal
                      SuccessorUnconfirmed              ; the successor's launch is pending or ambiguous past the confirmation wait
                      CallerNotCurrent.{ FlowId Option<FlowId> } ]   ; the caller's own flow, then the flow its Address is Awake as, None when Asleep
   RecipientResolutionRejection.[ UnknownFlow FlowUnavailable ]
-  ; Restarting: a restart step runs for the flow now. SpawnUnproven: the
+  ; HarnessResetting: a restart step runs for the flow now. SpawnUnproven: the
   ; flow's interrupted restart may have started a harness that Flow cannot
   ; show stopped; the restart stays Interrupted.
-  StopRejection.[ UnknownFlow AlreadyStopped RouteUnavailable CloseRefused PersistenceRefused Restarting SpawnUnproven ]
-  RestartRefusal.[ UnknownFlow.FlowId
+  StopRejection.[ UnknownFlow AlreadyStopped RouteUnavailable CloseRefused PersistenceRefused HarnessResetting SpawnUnproven ]
+  HarnessResetRefusal.[ UnknownFlow.FlowId
                    NoHeldSession.FlowId
                    TranscriptAbsent.FlowId
                    Busy.FlowId
@@ -871,7 +873,9 @@ Signal
                    Interrupted.FlowId
                    Unsupported.FlowId
                    Asleep.FlowId
-                   ToolCatalogRefused.{ FlowId ToolCatalogRefusal } ]
+                   ToolCatalogRefused.{ FlowId ToolCatalogRefusal }
+                   UnknownFaculty.Faculty
+                   NoSeat.Faculty ]
   Replaced.{ FlowId Launched }
   ReplaceRejection.[ PredecessorAbsent
                      UnknownPredecessor

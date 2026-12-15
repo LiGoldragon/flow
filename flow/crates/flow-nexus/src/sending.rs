@@ -21,12 +21,12 @@ use crate::generated::operation::{Failed_Data, Operation, Outcome};
 use crate::harness_command::{
     HarnessCommandResources, RehearsesHarnessResources, RendersShellCommand,
 };
+use crate::harness_reset::ReadsHarnessResetCustody;
 use crate::herdr::ReadsHerdrPanes;
 use crate::herdr::launch::ClaimsNativeIdentity;
 use crate::herdr::launch::ConstructsHarnessCommand;
 use crate::launching::ReadsHarnessArguments;
 use crate::performing::Performs;
-use crate::restarting::ReadsRestartCustody;
 use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::effort_configuration::ReadsEffort;
@@ -464,15 +464,15 @@ impl SendsRequests for RunningNexus {
         if node.flow_lifecycle != FlowLifecycle::Active {
             return Ok(None);
         }
-        use crate::store::restart::RecordsRestarts;
+        use crate::store::harness_reset::RecordsHarnessResets;
         use crate::waking::HoldsWakingMetaflows;
-        if let Some(record) = self.store.restart_record(&flow_id.0)? {
-            // An explicitly running Restart holds admission through its
+        if let Some(record) = self.store.harness_reset_record(&flow_id.0)? {
+            // An explicitly running HarnessReset holds admission through its
             // native gap. Cold records cannot stand in for that authority.
-            if self.restarting.is_waking(address) {
+            if self.harness_reset.is_waking(address) {
                 return Ok(Some(flow_id));
             }
-            if !self.legacy_restart_recipient(&record) {
+            if !self.legacy_harness_reset_recipient(&record) {
                 return Ok(None);
             }
         }
@@ -1731,7 +1731,7 @@ impl AdoptsSeat for RunningNexus {
             Ok(Some(_)) => return Output::Down(address),
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
         }
-        if !matches!(self.unresolved_restart_at(&address), Ok(false)) {
+        if !matches!(self.unresolved_harness_reset_at(&address), Ok(false)) {
             return Output::Refused(Refusal::Locked);
         }
         let pane = crate::caller::CallerPane {
@@ -2003,7 +2003,10 @@ impl CompletesDirectSends for RunningNexus {
         // A restart holds the Address: the request queues for the resumed seat.
         if !matches!(self.store.address_hold(flow_id), Ok(None))
             || !matches!(
-                crate::store::restart::RecordsRestarts::restart_record(&*self.store, flow_id),
+                crate::store::harness_reset::RecordsHarnessResets::harness_reset_record(
+                    &*self.store,
+                    flow_id
+                ),
                 Ok(None)
             )
         {

@@ -26,7 +26,7 @@ use crate::socket_link::{
     CodexSocketBinding, DeclaresCodexSocketBinding, LinksOrdinarySocket, NamesShellSocket,
 };
 use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
-use meta_signal_flow::{RestartFailure, RestartRecord};
+use meta_signal_flow::{HarnessResetFailure, HarnessResetRecord};
 use signal_flow::ComposedLaunch;
 use std::{
     fs,
@@ -137,9 +137,9 @@ pub(crate) trait RefreshesCodexThread {
     /// file made and not yet bound. A refusal leaves nothing behind.
     fn composed_codex_refresh(
         &self,
-        record: &RestartRecord,
+        record: &HarnessResetRecord,
         launch: &ComposedLaunch,
-    ) -> Result<CodexRefresh, RestartFailure>;
+    ) -> Result<CodexRefresh, HarnessResetFailure>;
     /// The binding written, the stored configuration replaced, and the
     /// thread resumed with it until the app-server runs the new clients, or
     /// refused naming the configuration it did not apply. The thread has no
@@ -147,18 +147,18 @@ pub(crate) trait RefreshesCodexThread {
     /// returned subscription until the replacement TUI takes over.
     fn applied_codex_refresh(
         &self,
-        record: &RestartRecord,
+        record: &HarnessResetRecord,
         refresh: CodexRefresh,
-    ) -> Result<CodexUserItemSubscription, RestartFailure>;
+    ) -> Result<CodexUserItemSubscription, HarnessResetFailure>;
 }
 
 impl RefreshesCodexThread for RunningNexus {
     fn composed_codex_refresh(
         &self,
-        record: &RestartRecord,
+        record: &HarnessResetRecord,
         launch: &ComposedLaunch,
-    ) -> Result<CodexRefresh, RestartFailure> {
-        let refused = |category: String| RestartFailure::ResumeRefused(category);
+    ) -> Result<CodexRefresh, HarnessResetFailure> {
+        let refused = |category: String| HarnessResetFailure::ResumeRefused(category);
         let flow_id = &record.flow_id.0;
         let adapter = self
             .flow_codex_adapter(flow_id, &launch.launch_profile.model_name.0)
@@ -194,10 +194,10 @@ impl RefreshesCodexThread for RunningNexus {
 
     fn applied_codex_refresh(
         &self,
-        record: &RestartRecord,
+        record: &HarnessResetRecord,
         refresh: CodexRefresh,
-    ) -> Result<CodexUserItemSubscription, RestartFailure> {
-        let refused = |reason: String| RestartFailure::ResumeRefused(reason);
+    ) -> Result<CodexUserItemSubscription, HarnessResetFailure> {
+        let refused = |reason: String| HarnessResetFailure::ResumeRefused(reason);
         let CodexRefresh {
             adapter,
             configuration,

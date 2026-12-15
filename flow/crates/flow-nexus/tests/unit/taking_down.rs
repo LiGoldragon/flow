@@ -1,9 +1,9 @@
 //! Address operations on the same synthetic Herdr and durable Memory that
-//! the Restart and fresh Start process fixtures use.
+//! the HarnessReset and fresh Start process fixtures use.
 
 use super::NexusFixture;
+use super::harness_reset::{SeatsHarnessResetWorld, settle_original_launch};
 use super::model::seat;
-use super::restarting::{SeatsRestartWorld, settle_original_launch};
 use super::waking::{
     FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, maintain_without_prompt,
     metaflow,
@@ -415,7 +415,7 @@ fn live_target_without_exact_birth_refuses_before_native_close() {
 #[test]
 fn asleep_legacy_address_with_live_bound_process_refuses_start() {
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(true);
+    let world = fixture.harness_reset_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
     maintain(&fixture, at.clone());
@@ -453,13 +453,13 @@ fn asleep_legacy_address_with_live_bound_process_refuses_start() {
 #[test]
 fn asleep_rebound_birth_missing_from_roster_still_blocks_start_and_take_down() {
     use super::MarkedProcess;
-    use super::restarting::born_at_route;
+    use super::harness_reset::born_at_route;
     use crate::herdr::ReadsHerdrPanes;
     use crate::store::RecordsFlowLifecycle;
-    use crate::store::restart::RecordsRestarts;
+    use crate::store::harness_reset::RecordsHarnessResets;
 
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(false);
+    let world = fixture.harness_reset_world(false);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
     maintain(&fixture, at.clone());
@@ -477,7 +477,7 @@ fn asleep_rebound_birth_missing_from_roster_still_blocks_start_and_take_down() {
         crate::herdr::PanePresence::Absent
     );
     assert_eq!(store.bound_process(&at).unwrap(), None);
-    assert_eq!(store.restart_record(&birth.flow_id.0).unwrap(), None);
+    assert_eq!(store.harness_reset_record(&birth.flow_id.0).unwrap(), None);
     assert_eq!(
         store.seat_birth(&birth.flow_id.0).unwrap(),
         Some(birth.clone())
@@ -511,7 +511,7 @@ fn asleep_rebound_birth_missing_from_roster_still_blocks_start_and_take_down() {
 #[test]
 fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crystals() {
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(true);
+    let world = fixture.harness_reset_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
     maintain(&fixture, at.clone());
@@ -578,7 +578,7 @@ fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crysta
     let record = fixture.nexus.store.down(&at).unwrap().unwrap();
     assert_eq!(record.phase, DownPhase::Down);
     assert_eq!(record.flow_id.as_ref(), Some(&old));
-    use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+    use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
     assert!(matches!(
         record
             .process
@@ -656,7 +656,7 @@ fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crysta
 #[test]
 fn refused_flow_ended_after_close_retries_without_a_second_native_close() {
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(true);
+    let world = fixture.harness_reset_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
     maintain(&fixture, at.clone());
@@ -814,18 +814,18 @@ enum CloseInterleave {
 /// The real attributed Claude SessionEnd reaches Record.Exited under dispatch
 /// while its pane is still owned and the original TakeDown Close is latched.
 fn take_down_with_session_end(interleave: CloseInterleave) {
-    use super::restarting::born_at_route;
+    use super::harness_reset::born_at_route;
     use super::send_tool::tool_call;
     use crate::event_wait::AwaitsDirectory;
     use crate::fixture_executable::{FixtureExecutable, InstallsScript};
     use crate::generated::memory::{SeatActivity, SeatStanding};
     use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome, Target};
+    use crate::harness_reset::FencesSeatEvents;
     use crate::herdr::{PanePresence, ReadsHerdrPanes};
     use crate::reporting::RecordsReports;
-    use crate::restarting::FencesSeatEvents;
     use crate::sending::SendsRequests;
     use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
-    use crate::store::restart::RecordsRestarts;
+    use crate::store::harness_reset::RecordsHarnessResets;
     use crate::store::send_call::KeepsSendCalls;
     use signal_flow::{
         Event, FlowLifecycle, NativeSessionId, PrivateSendResponse, Report_Data, SendRequest,
@@ -836,7 +836,7 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
     use std::time::{Duration, Instant};
 
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(true);
+    let world = fixture.harness_reset_world(true);
     settle_original_launch(&fixture, &world);
     let a = address(Model::Sol);
     maintain(&fixture, a.clone());
@@ -1219,7 +1219,7 @@ fn start_with_handover(at: &Address, path: &str) -> Input {
 fn a_start_with_handover_puts_the_file_text_in_the_first_prompt_in_place_of_the_taken_down_crystals()
  {
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(true);
+    let world = fixture.harness_reset_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
     maintain(&fixture, at.clone());
@@ -1442,7 +1442,7 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
     use signal_flow::{DeliveryState, NativePromptId, NativeReceipt, NativeSessionId};
 
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(true);
+    let world = fixture.harness_reset_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
     maintain(&fixture, at.clone());
@@ -1563,7 +1563,7 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
     let process = crate::store::FlowStore::process_identity_for_pid(std::process::id()).unwrap();
     let wrong = ExactOwnerRecovery {
         order: OrderedReplacement {
-            replacement_order: ReplacementOrder::Restart,
+            replacement_order: ReplacementOrder::HarnessReset,
             ..order.clone()
         },
         session: old_node.session_id.clone(),

@@ -16,18 +16,6 @@ use ::meta_signal_flow_140 as old;
 use meta_signal_flow as current;
 use rkyv::rancor::Error;
 
-pub(super) trait ReadsMeta140Request {
-    fn read_meta_140_request(&self) -> Result<current::Input, String>;
-}
-
-impl ReadsMeta140Request for [u8] {
-    fn read_meta_140_request(&self) -> Result<current::Input, String> {
-        rkyv::from_bytes::<old::Input, Error>(self)
-            .map_err(|error| error.to_string())?
-            .current_input()
-    }
-}
-
 /// An Input already read as meta 0.140's own, whether it arrived by its direct
 /// entrance or inside the tagged request the retained flow-mcp wrote.
 pub(super) trait ReadsMeta140Input {
@@ -48,15 +36,14 @@ impl ReadsMeta140Input for old::Input {
                 ];
                 typed: [Configure, Remove];
                 payload: [
-                    InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, Restart,
-                    TypeMessage, Vet, Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
+                    InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, TypeMessage, Vet, Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
                     ResolveQueueDelivery, Inspect, DebugDelivery, Rebind, Withdraw, SetState,
                     CrystallizeNow, Renew, Close, DeliverAtAddress, Unlock, Forget, HoldPermaflow,
                     ReleasePermaflow, AbandonQueueDelivery, ReleaseParkedLaunches, ForceAssign,
                     ConfigureSocketLink, Register, ExportDatabase, Deliver, AdmitCallerOnly,
                     RemoveCallerOnly, RegisterVisitor, Readdress,
                 ];
-                absent: [];
+                absent: [Restart];
             ),
         )
     }
@@ -96,26 +83,25 @@ impl ProjectsMeta140Output for current::Output {
                 ];
                 typed: [Configuration, Configured, Removed];
                 payload: [
-                    ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, Restarted,
-                    MessageTyped, Commanded, PeerResolved, EventsRead, QueueDeliveriesRead,
+                    ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, MessageTyped, Commanded, PeerResolved, EventsRead, QueueDeliveriesRead,
                     SendOutcomesRead, LegacyArchiveObserved, Debugged, QueueDeliveryResolved,
                     Inspected, DeliveryDebugged, Rebound, StateSet, Asked, Renewed, Closed,
                     DeliveredAtAddress, Unlocked, Forgotten, PermaflowHeld, PermaflowReleased,
                     QueueDeliveryAbandoned, ParkedLaunchesReleased, ForceAssigned,
                     SocketLinkConfigured, SocketLinkConfiguration, Registered, DatabaseExported,
                     ConfigureRefused, ResetRejected, FlowRegistrationRejected, BindExistingRejected,
-                    RestartRefused, OrdinaryRefused, DeliveryRejected, CommandRejected,
+                    OrdinaryRefused, DeliveryRejected, CommandRejected,
                     PeerResolutionRejected, Refused, ReadEventsRejected,
                     ReadQueueDeliveriesRejected, ObserveLegacyArchiveRejected,
                     ResolveQueueDeliveryRejected, RebindRejected, DebugDeliveryRejected,
-                    WithdrawRejected, RestartQueued, AbandonQueueDeliveryRejected,
+                    WithdrawRejected, AbandonQueueDeliveryRejected,
                     ParkedLaunchReleaseRejected, ForceAssignRejected, SocketLinkRefused,
                     FacultyDirectory, HarnessDeclarations, PermaflowDefinitions, Delivered,
                     DeliveryFacultyUnknown, CallerOnlyAdmitted, CallerOnlyRemoved,
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered, Readdressed,
                     ReaddressRefused,
                 ];
-                absent: [ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused];
+                absent: [ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused, HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
             ),
         )
     }

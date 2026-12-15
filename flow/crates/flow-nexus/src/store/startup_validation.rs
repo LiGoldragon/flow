@@ -119,7 +119,7 @@ impl ChecksStartup for FlowStore {
             held_launches,
             closed_requests,
             heartbeat_standings,
-            restarts,
+            harness_resets,
             seat_births,
             handovers,
             handover_reminders,

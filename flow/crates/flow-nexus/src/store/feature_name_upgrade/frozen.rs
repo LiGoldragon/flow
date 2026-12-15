@@ -454,7 +454,7 @@ impl BecomesCurrent for OrderedReplacementBefore {
                     prompt_sha256: launch.prompt_sha256.clone(),
                 }))
             }
-            ReplacementOrderBefore::Restart => ReplacementOrder::Restart,
+            ReplacementOrderBefore::Restart => ReplacementOrder::HarnessReset,
         };
         Ok(OrderedReplacement {
             address: self.address.clone(),

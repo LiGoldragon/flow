@@ -60,15 +60,15 @@
 ; queue only on its exact native receipt. Drain answers what it settled or
 ; handed over. Wake runs off the dispatch gate and takes it per step.
 ;
-; Restart's steps are operations too. Record.Restart writes a flow's
-; RestartRecord, the phase it names written before the effect it names;
+; HarnessReset's steps are operations too. Record.HarnessReset writes a flow's
+; HarnessResetRecord, the phase it names written before the effect it names;
 ; Record.Rebound binds the resumed seat in one write: its route, its
 ; SeatBirth, and the record removed. Resume starts Claude in the restart's
 ; new pane on the session the flow already holds, `--resume`, with the
 ; FlowId in its environment and no prompt. Discard closes a pane a restart
 ; created whose resume did not bind, known by the pane and terminal Herdr
 ; gave it, and answers Closed once Herdr shows it gone. While a restart
-; holds a flow, no end of it is recorded: Record.Exited fails Restarting.
+; holds a flow, no end of it is recorded: Record.Exited fails HarnessResetting.
 ;
 ; The override panel writes through Record too: Record.Transitioned
 ; appends an override's transition to its flow's record, Record.Switched
@@ -85,7 +85,7 @@
 
 Library
 [ signal_flow:[ FlowId LaunchRequestId FlowNode CallerIdentity LaunchProfile ComposedLaunch Origin LaunchAttemptReservation HerdrPaneBinding NativeLaunchIntent NativeLaunchBinding RegistrationAcknowledgement PromptDeliveryIntent PromptDeliveryResult Launched Event Address Request QueueEntry DeliveryId ContextRefusal CompositionRefusal LeaveOutRefusal NativeSessionId HarnessSpawnRefusal NativeLaunchRefusal ReapStanding HandoverCloseRefusal ]
-  meta_signal_flow:[ Root RestartRecord ]
+  meta_signal_flow:[ Root HarnessResetRecord ]
   flow_nexus:[ LaunchOutcome Replacement SeatBirth PendingReap PendingHandover SupersededHandover LaunchedRecord ReplacedRecord Transitioned Holding Caused ] ]
 [ Operation.[ Compose.LaunchProfile
   Reserve.LaunchReservation
@@ -106,7 +106,7 @@ Library
            Context.{ FlowId Tokens.Integer }
            Asleep.{ Address FlowId }
            Awoken.{ Address FlowId DeliveredCount.Integer }
-           Restart.RestartRecord
+           HarnessReset.HarnessResetRecord
            Rebound.SeatBirth
            ; One commit: the predecessor Stopped (when live), the ReapPending
            ; outcome, the PendingReap, and the supersession at its Address.
@@ -190,7 +190,7 @@ Library
            LeaveOutRefused.LeaveOutRefusal
            SpawnRefused.HarnessSpawnRefusal
            LaunchRefused.NativeLaunchRefusal
-           Restarting
+           HarnessResetting
            NoRecord
            HandoverOwned ] ]
   LaunchReservation.{ ComposedLaunch Origin }

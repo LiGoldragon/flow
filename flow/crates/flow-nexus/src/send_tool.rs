@@ -55,8 +55,8 @@ use crate::launching::NamesTopic;
 use crate::live::HoldsLiveValue;
 use crate::sending::{AdmitsSendPayload, MintsId, SendsRequests};
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::harness_reset::RecordsHarnessResets;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
-use crate::store::restart::RecordsRestarts;
 use crate::store::send_call::KeepsSendCalls;
 use crate::store::{NamesLiveFlow, ReadsFlowRoles, ReadsFlowRows};
 use crate::submission::NotesAppServerMessage;
@@ -831,7 +831,11 @@ impl RespondsToSendCalls for RunningNexus {
             let _gate = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
             if node.flow_lifecycle != signal_flow::FlowLifecycle::Active
                 || self.codex_flow_on(thread).as_ref() != Some(node)
-                || self.store.restart_record(&node.flow_id.0).ok()?.is_some()
+                || self
+                    .store
+                    .harness_reset_record(&node.flow_id.0)
+                    .ok()?
+                    .is_some()
                 || self.store.seat_birth(&node.flow_id.0).ok()? != birth
             {
                 return None;
@@ -1632,8 +1636,8 @@ impl KeepsSendToolResponders for SendToolResponders {
             // app-server applies a fresh configuration only to a thread no
             // connection is subscribed to. The responder comes back, with
             // the thread's new row, when the record is gone.
-            use crate::store::restart::RecordsRestarts;
-            if !matches!(nexus.store.restart_record(&node.flow_id.0), Ok(None)) {
+            use crate::store::harness_reset::RecordsHarnessResets;
+            if !matches!(nexus.store.harness_reset_record(&node.flow_id.0), Ok(None)) {
                 continue;
             }
             use crate::codex_authority::ReadsCodexAuthority;

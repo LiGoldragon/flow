@@ -240,7 +240,6 @@ macro_rules! project_ordinary_types {
         $crate::retained_ordinary::project_type!(outputs; enum $old::ReplaceRejection => current::ReplaceRejection { unit: [PredecessorAbsent, UnknownPredecessor, PredecessorStopped, Locked]; tuple: [LaunchRefused]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::Replaced => current::Replaced { flow_id, launched });
         $crate::retained_ordinary::project_type!(inputs; struct $old::Report_Data => current::Report_Data { flow_id, process_option, event });
-        $crate::retained_ordinary::project_type!(outputs; enum $old::RestartRefusal => current::RestartRefusal { unit: []; tuple: [UnknownFlow, NoHeldSession, TranscriptAbsent, Busy, CloseRefused, ResumeRefused, Interrupted, Unsupported, Asleep, ToolCatalogRefused]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::ResumeRefused_Data => current::ResumeRefused_Data { flow_id, string });
         $crate::retained_ordinary::project_type!(outputs; enum $old::RetirementChange => current::RetirementChange { unit: []; tuple: [GenerationClosed, ArchiveCommitted, GenerationRemoved]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::RetirementSnapshot => current::RetirementSnapshot { address, handover_generation_key_vector });

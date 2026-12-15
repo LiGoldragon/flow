@@ -226,7 +226,7 @@ impl RecordsSeatReports for FlowStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         // Attribution and the seat event are one state-writer cut. The
-        // callback must read only; Adopt and Restart take this same gate
+        // callback must read only; Adopt and HarnessReset take this same gate
         // when they commit a new incarnation.
         let (state_event, attribution) = attribute(&event);
         let event = event.recorded();

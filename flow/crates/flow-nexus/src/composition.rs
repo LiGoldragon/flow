@@ -920,7 +920,7 @@ pub trait ComposesInRoot {
     /// waking's successor) is given the predecessor's handover, whole, in
     /// its first prompt after the brief, or is refused `HandoverUnreadable`
     /// when it cannot be read whole. A launch composed with
-    /// [`HandoverRoot::Unread`] reads none; a Restart names no predecessor,
+    /// [`HandoverRoot::Unread`] reads none; a HarnessReset names no predecessor,
     /// has no first prompt and is given none. A simplified flow with no
     /// first message is given no handover either, and reads none, since the
     /// handover alone would create a context-only startup turn.

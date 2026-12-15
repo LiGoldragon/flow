@@ -14,11 +14,13 @@ pub trait ProtectsFlows {
 
 impl ProtectsFlows for FlowStore {
     fn protected_address(&self, flow_id: &str) -> Result<Option<Address>, StoreError> {
+        use crate::store::harness_reset::RecordsHarnessResets;
         use crate::store::metaflow::SleepsMetaflows;
-        use crate::store::restart::RecordsRestarts;
         let address = match self.metaflow_awake_as(flow_id)? {
             Some(metaflow) => Some(metaflow.address),
-            None => self.restart_record(flow_id)?.map(|record| record.address),
+            None => self
+                .harness_reset_record(flow_id)?
+                .map(|record| record.address),
         };
         Ok(match address {
             Some(address) if self.protects(&address)? => Some(address),

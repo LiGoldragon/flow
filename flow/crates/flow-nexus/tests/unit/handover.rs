@@ -5,7 +5,7 @@
 //! that exists and cannot be read whole, a predecessor that names no flow and
 //! a root that cannot be resolved refuse the launch `HandoverUnreadable`,
 //! naming the predecessor and the fault, and leave the predecessor's seat as
-//! it was. A Restart names no predecessor and has no first prompt, so it is
+//! it was. A HarnessReset names no predecessor and has no first prompt, so it is
 //! given none.
 
 use super::NexusFixture;
@@ -517,7 +517,7 @@ fn the_handover_is_the_last_bytes_of_the_first_prompt_on_either_harness() {
 
 #[test]
 fn a_launch_naming_no_predecessor_is_given_no_handover() {
-    // A Restart's profile names no predecessor, though the flow it resumes
+    // A HarnessReset's profile names no predecessor, though the flow it resumes
     // left a handover: the resumed session has no first prompt.
     let fixture = NexusFixture::new();
     leave(

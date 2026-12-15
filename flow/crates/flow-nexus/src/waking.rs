@@ -26,12 +26,12 @@ use crate::generated::operation::{
 };
 use crate::generated::overriding::HeedsOverrides;
 use crate::generated::starter::ProfilesFreshSeat;
+use crate::harness_reset::ReadsHarnessResetCustody;
 use crate::herdr::pane::PaneAgent;
 use crate::herdr::{LocatesNativeTranscripts, ReadsHerdrPanes};
 use crate::launching::LaunchesFlows;
 use crate::performing::Performs;
 use crate::request_waking::WakesSleepingPermaflow;
-use crate::restarting::ReadsRestartCustody;
 use crate::send_tool::{KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::NamesConfiguredModel;
 use crate::store::address_hold::HoldsLaunchAddress;
@@ -493,7 +493,7 @@ pub trait RestsEndedAwake {
     /// Records the metaflow at `address` Asleep (`Record.Asleep`), its flow
     /// joining Past, when it is Awake as a flow whose row is Stopped,
     /// Retired or Exited, or as a process binding whose process no longer
-    /// runs, unless it holds an Address hold or a durable Restart record.
+    /// runs, unless it holds an Address hold or a durable HarnessReset record.
     /// An Address held only through
     /// ended bindings, with nothing queued, is forgotten instead. True when
     /// either was done.
@@ -508,7 +508,7 @@ impl RestsEndedAwake for RunningNexus {
         if !matches!(self.store.down(address), Ok(None)) {
             return false;
         }
-        use crate::store::restart::RecordsRestarts;
+        use crate::store::harness_reset::RecordsHarnessResets;
 
         let Ok(Some(metaflow)) = self.store.metaflow(address) else {
             return false;
@@ -534,21 +534,24 @@ impl RestsEndedAwake for RunningNexus {
                 }
             ))
         );
-        // A historical Restart with a possible native effect still owns
+        // A historical HarnessReset with a possible native effect still owns
         // this binding and its queue until exact reconciliation.
-        let restart_down = match self.store.restart_record(&flow_id.0) {
+        let harness_reset_down = match self.store.harness_reset_record(&flow_id.0) {
             Ok(None) => false,
             Ok(Some(record))
-                if !self.restarting.is_waking(address) && self.restart_custody_clear(&record) =>
+                if !self.harness_reset.is_waking(address)
+                    && self.harness_reset_custody_clear(&record) =>
             {
                 true
             }
             _ => return false,
         };
-        if !(ended || restart_down) || !matches!(self.store.address_hold(&flow_id.0), Ok(None)) {
+        if !(ended || harness_reset_down)
+            || !matches!(self.store.address_hold(&flow_id.0), Ok(None))
+        {
             return false;
         }
-        if restart_down {
+        if harness_reset_down {
             use crate::store::logical_delivery::RecordsQueueWrites;
             if !matches!(self.store.reject_down_queue(address, &flow_id.0), Ok(true)) {
                 return false;
@@ -661,7 +664,7 @@ pub enum AtStop {
     Refreshed(Address),
     /// A restart ordered while the seat worked was carried out at this
     /// idle event: its harness closed, its own session resumed and bound.
-    Restarted(Address),
+    HarnessResetCompleted(Address),
     /// The seat was due a refresh and its successor started and is
     /// confirmed: the Address receives as the successor now, and the
     /// predecessor's reap is owed, settled on the events that follow.
@@ -710,7 +713,7 @@ pub enum KeptAtStop {
     /// or its Stopped record was refused; it stays Awake.
     SleepRefused(Box<Outcome>),
     /// A restart holds the flow: nothing is settled at a Stop of it.
-    Restarting,
+    HarnessResetting,
 }
 
 /// Whether the seat was kept because its successor could not be placed,
@@ -1396,14 +1399,17 @@ impl SleepsAndWakesSeats for RunningNexus {
 
         // A restart holds the Address: no drain, sleep or refresh of it.
         if !matches!(
-            crate::store::restart::RecordsRestarts::restart_record(&*self.store, flow_id),
+            crate::store::harness_reset::RecordsHarnessResets::harness_reset_record(
+                &*self.store,
+                flow_id
+            ),
             Ok(None)
         ) {
             eprintln!(
                 "flow-nexus: flow {flow_id} kept at its Stop: {:?}",
-                KeptAtStop::Restarting
+                KeptAtStop::HarnessResetting
             );
-            return AtStop::Kept(KeptAtStop::Restarting);
+            return AtStop::Kept(KeptAtStop::HarnessResetting);
         }
         // A held Nexus does not act on its own: the seat is neither handed
         // work, put to sleep nor refreshed at its rest. Resume takes up what
@@ -1431,7 +1437,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                 eprintln!("flow-nexus: flow {flow_id} slept at its rest");
                 self.refresh_refusals.clear(flow_id);
             }
-            AtStop::Restarted(_) => {
+            AtStop::HarnessResetCompleted(_) => {
                 eprintln!("flow-nexus: flow {flow_id} restarted at its idle event");
             }
             // The successor runs and receives; what queued meanwhile is
@@ -1486,7 +1492,10 @@ impl SleepsAndWakesSeats for RunningNexus {
                     })
                     || !matches!(self.store.address_hold(&id.0), Ok(None))
                     || !matches!(
-                        crate::store::restart::RecordsRestarts::restart_record(&*self.store, &id.0),
+                        crate::store::harness_reset::RecordsHarnessResets::harness_reset_record(
+                            &*self.store,
+                            &id.0
+                        ),
                         Ok(None)
                     )
                 {
@@ -1612,7 +1621,7 @@ impl SleepsAndWakesSeats for RunningNexus {
         }
         // A restart an earlier Nexus left is taken up first, so a seat it
         // binds is handed its queue below.
-        crate::restarting::RestartsFlows::recover_restarts(self);
+        crate::harness_reset::ResetsHarnesses::recover_harness_resets(self);
         // What a launch owed when the last Nexus stopped is written now, in
         // the store alone: a derived reap's W3, a confirmed fresh launch's
         // settlement. A pane still there is the reap worker's.
@@ -1846,7 +1855,10 @@ impl RefreshesMetaflows for RunningNexus {
         // A restart holds the flow's Address as a refresh would.
         if let flow_ethos::State::Awake(current) = &metaflow.state
             && !matches!(
-                crate::store::restart::RecordsRestarts::restart_record(&*self.store, &current.0),
+                crate::store::harness_reset::RecordsHarnessResets::harness_reset_record(
+                    &*self.store,
+                    &current.0
+                ),
                 Ok(None)
             )
         {
@@ -1922,7 +1934,7 @@ impl RefreshesMetaflows for RunningNexus {
                 return Output::ReplaceRejected(ReplaceRejection::Locked);
             };
             // A restart holds the Address its predecessor runs at.
-            if !matches!(self.unresolved_restart_at(&address), Ok(false)) {
+            if !matches!(self.unresolved_harness_reset_at(&address), Ok(false)) {
                 return Output::ReplaceRejected(ReplaceRejection::Locked);
             }
             // Retrying a pre-upgrade order without the new authorization
@@ -2187,7 +2199,7 @@ impl WaitsForRestToReplace for RunningNexus {
                         address: address.clone(),
                         flow_id: signal_flow::FlowId(flow_id.to_owned()),
                     }),
-                    ReplacementOrder::Launch(_) | ReplacementOrder::Restart => {
+                    ReplacementOrder::Launch(_) | ReplacementOrder::HarnessReset => {
                         Output::RefreshRejected(RefreshRejection::Locked)
                     }
                 };
@@ -2487,16 +2499,17 @@ impl WaitsForRestToReplace for RunningNexus {
         let response = match order.replacement_order {
             // A restart takes the gate for its own steps and holds the
             // Address by its record: the waking lease is given back first.
-            ReplacementOrder::Restart => {
+            ReplacementOrder::HarnessReset => {
                 let _ = self.store.forget_ordered_replacement(&processed_order);
                 drop(turn);
                 drop(lease);
-                let response = crate::restarting::RestartsFlows::restart_at_idle_event(
+                let response = crate::harness_reset::ResetsHarnesses::harness_reset_at_idle_event(
                     self,
+                    &order.address,
                     &order.predecessor.0,
                 );
                 return match response {
-                    Output::Restarted(_) => AtStop::Restarted(address),
+                    Output::HarnessResetCompleted(_) => AtStop::HarnessResetCompleted(address),
                     response => AtStop::Kept(KeptAtStop::OrderedRefused(Box::new(response))),
                 };
             }
@@ -2552,7 +2565,7 @@ impl WaitsForRestToReplace for RunningNexus {
             for order in self.store.ordered_replacements().unwrap_or_default() {
                 use crate::store::overriding::DecidesParkedLaunches;
                 use crate::store::unbegun_launch::TracksUnbegunLaunches;
-                if matches!(order.replacement_order, ReplacementOrder::Restart)
+                if matches!(order.replacement_order, ReplacementOrder::HarnessReset)
                     || self.permaflow_held(order.address.clone())
                     || order.ordered_launch().is_some_and(|launch| {
                         let request = &launch.launch_profile.launch_request_id;
@@ -3488,7 +3501,7 @@ impl WakesInParts for RunningNexus {
         };
         // A replacement ordered from outside is carried out once the seat
         // rests; until then the seat is handed what it is sent. A Refresh or
-        // a Restart ordered is carried out at this idle event, its
+        // a HarnessReset ordered is carried out at this idle event, its
         // background work ended, as a refresh past the threshold is.
         let ordered = match self.store.ordered_replacement(&address) {
             Ok(order) => order.filter(|order| order.predecessor.0 == flow_id),
@@ -3500,7 +3513,8 @@ impl WakesInParts for RunningNexus {
         let closable = self.rests_for_closing(flow_id);
         if closable
             && let Some(order) = ordered
-            && (live_idle_edge || !matches!(order.replacement_order, ReplacementOrder::Restart))
+            && (live_idle_edge
+                || !matches!(order.replacement_order, ReplacementOrder::HarnessReset))
         {
             return self.replace_as_ordered(order, metaflow, turn);
         }
@@ -3595,11 +3609,11 @@ impl ResumesReleasedPermaflow for RunningNexus {
         order: Option<&OrderedReplacement>,
     ) -> bool {
         use crate::generated::overriding::{
-            RecoversRecordedRestarts, ResumesHeldLaunches, ResumesPermaflowCleanup,
+            RecoversRecordedHarnessResets, ResumesHeldLaunches, ResumesPermaflowCleanup,
             SerializesPermaflowEffects,
         };
         use crate::reaping::ReapsPredecessors;
-        use crate::store::restart::RecordsRestarts;
+        use crate::store::harness_reset::RecordsHarnessResets;
         let _effect = self.waking.effect(address.clone());
         if self.held() || self.permaflow_held(address.clone()) {
             if let Some(order) = order {
@@ -3613,9 +3627,9 @@ impl ResumesReleasedPermaflow for RunningNexus {
         // Only this Address's deferred work is taken up by its release.
         self.resume_permaflow_cleanup(address.clone());
         self.resume_held_launches(address.clone());
-        for record in self.store.restart_records().unwrap_or_default() {
+        for record in self.store.harness_reset_records().unwrap_or_default() {
             if record.address == address {
-                self.recover_restart(record);
+                self.recover_harness_reset(record);
             }
         }
         {

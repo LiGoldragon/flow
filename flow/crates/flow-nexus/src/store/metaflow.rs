@@ -207,7 +207,7 @@ impl MutatesMetaflows for FlowStore {
             {
                 return Ok(Output::Bound(id.clone()));
             }
-            use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+            use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
             if !matches!(previous.exit_proof(&ProcFs), ExitProof::Exited(_)) {
                 return Ok(Output::Refused(Refusal::Taken(address)));
             }

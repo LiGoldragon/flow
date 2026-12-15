@@ -7,12 +7,12 @@ use crate::codex::FixturesCodexEndpoints;
 use crate::composition::ComposesLaunch;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::operation::{Operation, Outcome};
+use crate::harness_reset::ProvesPreviousSeatExit;
 use crate::herdr::launch::ChecksComposedLaunch;
 use crate::herdr::reservation::ChoosesNativeSession;
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::reporting::RecordsReports;
-use crate::restarting::ProvesPreviousSeatExit;
 use crate::store::ManagesMetaflowState;
 use crate::store::context::RecordsContextSize;
 use crate::store::current_seat::RecordsCurrentSeats;
@@ -227,7 +227,7 @@ pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) 
         // The launch-of-record fixture preserves the historical
         // explicit empty set required by its stored zero-part intent.
         // Fresh Simplified behavior is exercised with Default; exact
-        // explicit Claude denial has separate Start/Restart tests.
+        // explicit Claude denial has separate Start/HarnessReset tests.
         tool_set: if profile.flow_kind == signal_flow::FlowKind::Simplified {
             signal_flow::ToolSet::Default
         } else {
@@ -1530,7 +1530,7 @@ fn current(fixture: &NexusFixture, address: Address) -> signal_flow::Output {
 /// process I/O. At recovery the first observation also sees an earlier exit.
 fn finish_bound_peer(fixture: &NexusFixture, peer: BoundPeer, at: &Address, after_reopen: bool) {
     use crate::event_wait::AwaitsDescriptors;
-    use crate::restarting::ProcFs;
+    use crate::harness_reset::ProcFs;
     use crate::seat_routes::WatchesBoundPeers;
     use std::os::fd::AsFd;
     let process = peer.process();
@@ -1559,7 +1559,7 @@ fn finish_bound_peer(fixture: &NexusFixture, peer: BoundPeer, at: &Address, afte
 
 #[test]
 fn an_unobservable_or_superseded_bound_peer_cannot_retire_an_address() {
-    use crate::restarting::{ProcFs, ReadsProcessStatus};
+    use crate::harness_reset::{ProcFs, ReadsProcessStatus};
     use crate::seat_routes::WatchesBoundPeers;
     struct Denied;
     impl ReadsProcessStatus for Denied {
@@ -4724,12 +4724,12 @@ fn choose_codex_server(fixture: &NexusFixture, server: Option<flow_ethos::CodexS
 /// stands: the address's competing effects, the seat's hold, row, birth and
 /// bound process, and what Herdr shows of its pane and harness process.
 fn take_down_custody(fixture: &NexusFixture, at: &Address, flow: &str) -> String {
+    use crate::harness_reset::{FindsSeatProcesses, ReadsHarnessResetCustody};
     use crate::herdr::ReadsHerdrPanes;
-    use crate::restarting::{FindsSeatProcesses, ReadsRestartCustody};
     use crate::store::address_hold::HoldsLaunchAddress;
     use crate::store::down::RecordsDown;
     use crate::store::fresh_launch::TracksFreshLaunches;
-    use crate::store::restart::RecordsRestarts;
+    use crate::store::harness_reset::RecordsHarnessResets;
     use crate::waking::HoldsWakingMetaflows;
     let nexus = &fixture.nexus;
     let store = &nexus.store;
@@ -4748,13 +4748,13 @@ fn take_down_custody(fixture: &NexusFixture, at: &Address, flow: &str) -> String
         .as_ref()
         .map(|route| format!("{:?}", nexus.herdr.foreground_processes(route)));
     format!(
-        "restarting={} refreshing={} unresolved_restart={:?} fresh_cohort={:?} \
+        "harness_reset={} refreshing={} unresolved_harness_reset={:?} fresh_cohort={:?} \
          competing_launch={:?} address_hold={:?} down={:?} metaflow={:?} \
          node_session={:?} lifecycle={:?} route={route:?} birth={:?} bound={:?} \
          shown={shown:?} foreground={foreground:?} presence={:?}",
-        nexus.restarting.is_waking(at),
+        nexus.harness_reset.is_waking(at),
         nexus.refreshing.is_waking(at),
-        nexus.unresolved_restart_at(at).ok(),
+        nexus.unresolved_harness_reset_at(at).ok(),
         store.fresh_cohort(at).ok().map(|cohort| cohort.is_some()),
         store.down_has_competing_launch(at).ok(),
         store.address_hold(flow).ok().map(|hold| hold.is_some()),

@@ -5,14 +5,15 @@ use crate::RunningNexus;
 use crate::generated::memory::SeatBirth;
 use crate::generated::operation::{Operation, Outcome};
 use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
+use crate::harness_reset::{
+    ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ProvesPreviousSeatExit,
+    ReadsHarnessResetCustody,
+};
 use crate::herdr::{PanePresence, ReadsHerdrPanes};
 use crate::launching::{
     KnowsRunningPredecessors, LaunchesFlows, LaunchesImplicitDownStarts, NamesLaunchSession,
 };
 use crate::performing::Performs;
-use crate::restarting::{
-    ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ProvesPreviousSeatExit, ReadsRestartCustody,
-};
 use crate::sending::LaunchesDeclared;
 use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::down::{
@@ -20,10 +21,10 @@ use crate::store::down::{
     RecordsDown,
 };
 use crate::store::fresh_launch::TracksFreshLaunches;
+use crate::store::harness_reset::RecordsHarnessResets;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
-use crate::store::restart::RecordsRestarts;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use crate::waking::{HoldsWakingMetaflows, RestsEndedAwake, SleepsAndWakesSeats};
 use signal_flow::{
@@ -262,9 +263,9 @@ impl ResolvesDownControl for RunningNexus {
     }
 
     fn no_competing_down_effect(&self, address: &Address) -> bool {
-        !self.restarting.is_waking(address)
+        !self.harness_reset.is_waking(address)
             && !self.refreshing.is_waking(address)
-            && matches!(self.unresolved_restart_at(address), Ok(false))
+            && matches!(self.unresolved_harness_reset_at(address), Ok(false))
             && matches!(self.store.fresh_cohort(address), Ok(None))
             && matches!(self.store.down_has_competing_launch(address), Ok(false))
     }

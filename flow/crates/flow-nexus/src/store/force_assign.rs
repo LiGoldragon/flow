@@ -1,7 +1,7 @@
 //! Atomic placement on the meta caller’s word, without fabricated native evidence.
 
+use super::harness_reset::RecordsHarnessResets;
 use super::metaflow::SleepsMetaflows;
-use super::restart::RecordsRestarts;
 use super::writer_version::StampsWrites as _;
 use super::*;
 use crate::generated::memory::{Flow, SeatActivity, SeatStanding};
@@ -188,6 +188,11 @@ pub(crate) struct Assignment<'a> {
     pub(crate) caller: ResolverIdentity,
 }
 
+pub(crate) struct CommittedAssignment {
+    pub(crate) answer: ForceAssigned_Data,
+    pub(crate) superseded_reset: Option<Address>,
+}
+
 pub(crate) trait PlacesForcedSeats {
     fn seat_generation(&self, flow_id: &str) -> Result<Option<Generation>, StoreError>;
     fn pane_is_unseated(&self, route: &HerdrRoute) -> Result<bool, StoreError>;
@@ -202,6 +207,7 @@ pub(crate) trait PlacesForcedSeats {
         commit: AtomicCommit,
         address: &Address,
         vacated: &[Address],
+        assigned: &FlowId,
     ) -> Result<AtomicCommit, StoreError>;
     fn forced_seat(&self, id: &FlowId) -> Result<Option<ForcedSeat>, StoreError>;
     fn last_assignment_transition(&self, id: &FlowId) -> Result<usize, StoreError>;
@@ -212,7 +218,7 @@ pub(crate) trait PlacesForcedSeats {
         seat: &Seat,
         state: &State,
     ) -> Result<(AtomicCommit, u64), StoreError>;
-    fn force_assign(&self, assignment: Assignment<'_>) -> Result<ForceAssigned_Data, StoreError>;
+    fn force_assign(&self, assignment: Assignment<'_>) -> Result<CommittedAssignment, StoreError>;
 }
 
 impl PlacesForcedSeats for FlowStore {
@@ -289,6 +295,7 @@ impl PlacesForcedSeats for FlowStore {
         mut commit: AtomicCommit,
         address: &Address,
         vacated: &[Address],
+        assigned: &FlowId,
     ) -> Result<AtomicCommit, StoreError> {
         use super::down::{DownPhase, RecordsDown};
         use super::fresh_launch::TracksFreshLaunches;
@@ -329,9 +336,9 @@ impl PlacesForcedSeats for FlowStore {
                 retired.insert(request);
             }
         }
-        for restart in self.restart_records()? {
-            if affected(&restart.address) {
-                commit = self.restart_retracted(&restart.flow_id.0, commit)?;
+        for reset in self.harness_reset_records()? {
+            if affected(&reset.address) || &reset.flow_id == assigned {
+                commit = self.harness_reset_retracted(&reset.flow_id.0, commit)?;
             }
         }
         for reap in self.pending_reaps()? {
@@ -503,7 +510,7 @@ impl PlacesForcedSeats for FlowStore {
             harness_kind,
             caller,
         }: Assignment<'_>,
-    ) -> Result<ForceAssigned_Data, StoreError> {
+    ) -> Result<CommittedAssignment, StoreError> {
         use super::codex_bindings::PublishesCodexBindings;
         use super::current_seat::{RecordsCurrentSeats, SeatEvent};
         use super::down::RecordsDown;
@@ -527,8 +534,17 @@ impl PlacesForcedSeats for FlowStore {
         let rows = self.assignment_rows(address, &id, &route)?;
         let displaced = rows.displaced.clone();
         let vacated: Vec<_> = rows.vacated().cloned().collect();
-        let commit =
-            self.retire_assignment_effects(self.engine.begin_atomic_commit(), address, &vacated)?;
+        // A reset can be reopening an Asleep owner, which is not an Awake
+        // row for this assignment to vacate.
+        let superseded_reset = self
+            .harness_reset_record(&id.0)?
+            .map(|record| record.address);
+        let commit = self.retire_assignment_effects(
+            self.engine.begin_atomic_commit(),
+            address,
+            &vacated,
+            &id,
+        )?;
         use super::responder_authority::StagesResponderAuthority;
         let mut commit = self.stage_authority_revocation(commit, &id.0)?;
         if let Some(previous) = &displaced {
@@ -657,10 +673,13 @@ impl PlacesForcedSeats for FlowStore {
         self.commit_flow_bindings(commit)?;
         self.launch_changes.announce();
         self.metaflow_changes.announce();
-        Ok(ForceAssigned_Data {
-            flow_id: id,
-            displaced: meta_signal_flow::Displaced(displaced),
-            vacated: meta_signal_flow::Vacated(vacated),
+        Ok(CommittedAssignment {
+            answer: ForceAssigned_Data {
+                flow_id: id,
+                displaced: meta_signal_flow::Displaced(displaced),
+                vacated: meta_signal_flow::Vacated(vacated),
+            },
+            superseded_reset,
         })
     }
 }

@@ -471,7 +471,7 @@ the id it was delivered with (`HoldsOpenRequests` in Memory), directly after
 one line naming the predecessor that left them open
 (`handover::FramesOpenRequests`); nothing open places neither. A Result or
 Done is admitted from any flow of the Address the request was delivered
-to, so the successor answers by the same id. A Restart has no first
+to, so the successor answers by the same id. A HarnessReset has no first
 prompt and is given none. The
 receipt is what the native transcript of the bound
 session shows: the first turn authenticated by its body digest, every selected
@@ -914,13 +914,15 @@ with the attempt it waits as, which LaunchStatus and Observe.Launch answer
 until its replacement is under way and then follow to its outcome. Until it
 rests the flow is handed what it is sent; at the idle event that finds it
 resting the order is carried out under the metaflow's hold, the queue held
-for the successor, and spent. An ordered `Refresh`, and a `Restart` of a
-working seat (answered `RestartQueued.FlowId`, the order `Restart`), is
+for the successor, and spent. An ordered `Refresh`, and a `HarnessReset` of a
+working seat (answered `HarnessResetQueued.FlowId`, the order `HarnessReset`), is
 carried out at the flow's next idle event whatever it rests, its
 background work ended with its harness, as a refresh past the threshold is:
 a flow holding a comment watch reports background work at every Stop and
-would otherwise never be refreshed. A Restart of the last flow of an Asleep
-metaflow answers `RestartRefused.Asleep` and does nothing. A Nexus that starts again carries out each
+would otherwise never be refreshed. A HarnessReset names a faculty and keeps
+the exact selected flow, native session and conversation. A seat that is
+Asleep with no harness to reopen answers `HarnessResetRefused.Asleep`.
+A Nexus that starts again carries out each
 recorded order whose flow rests, keeps the others for their idle event, and
 starts a Launch whose flow ended before it rested as the metaflow's next
 flow; a Refresh for an ended flow is spent. The decision is taken under the dispatch

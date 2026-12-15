@@ -644,8 +644,8 @@ fn refused_is_one_enum_carrying_every_refusal() {
             Refused_Data::Unharnessed(flow()),
         ),
         (
-            "Refused.Restarting.d8df70",
-            Refused_Data::Restarting(flow()),
+            "Refused.HarnessResetting.d8df70",
+            Refused_Data::HarnessResetting(flow()),
         ),
         (
             "Refused.CapsuleRefused.d8df70",
@@ -1193,14 +1193,14 @@ fn a_send_outcome_refused_unidentified_carries_its_seat_evidence() {
 
 /// ProtectedAddresses is a configuration family of its own: the Addresses
 /// whose flows Flow keeps, declared whole over Configure and read back in
-/// the snapshot before the counters. Restart is taken here as on the
+/// the snapshot before the counters. HarnessReset is taken here as on the
 /// ordinary socket, with its answers.
 #[test]
-fn protected_addresses_and_the_meta_restart_round_trip() {
+fn protected_addresses_and_the_meta_harness_reset_round_trip() {
     for text in [
         "Configure.ProtectedAddresses.[ { Psyche core Fable } ]",
         "Configure.ProtectedAddresses.[]",
-        "Restart.c1a0de",
+        "HarnessReset.{ Design System }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -1213,8 +1213,8 @@ fn protected_addresses_and_the_meta_restart_round_trip() {
         );
     }
     for reply in [
-        "Restarted.c1a0de",
-        "RestartRefused.Unsupported.c1a0de",
+        "HarnessResetCompleted.c1a0de",
+        "HarnessResetRefused.Unsupported.c1a0de",
         "OrdinaryRefused.Unknown.Address.{ Psyche core Fable }",
         "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ Psyche ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None 30 None [ { Psyche core Fable } ] { 1 3 1 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 task-reminder [] [] None }",
     ] {

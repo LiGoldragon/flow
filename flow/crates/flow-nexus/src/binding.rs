@@ -3,7 +3,7 @@
 
 use crate::{
     RunningNexus,
-    restarting::{ExitProof, ProcFs, ProvesExit},
+    harness_reset::{ExitProof, ProcFs, ProvesExit},
     store::{ReadsFlowRows, faculties::AdmitsIncarnationModel},
 };
 use meta_signal_flow::{

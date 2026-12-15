@@ -162,7 +162,7 @@ impl DigestsMemory for FlowStore {
         self.digest_table("logical.deliver_calls", logical.deliver_calls, lines_ref)?;
         self.digest_table("logical.store_identity", logical.store_identity, lines_ref)?;
         self.digest_table("heartbeat_standings", self.heartbeat_standings, lines_ref)?;
-        self.digest_table("restarts", self.restarts, lines_ref)?;
+        self.digest_table("restarts", self.harness_resets, lines_ref)?;
         self.digest_table("seat_births", self.seat_births, lines_ref)?;
         self.digest_table("handovers", self.handovers, lines_ref)?;
         self.digest_table("handover_reminders", self.handover_reminders, lines_ref)?;

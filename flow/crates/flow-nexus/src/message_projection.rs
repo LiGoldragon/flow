@@ -848,7 +848,7 @@ impl ProjectsInspection for crate::store::repair::Inspection {
                     }
                 })
                 .collect(),
-            restart_record_option: value.restart_record_option,
+            harness_reset_record_option: value.harness_reset_record_option,
             permaflow_hold: value.permaflow_hold,
         }
     }

@@ -1955,7 +1955,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
 /// as its own, and its first turn calls the send tool; once the rollout
 /// shows the call, unanswered, the store is copied to
 /// FLOW_INTERRUPTED_LAUNCH_STATE and this process exits at once, as a
-/// Nexus that dies mid-launch. The second half restarts on that store.
+/// Nexus that dies mid-launch. The second half harness_resets on that store.
 #[test]
 #[ignore = "needs the FLOW_SEND_TOOL_WITNESS variables and FLOW_INTERRUPTED_LAUNCH_STATE"]
 fn witness_interrupted_launch_first_half_exits_with_its_call_pending() {

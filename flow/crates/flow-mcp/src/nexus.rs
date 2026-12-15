@@ -221,7 +221,9 @@ impl Contract for Ordinary {
     }
 
     fn read(text: String) -> Result<Written<Self::Input, Self::Before>, String> {
-        read_either(text)
+        read_either(text, |input| {
+            !matches!(input, signal_flow_088::Input::Restart(_))
+        })
     }
 
     fn exchange_before(peer: &mut UnixStream, flow_id: FlowId, input: Self::Before) -> Reply {
@@ -322,7 +324,10 @@ impl Contract for Meta {
 
 /// A request's text read in the current form, or else in the form of Flow
 /// 0.95; both failing, the current form's error.
-fn read_either<Now, Before>(text: String) -> Result<Written<Now, Before>, String>
+fn read_either<Now, Before>(
+    text: String,
+    keeps: impl FnOnce(&Before) -> bool,
+) -> Result<Written<Now, Before>, String>
 where
     Now: datom_codec::Composing,
     Before: datom_codec::Composing,
@@ -331,8 +336,10 @@ where
         Ok(input) => Ok(Written::Now(input)),
         Err(current) => Potential::<Before>::from(text)
             .actualize(&mut reading_budget())
+            .ok()
+            .filter(keeps)
             .map(Written::Before)
-            .map_err(|_| format!("{current:?}")),
+            .ok_or_else(|| format!("{current:?}")),
     }
 }
 
@@ -477,6 +484,23 @@ mod tests {
             carried[0].1,
             Written::Now(signal_flow::Input::Send(_))
         ));
+    }
+
+    #[test]
+    fn mcp_reads_harness_reset_in_both_contracts_and_not_the_retired_text() {
+        let now = "HarnessReset.{ Design System }";
+        assert!(matches!(
+            Ordinary::read(now.into()),
+            Ok(Written::Now(signal_flow::Input::HarnessReset(_)))
+        ));
+        assert!(matches!(
+            Meta::read(now.into()),
+            Ok(Written::Now(meta_signal_flow::Input::HarnessReset(_)))
+        ));
+        for retired in ["Restart.c1a0de", "HarnessReset.c1a0de"] {
+            assert!(Ordinary::read(retired.into()).is_err());
+            assert!(Meta::read(retired.into()).is_err());
+        }
     }
 
     #[test]

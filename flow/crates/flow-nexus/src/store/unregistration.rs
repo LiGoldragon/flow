@@ -107,9 +107,9 @@ impl ParksUnregisteredSeats for FlowStore {
     ) -> Result<ParkResult, StoreError> {
         use super::{
             ReadsNativeOwnerProof, down::RecordsDown, fresh_launch::TracksFreshLaunches,
-            ordered_replacement::OrdersReplacements, pending_handover::RecordsPendingHandovers,
-            pending_reap::WritesPendingReap, responder_authority::StagesResponderAuthority,
-            restart::RecordsRestarts, successor::OwesSuccessors,
+            harness_reset::RecordsHarnessResets, ordered_replacement::OrdersReplacements,
+            pending_handover::RecordsPendingHandovers, pending_reap::WritesPendingReap,
+            responder_authority::StagesResponderAuthority, successor::OwesSuccessors,
         };
         let _queue = self
             .logical_deliveries
@@ -137,7 +137,7 @@ impl ParksUnregisteredSeats for FlowStore {
             || self.parked_flow(id)?.is_some()
             || self.down(address)?.is_some()
             || self.address_hold(&id.0)?.is_some()
-            || self.restart_at(address)?.is_some()
+            || self.harness_reset_at(address)?.is_some()
             || self.fresh_cohort(address)?.is_some()
             || self.successor_intent(address)?.is_some()
             || self.ordered_replacement(address)?.is_some()

@@ -617,12 +617,28 @@ mod tests {
                 "{gone} is no meta input: Renew stands at the root"
             );
         }
-        assert_eq!(
-            client
-                .parse_query(["Restart.c1a0de".to_owned()].into_iter())
-                .expect("Restart parses"),
-            Input::Restart(flow_ethos::FlowId("c1a0de".into()))
-        );
+    }
+
+    #[test]
+    fn meta_harness_reset_is_a_faculty_and_legacy_text_is_not_forwarded() {
+        let client = FlowMetaClient;
+        assert!(matches!(
+            client.parse_command(
+                ["HarnessReset.{ Design System }".to_owned()].into_iter(),
+                &FixedPlace
+            ),
+            Ok(MetaCall::Current(Invocation {
+                input: Input::HarnessReset(_),
+                ..
+            }))
+        ));
+        for retired in ["Restart.c1a0de", "HarnessReset.c1a0de"] {
+            assert!(
+                client
+                    .parse_command([retired.to_owned()].into_iter(), &FixedPlace)
+                    .is_err()
+            );
+        }
     }
 
     #[test]

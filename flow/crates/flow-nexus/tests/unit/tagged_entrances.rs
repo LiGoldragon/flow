@@ -1937,11 +1937,11 @@ mod flow_0_95_flow_mcp {
 #[test]
 fn the_ordinary_0_89_entrance_differs_only_in_the_wrong_answer() {
     assert_eq!(
-        written_beyond(signal_flow_089::ETHOS, signal_flow::ETHOS),
+        written_beyond(signal_flow_089::ETHOS, signal_flow_090::ETHOS),
         ["HeldElsewhere.Address ]", "HeldElsewhere.Address ]",]
     );
     assert_eq!(
-        written_beyond(signal_flow::ETHOS, signal_flow_089::ETHOS),
+        written_beyond(signal_flow_090::ETHOS, signal_flow_089::ETHOS),
         [
             "HeldElsewhere.Address",
             "HeldElsewhere.Address",
@@ -2555,5 +2555,161 @@ fn a_retained_entrance_greeting_is_kept_once_for_each_executable() {
             (SignalEntrance::Ordinary089, executable.clone()),
             (SignalEntrance::TaggedMeta139, executable),
         ]
+    );
+}
+
+#[test]
+fn incumbent_harness_reset_predecessor_greetings_remain_exact() {
+    use flow_mcp_signal::{retained_0_90, retained_meta_0_153};
+
+    assert_eq!(
+        signal_flow_090::Input::contract_digest().0,
+        -3_381_104_060_865_735_048
+    );
+    assert_eq!(
+        retained_0_90::ordinary::FromFlowId::contract_digest().0,
+        -2_437_742_839_184_755_729
+    );
+    assert_eq!(
+        meta_signal_flow_153::Input::contract_digest().0,
+        8_097_181_935_621_191_167
+    );
+    assert_eq!(
+        retained_meta_0_153::meta::FromFlowId::contract_digest().0,
+        -6_031_910_575_870_596_682
+    );
+}
+
+#[test]
+fn retired_flow_id_reset_cannot_reach_the_current_faculty_reset() {
+    use meta_signal_flow_153 as old_meta;
+    use signal_flow_090 as old;
+
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    let id = fixture.node().flow_id;
+    fixture.set_agents(vec![fixture.current_agent()]);
+    fixture.register_with(FlowLifecycle::Active);
+    nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        address: a_permaflow_address_of_no_known_harness(),
+        state: flow_ethos::State::Awake(id.clone()),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+
+    let (ordinary, _) = exchange_serving!(
+        nexus,
+        serve_ordinary,
+        old::Input,
+        old::Input::Restart(id.clone()),
+        old::Output
+    );
+    assert!(matches!(
+        ordinary,
+        old::Output::Refused(old::Refusal::Direct(_))
+    ));
+    let meta = exchange!(
+        nexus,
+        serve_meta,
+        old_meta::Input,
+        old_meta::Input::Restart(id.clone()),
+        old_meta::Output
+    );
+    assert!(matches!(
+        meta,
+        old_meta::Output::OrdinaryRefused(old::Refusal::Direct(_))
+    ));
+    use flow_mcp_signal::{retained_0_90, retained_meta_0_153};
+    let (tagged, _) = exchange_serving!(
+        nexus,
+        serve_ordinary,
+        retained_0_90::ordinary::FromFlowId,
+        retained_0_90::ordinary::FromFlowId {
+            flow_id: id.clone(),
+            input: old::Input::Restart(id.clone()),
+        },
+        retained_0_90::ordinary::Reply
+    );
+    assert!(matches!(
+        tagged,
+        retained_0_90::ordinary::Reply::Answered(old::Output::Refused(old::Refusal::Direct(_)))
+    ));
+    let tagged = exchange!(
+        nexus,
+        serve_meta,
+        retained_meta_0_153::meta::FromFlowId,
+        retained_meta_0_153::meta::FromFlowId {
+            flow_id: id.clone(),
+            input: old_meta::Input::Restart(id.clone()),
+        },
+        retained_meta_0_153::meta::Reply
+    );
+    assert!(matches!(
+        tagged,
+        retained_meta_0_153::meta::Reply::Answered(old_meta::Output::OrdinaryRefused(
+            old::Refusal::Direct(_)
+        ))
+    ));
+    {
+        use meta_signal_flow_138 as older;
+        let reply = exchange!(
+            nexus,
+            serve_meta,
+            older::Input,
+            older::Input::Restart(restored!(&id)),
+            older::Output
+        );
+        assert!(matches!(reply, older::Output::OrdinaryRefused(_)));
+    }
+    assert!(matches!(
+        exchange!(
+            nexus,
+            serve_ordinary,
+            old::Input,
+            old::Input::MetaflowsWithIds,
+            old::Output
+        ),
+        old::Output::ListedWithIds(_)
+    ));
+    assert!(matches!(
+        exchange!(
+            nexus,
+            serve_meta,
+            old_meta::Input,
+            old_meta::Input::Faculties,
+            old_meta::Output
+        ),
+        old_meta::Output::FacultyDirectory(_)
+    ));
+}
+
+#[test]
+fn both_matched_harness_reset_inputs_lookup_the_same_faculty() {
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    let faculty = flow_ethos::Faculty {
+        role: flow_ethos::Role::Design,
+        domain: flow_ethos::Domain::System,
+    };
+    let refused = signal_flow::HarnessResetRefusal::UnknownFaculty(faculty.clone());
+    assert_eq!(
+        exchange!(
+            nexus,
+            serve_ordinary,
+            Input,
+            Input::HarnessReset(faculty.clone()),
+            Output
+        ),
+        Output::HarnessResetRefused(refused.clone())
+    );
+    assert_eq!(
+        exchange!(
+            nexus,
+            serve_meta,
+            meta_signal_flow::Input,
+            meta_signal_flow::Input::HarnessReset(faculty),
+            meta_signal_flow::Output
+        ),
+        meta_signal_flow::Output::HarnessResetRefused(refused)
     );
 }

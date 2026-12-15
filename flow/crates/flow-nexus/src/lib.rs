@@ -58,6 +58,7 @@ pub(crate) mod context_warnings;
 pub mod delivery;
 pub(crate) mod emission;
 pub mod event_wait;
+pub mod harness_reset;
 pub mod lean;
 pub mod live;
 pub(crate) mod message_projection;
@@ -69,7 +70,6 @@ pub mod queue_operations;
 pub mod recovery;
 pub mod reminding;
 pub mod repairing;
-pub mod restarting;
 use metaflow::DispatchesMetaflowPeer;
 mod claude_changes;
 #[cfg(test)]
@@ -98,6 +98,7 @@ mod ordinary_079;
 mod ordinary_087;
 mod ordinary_088;
 mod ordinary_089;
+mod ordinary_090;
 pub mod overriding;
 pub mod peer;
 pub mod performing;
@@ -112,6 +113,7 @@ pub mod rest_watching;
 mod retained_meta_138;
 mod retained_meta_139;
 mod retained_meta_140;
+mod retained_meta_153;
 mod retained_meta_types;
 mod retained_ordinary;
 mod retained_signal_types;
@@ -209,8 +211,8 @@ pub struct RunningNexus {
     pub pane_leases: delivery::lease::PaneLeases,
     /// The metaflows a wake is running for; see `waking`.
     pub waking: waking::WakingMetaflows,
-    /// Explicit Restarts in this Nexus, never reconstructed from Memory.
-    pub(crate) restarting: waking::WakingMetaflows,
+    /// Explicit HarnessResets in this Nexus, never reconstructed from Memory.
+    pub(crate) harness_reset: waking::WakingMetaflows,
     /// Live refresh operation, not an authority inferred from legacy rows.
     pub(crate) refreshing: waking::WakingMetaflows,
     /// Flows confirmed after their Stop, awaiting settlement; see `waking`.
@@ -548,7 +550,7 @@ trait ChecksChangingOwner {
 impl ChecksChangingOwner for OrdinaryCall<'_> {
     fn owner_changing(&self, address: &signal_flow::Address) -> bool {
         use crate::waking::HoldsWakingMetaflows;
-        self.nexus.restarting.is_waking(address) || self.nexus.refreshing.is_waking(address)
+        self.nexus.harness_reset.is_waking(address) || self.nexus.refreshing.is_waking(address)
     }
 }
 
@@ -809,12 +811,12 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         // A flow under a restart record is stopped as its restart stands:
         // its FlowId, session and queue are kept.
         {
-            use crate::restarting::RestartsFlows;
-            use crate::store::restart::RecordsRestarts;
-            match nexus.store.restart_record(&flow_id.0) {
+            use crate::harness_reset::ResetsHarnesses;
+            use crate::store::harness_reset::RecordsHarnessResets;
+            match nexus.store.harness_reset_record(&flow_id.0) {
                 Ok(None) => {}
                 Ok(Some(record)) => {
-                    return match nexus.stop_restarting(record) {
+                    return match nexus.stop_during_harness_reset(record) {
                         Output::Stopped(stopped) => Ok(stopped),
                         other => Err(other),
                     };
@@ -1358,10 +1360,11 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     }
 
     // Off the gate: the restart takes it for each of its steps.
-    fn restart(&self, flow_id: &signal_flow::FlowId) -> Result<signal_flow::FlowId, Output> {
-        use crate::restarting::RestartsFlows;
-        match self.nexus.restart(&flow_id.0) {
-            Output::Restarted(restarted) => Ok(restarted),
+    fn harness_reset(&self, faculty: &flow_ethos::Faculty) -> Result<signal_flow::FlowId, Output> {
+        use crate::harness_reset::ResetsFacultyHarnesses;
+        let selected = self.nexus.select_harness_reset(faculty)?;
+        match self.nexus.harness_reset_selected(&selected) {
+            Output::HarnessResetCompleted(flow_id) => Ok(flow_id),
             other => Err(other),
         }
     }
@@ -1498,7 +1501,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     fn admit_caller_only(
         &self,
         caller: &meta_signal_flow::CallerOnlyIdentity,
-    ) -> Result<signal_flow::RestartRefusal, meta_signal_flow::Output> {
+    ) -> Result<signal_flow::HarnessResetRefusal, meta_signal_flow::Output> {
         use crate::store::caller_only::RecognizesCallerOnly;
         use meta_signal_flow::Output;
         Err(match self.nexus.store.admit_caller_only(caller) {
@@ -1822,21 +1825,23 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         })
     }
 
-    // The meta surface restarts as the ordinary socket does, off the gate,
+    // The meta surface resets the harness as the ordinary socket does, off the gate,
     // taking it for its steps.
-    fn restart(
+    fn harness_reset(
         &self,
-        flow_id: &signal_flow::FlowId,
+        faculty: &flow_ethos::Faculty,
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
-        use crate::generated::overriding::AdmitsPermaflowControl;
+        use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
+        use crate::harness_reset::ResetsFacultyHarnesses;
+        let selected = self
+            .nexus
+            .select_harness_reset(faculty)
+            .map_err(AnswersOnMeta::into_meta)?;
         let _effect = self
             .nexus
-            .machine_control(crate::generated::overriding::Subject::Named(
-                flow_id.clone(),
-            ))?;
-        use crate::restarting::RestartsFlows;
-        match self.nexus.restart(&flow_id.0).into_meta() {
-            meta_signal_flow::Output::Restarted(restarted) => Ok(restarted),
+            .machine_control(Subject::Permaflow(selected.address.clone()))?;
+        match self.nexus.harness_reset_selected(&selected).into_meta() {
+            meta_signal_flow::Output::HarnessResetCompleted(flow_id) => Ok(flow_id),
             other => Err(other),
         }
     }
@@ -2393,8 +2398,8 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         use crate::performing::Performs;
         use crate::store::ReadsFlowRows;
         use crate::store::address_hold::HoldsLaunchAddress;
+        use crate::store::harness_reset::RecordsHarnessResets;
         use crate::store::metaflow::SleepsMetaflows;
-        use crate::store::restart::RecordsRestarts;
         use crate::store::successor::SuccessionCause;
         use crate::waking::{
             AtStop, HoldsWakingMetaflows, KeptAtStop, RestsEndedAwake, SleepsAndWakesSeats,
@@ -2438,8 +2443,8 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         let flow_ethos::State::Awake(flow_id) = metaflow.state.clone() else {
             return unrenewed(RefreshRejection::NotAwake);
         };
-        if !matches!(nexus.store.restart_record(&flow_id.0), Ok(None)) {
-            return Err(Output::Refused(Refused_Data::Restarting(flow_id)));
+        if !matches!(nexus.store.harness_reset_record(&flow_id.0), Ok(None)) {
+            return Err(Output::Refused(Refused_Data::HarnessResetting(flow_id)));
         }
         match nexus.store.address_hold(&flow_id.0) {
             Ok(None) => {}
@@ -2585,11 +2590,11 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         use crate::generated::overriding::{
             EntersByOverride, HeedsOverrides, Subject, Transitioned,
         };
+        use crate::harness_reset::ReadsHarnessResetCustody;
         use crate::herdr::{PanePresence, ReadsHerdrPanes};
         use crate::performing::Performs;
-        use crate::restarting::ReadsRestartCustody;
         use crate::store::ReadsFlowRows;
-        use crate::store::restart::RecordsRestarts;
+        use crate::store::harness_reset::RecordsHarnessResets;
         use meta_signal_flow::{Output, Refused_Data, State, StoreFailure};
         use signal_flow::HerdrRouteSelection;
         let nexus = self.nexus;
@@ -2601,7 +2606,9 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         {
             use crate::store::down::RecordsDown;
             if !matches!(nexus.store.down(&seat.address), Ok(None)) {
-                return Err(Output::Refused(Refused_Data::Restarting(flow_id.clone())));
+                return Err(Output::Refused(Refused_Data::HarnessResetting(
+                    flow_id.clone(),
+                )));
             }
         }
         let node = match nexus.store.flow_node(&flow_id.0) {
@@ -2614,12 +2621,17 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             }
         };
         if node.flow_lifecycle.is_live() {
-            match nexus.store.restart_record(&flow_id.0) {
+            match nexus.store.harness_reset_record(&flow_id.0) {
                 Ok(None) => {}
                 Ok(Some(record))
-                    if matches!(nexus.unresolved_restart_at(&record.address), Ok(false)) => {}
+                    if matches!(
+                        nexus.unresolved_harness_reset_at(&record.address),
+                        Ok(false)
+                    ) => {}
                 Ok(Some(_)) => {
-                    return Err(Output::Refused(Refused_Data::Restarting(flow_id.clone())));
+                    return Err(Output::Refused(Refused_Data::HarnessResetting(
+                        flow_id.clone(),
+                    )));
                 }
                 Err(error) => {
                     return Err(Output::Refused(Refused_Data::StoreRefused(StoreFailure(
@@ -2799,8 +2811,8 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         use crate::performing::Performs;
         use crate::store::ReadsFlowRows;
         use crate::store::address_hold::HoldsLaunchAddress;
+        use crate::store::harness_reset::RecordsHarnessResets;
         use crate::store::metaflow::SleepsMetaflows;
-        use crate::store::restart::RecordsRestarts;
         use crate::waking::ParksForgetBinding;
         use meta_signal_flow::{Output, Refused_Data, State, StoreFailure};
         let nexus = self.nexus;
@@ -2823,11 +2835,13 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         };
         if nexus
             .store
-            .restart_record(&flow_id.0)
+            .harness_reset_record(&flow_id.0)
             .map_err(store_refused)?
             .is_some()
         {
-            return Err(Output::Refused(Refused_Data::Restarting(flow_id.clone())));
+            return Err(Output::Refused(Refused_Data::HarnessResetting(
+                flow_id.clone(),
+            )));
         }
         if let Some(awake) = nexus
             .store
@@ -3105,7 +3119,7 @@ impl OpensPlacedNexus for RunningNexus {
             dispatch_gate: Mutex::new(()),
             pane_leases: delivery::lease::PaneLeases::default(),
             waking: waking::WakingMetaflows::default(),
-            restarting: waking::WakingMetaflows::default(),
+            harness_reset: waking::WakingMetaflows::default(),
             refreshing: waking::WakingMetaflows::default(),
             stopped_at_confirmation: waking::StoppedAtConfirmation::default(),
             refresh_refusals: waking::RefreshRefusals::default(),
@@ -3610,7 +3624,7 @@ impl ServesConnection for Connection {
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::tagged_entrance::{
             ServesOrdinary079, ServesOrdinary087, ServesOrdinary088, ServesOrdinary089,
-            ServesTaggedFlow095, ServesTaggedFlow096,
+            ServesOrdinary090, ServesTaggedFlow090, ServesTaggedFlow095, ServesTaggedFlow096,
         };
         use crate::undecodable::ReadsOrdinaryFrames;
         // The greeting selects the exact request and reply types on this
@@ -3632,6 +3646,11 @@ impl ServesConnection for Connection {
                 .offer::<flow_mcp_signal::retained_0_96::ordinary::FromFlowId>(
                     Self::serve_tagged_089,
                 ),
+            SignalEntrance::Ordinary090.offer::<signal_flow_090::Input>(Self::serve_direct_090),
+            SignalEntrance::TaggedOrdinary090
+                .offer::<flow_mcp_signal::retained_0_90::ordinary::FromFlowId>(
+                    Self::serve_tagged_090,
+                ),
         ];
         match self.greet::<Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
@@ -3652,41 +3671,35 @@ impl ServesConnection for Connection {
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::{ServesTaggedFlow096, ServesTaggedMeta140};
+        use crate::tagged_entrance::{
+            ServesRetainedMeta, ServesTaggedFlow096, ServesTaggedMeta140, ServesTaggedMeta153,
+        };
         let alternatives = [
             SignalEntrance::Tagged
                 .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
             SignalEntrance::Meta138.offer::<::meta_signal_flow_138::Input>(
-                |mut connection, nexus| {
-                    use crate::retained_meta_138::ReadsMeta138Request;
-                    use connection_adapter::AdaptsDecodedConnection;
-                    let input = connection.peer.read_frame()?.read_meta_138_request()?;
-                    connection.serve_decoded_meta(nexus, input, None)
-                },
+                Self::serve_direct_retained_meta::<::meta_signal_flow_138::Input>,
             ),
             SignalEntrance::Meta139.offer::<::meta_signal_flow_139::Input>(
-                |mut connection, nexus| {
-                    use crate::retained_meta_139::ReadsMeta139Request;
-                    use connection_adapter::AdaptsDecodedConnection;
-                    let input = connection.peer.read_frame()?.read_meta_139_request()?;
-                    connection.serve_decoded_meta(nexus, input, None)
-                },
+                Self::serve_direct_retained_meta::<::meta_signal_flow_139::Input>,
             ),
             SignalEntrance::TaggedMeta139
                 .offer::<flow_mcp_signal::retained_0_96::meta::FromFlowId>(
                     Self::serve_tagged_meta_139,
                 ),
             SignalEntrance::Meta140.offer::<::meta_signal_flow_140::Input>(
-                |mut connection, nexus| {
-                    use crate::retained_meta_140::ReadsMeta140Request;
-                    use connection_adapter::AdaptsDecodedConnection;
-                    let input = connection.peer.read_frame()?.read_meta_140_request()?;
-                    connection.serve_decoded_meta(nexus, input, None)
-                },
+                Self::serve_direct_retained_meta::<::meta_signal_flow_140::Input>,
             ),
             SignalEntrance::TaggedMeta140
                 .offer::<flow_mcp_signal::retained_0_97::meta::FromFlowId>(
                     Self::serve_tagged_meta_140,
+                ),
+            SignalEntrance::Meta153.offer::<::meta_signal_flow_153::Input>(
+                Self::serve_direct_retained_meta::<::meta_signal_flow_153::Input>,
+            ),
+            SignalEntrance::TaggedMeta153
+                .offer::<flow_mcp_signal::retained_meta_0_153::meta::FromFlowId>(
+                    Self::serve_tagged_meta_153,
                 ),
         ];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
@@ -4167,7 +4180,7 @@ impl ReconcilesListedFlows for RunningNexus {
     }
 }
 
-/// An ordinary Restart's answer as the meta surface gives it.
+/// An ordinary HarnessReset's answer as the meta surface gives it.
 trait AnswersOnMeta {
     fn into_meta(self) -> meta_signal_flow::Output;
 }
@@ -4175,9 +4188,15 @@ trait AnswersOnMeta {
 impl AnswersOnMeta for Output {
     fn into_meta(self) -> meta_signal_flow::Output {
         match self {
-            Output::Restarted(flow_id) => meta_signal_flow::Output::Restarted(flow_id),
-            Output::RestartQueued(flow_id) => meta_signal_flow::Output::RestartQueued(flow_id),
-            Output::RestartRefused(refusal) => meta_signal_flow::Output::RestartRefused(refusal),
+            Output::HarnessResetCompleted(flow_id) => {
+                meta_signal_flow::Output::HarnessResetCompleted(flow_id)
+            }
+            Output::HarnessResetQueued(flow_id) => {
+                meta_signal_flow::Output::HarnessResetQueued(flow_id)
+            }
+            Output::HarnessResetRefused(refusal) => {
+                meta_signal_flow::Output::HarnessResetRefused(refusal)
+            }
             Output::Refused(refusal) => meta_signal_flow::Output::OrdinaryRefused(refusal),
             // It answers nothing else.
             other => {
@@ -4193,7 +4212,7 @@ trait DispatchesSerially {
     /// Store transitions are read-modify-write; one dispatch runs at a time
     /// across both sockets while frames are read concurrently. A query
     /// that takes the gate for its own steps (a Refresh, a Replace, a
-    /// Restart, a bind, a delivery, a Cancel, a CloseRequest, a Clear, a
+    /// HarnessReset, a bind, a delivery, a Cancel, a CloseRequest, a Clear, a
     /// Push) runs off it, as a wake does.
     fn dispatch_serially(&self, query: Input, origin: Origin) -> Output;
     /// A Refresh from the caller read off its connection, off the gate as
@@ -4228,7 +4247,7 @@ impl DispatchesSerially for RunningNexus {
         | Input::TakeDown(_)
         | Input::Refresh(_)
         | Input::Replace(_)
-        | Input::Restart(_)
+        | Input::HarnessReset(_)
         | Input::DeliverAll(_)
         | Input::BindSeat(_)
         | Input::Adopt(_)
@@ -4289,10 +4308,10 @@ impl DispatchesSerially for RunningNexus {
         ) {
             return self.dispatch_meta_from(query, resolver);
         }
-        // A Restart and every override run off the gate, each taking it for
+        // A HarnessReset and every override run off the gate, each taking it for
         // its own steps: a Renew, a Deliver and a Resume launch or deliver
         // as a wake does.
-        if let meta_signal_flow::Input::Restart(_)
+        if let meta_signal_flow::Input::HarnessReset(_)
         | meta_signal_flow::Input::SetState(_)
         | meta_signal_flow::Input::CrystallizeNow(_)
         | meta_signal_flow::Input::Renew(_)
@@ -4564,6 +4583,7 @@ mod tests {
     pub(crate) mod handover_configuration;
     mod handover_memory;
     mod handover_reminding;
+    mod harness_reset;
     mod heartbeat_production;
     mod implicit_start_recovery;
     mod launching_nexus;
@@ -4585,7 +4605,6 @@ mod tests {
     mod reminding;
     mod repairing;
     mod reservation;
-    mod restarting;
     mod seat_binding;
     mod send_admission;
     mod send_tool;
@@ -4800,7 +4819,7 @@ mod tests {
         use super::DispatchesSerially;
         use crate::generated::overriding::RemembersOverrides;
         use crate::generated::transitions::{AskedFlow, RecordsTransitions};
-        use crate::restarting::FencesSeatEvents;
+        use crate::harness_reset::FencesSeatEvents;
         use crate::store::down::RecordsDown;
         use crate::store::metaflow::{MutatesMetaflows, SeedsMetaflow, SleepsMetaflows};
         use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
@@ -6490,7 +6509,7 @@ printf 'cccccc\n'
                 dispatch_gate: std::sync::Mutex::new(()),
                 pane_leases: crate::delivery::lease::PaneLeases::default(),
                 waking: crate::waking::WakingMetaflows::default(),
-                restarting: crate::waking::WakingMetaflows::default(),
+                harness_reset: crate::waking::WakingMetaflows::default(),
                 refreshing: crate::waking::WakingMetaflows::default(),
                 stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
                 refresh_refusals: crate::waking::RefreshRefusals::default(),

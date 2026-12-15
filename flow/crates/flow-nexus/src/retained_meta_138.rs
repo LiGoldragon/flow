@@ -35,10 +35,12 @@ use ::meta_signal_flow_138 as old;
 use meta_signal_flow as current;
 use rkyv::rancor::Error;
 
+#[cfg(test)]
 pub(super) trait ReadsMeta138Request {
     fn read_meta_138_request(&self) -> Result<current::Input, String>;
 }
 
+#[cfg(test)]
 impl ReadsMeta138Request for [u8] {
     fn read_meta_138_request(&self) -> Result<current::Input, String> {
         rkyv::from_bytes::<old::Input, Error>(self)
@@ -66,15 +68,14 @@ impl ReadsMeta138Input for old::Input {
                 ];
                 typed: [Configure, TypeMessage, Vet, Remove, Deliver];
                 payload: [
-                    InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, Restart,
-                    Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
+                    InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
                     ResolveQueueDelivery, Inspect, DebugDelivery, Rebind, Withdraw, SetState,
                     CrystallizeNow, Renew, Close, DeliverAtAddress, Unlock, Forget, HoldPermaflow,
                     ReleasePermaflow, AbandonQueueDelivery, ReleaseParkedLaunches, ForceAssign,
                     ConfigureSocketLink, Register, ExportDatabase, AdmitCallerOnly,
                     RemoveCallerOnly, RegisterVisitor,
                 ];
-                absent: [];
+                absent: [Restart];
             ),
         )
     }
@@ -117,23 +118,20 @@ impl ProjectsMeta138Output for current::Output {
                     PermaflowDefinitions, Delivered, DeliveryFacultyUnknown,
                 ];
                 payload: [
-                    ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, Restarted,
-                    MessageTyped, Commanded, PeerResolved, EventsRead, QueueDeliveriesRead,
+                    ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, MessageTyped, Commanded, PeerResolved, EventsRead, QueueDeliveriesRead,
                     SendOutcomesRead, LegacyArchiveObserved, Debugged, QueueDeliveryResolved,
                     Inspected, DeliveryDebugged, Rebound, StateSet, Asked, Renewed, Closed,
                     DeliveredAtAddress, Unlocked, Forgotten, PermaflowHeld, PermaflowReleased,
                     QueueDeliveryAbandoned, ParkedLaunchesReleased, ForceAssigned,
                     SocketLinkConfigured, SocketLinkConfiguration, Registered, DatabaseExported,
-                    ResetRejected, FlowRegistrationRejected, BindExistingRejected, RestartRefused,
-                    OrdinaryRefused, DeliveryRejected, CommandRejected, PeerResolutionRejected,
+                    ResetRejected, FlowRegistrationRejected, BindExistingRejected, OrdinaryRefused, DeliveryRejected, CommandRejected, PeerResolutionRejected,
                     Refused, ReadEventsRejected, ReadQueueDeliveriesRejected,
                     ObserveLegacyArchiveRejected, ResolveQueueDeliveryRejected, RebindRejected,
-                    DebugDeliveryRejected, WithdrawRejected, RestartQueued,
-                    AbandonQueueDeliveryRejected, ParkedLaunchReleaseRejected, ForceAssignRejected,
+                    DebugDeliveryRejected, WithdrawRejected, AbandonQueueDeliveryRejected, ParkedLaunchReleaseRejected, ForceAssignRejected,
                     SocketLinkRefused, HarnessDeclarations, CallerOnlyAdmitted, CallerOnlyRemoved,
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered,
                 ];
-                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused];
+                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused, HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
             ),
         )
     }

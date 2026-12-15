@@ -1,3 +1,21 @@
+# Flow 0.104.2: HarnessReset names the faculty
+
+`HarnessReset.{ Design FlowZero }` closes the selected flow's harness and
+reopens its same native session, keeping conversation and queue. Refresh
+still makes a fresh flow. The current ordinary and meta CLI and MCP parse
+only the new spelling. Responses are HarnessResetCompleted, HarnessResetQueued
+or HarnessResetRefused. Retained contracts can still carry their other calls;
+they cannot invoke the retired reset spelling.
+When a thread has been assigned to another faculty, the old faculty's
+history cannot authorize a reset there. Overlapping histories alone do not
+authorize reopening an exited harness. A reassignment also retires an
+already admitted reset of that thread; a queued reset stays with the
+faculty that requested it.
+
+No Matrix format change. Existing orders and custody rows retain their exact
+layout and keys. Use the matched ordinary 0.91.0, meta 0.154.0 and tagged
+0.12.0 clients for HarnessReset.
+
 # Flow 0.104.1: settle one attested, retired Claude Start
 
 The meta operator can attest retirement of the exact pane and process of an

@@ -46,11 +46,11 @@ impl ReadsInput089 for old::Input {
                     ResolveCaller, Report, Lock, Bind, Identify, Deliver, Acknowledge,
                     ArchiveRequest, Release, Current, IdentifyThread, Send, ObserveSends,
                     ObserveSender, ObserveDeliveries, DeliverAll, Launch, Rehearse, BindSeat,
-                    Adopt, Restart, Keep, Drop, Glance, Read, Cancel, Silence, Clear, Push,
+                    Adopt, Keep, Drop, Glance, Read, Cancel, Silence, Clear, Push,
                     Remind, Answer, CloseRequest, SnapshotSends, Start, TakeDown, SendSeveral,
                     Interrupt, StartWithHandover,
                 ];
-                absent: [];
+                absent: [Restart];
             ),
         )
     }
@@ -77,21 +77,19 @@ impl ProjectsOutput089 for current::Output {
                     Started, Refreshed, RecipientResolved, Stopped, Replaced, LaunchInspected,
                     AgentObserved, CallerResolved, Locked, Bound, Identified, RequestArchived,
                     Current, Listed, ThreadIdentified, Sent, Drained, LaunchPending, Rehearsed,
-                    SeatBound, Adopted, Restarted, Kept, Dropped, Glanced, Handover, Cancelled,
+                    SeatBound, Adopted, Kept, Dropped, Glanced, Handover, Cancelled,
                     Silenced, Cleared, AllCleared, Pushed, QueuesAtAddresses, Hot, Reminded,
                     Answered, RequestClosed, StartAmbiguous, StartRejected, RehearseRejected,
                     RefreshRejected, RecipientResolutionRejected, StopRejected, ReplaceRejected,
                     LaunchStatusRejected, CallerResolutionRejected, RetirementObserved,
-                    RetirementChanged, RetirementObservationFailed, Woken, RestartRefused,
-                    KeepRefused, DropRefused, GlanceRefused, ReadRefused, ArchiveRejected,
+                    RetirementChanged, RetirementObservationFailed, Woken, KeepRefused, DropRefused, GlanceRefused, ReadRefused, ArchiveRejected,
                     RefreshQueued, FrameRefused, UndecodableObserved, TurnEndsObserved, TurnEnded,
                     MetaflowsObserved, MetaflowChanged, MetaflowGone, CancelRejected,
-                    SilenceRejected, AnswerRejected, CloseRequestRejected, RestartQueued,
-                    ReapPending, HandoverPending, HandoverSuperseded, Down, TakenDown,
+                    SilenceRejected, AnswerRejected, CloseRequestRejected, ReapPending, HandoverPending, HandoverSuperseded, Down, TakenDown,
                     TakeDownRejected, StartedDry, UnknownFaculty, ListedWithIds, Queues,
                     HandoverFileRefused,
                 ];
-                absent: [];
+                absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
             ),
         )
     }

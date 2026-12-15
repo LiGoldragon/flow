@@ -1,10 +1,10 @@
 [package]
 name = "flow-mcp-signal"
-version = "0.11.0"
+version = "0.12.0"
 edition.workspace = true
 
 [features]
-datom = ["dep:datom-codec", "dep:protos", "signal-flow/datom", "meta-signal-flow/datom", "signal-flow-088/datom", "signal-flow-089/datom", "meta-signal-flow-139/datom", "meta-signal-flow-140/datom"]
+datom = ["dep:datom-codec", "dep:protos", "signal-flow/datom", "meta-signal-flow/datom", "signal-flow-088/datom", "signal-flow-089/datom", "meta-signal-flow-139/datom", "meta-signal-flow-140/datom", "signal-flow-090/datom", "meta-signal-flow-153/datom"]
 
 [dependencies]
 signal-flow.workspace = true
@@ -20,5 +20,8 @@ signal.workspace = true
 rkyv.workspace = true
 datom-codec = { workspace = true, optional = true }
 protos = { workspace = true, optional = true }
+signal-flow-090 = { path = "../signal-flow-090" }
+meta-signal-flow-153 = { path = "../meta-signal-flow-153" }
+
 [build-dependencies]
 ethos-zero.workspace = true

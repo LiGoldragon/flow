@@ -215,7 +215,7 @@ impl NamesFlowCliDirectory for NexusExecutable {
 /// (its PATH, its MCP command) finds the current clients and never lags the
 /// Nexus. Paths stay as configured: none is resolved to a store path. The
 /// hook is read live (`HarnessHookConfiguration` replaces it at a Configure),
-/// so a Configure reaches the next launch and the next Restart with no
+/// so a Configure reaches the next launch and the next HarnessReset with no
 /// restart of the Nexus. Unconfigured, the hook is the `flow-hook` beside
 /// this Nexus's own executable, so the directory is that executable's, as
 /// before.

@@ -303,7 +303,7 @@
 ; InspectRejected says Flow holds no metaflow for the Address the
 ; Inspect named.
 ;
-; A RestartRecord is the durable lock a flow's restart holds on its
+; A HarnessResetRecord is the durable lock a flow's restart holds on its
 ; Address, written before each effect it names: Closing before the old
 ; harness is closed, Closed once its pane is gone and its process proven
 ; exited, Opening before the new pane is created, Spawning with that pane
@@ -319,9 +319,9 @@
 ; per Address, none by default. A protected Address's flow is never
 ; refreshed for its model's threshold; it is handed its messages past it,
 ; and a Compact of it is refused as below the threshold. Every other act on
-; it is answered as for any Address, to any peer. Restart here takes a flow
-; as the ordinary one does, with its answers: a Restart of a working flow
-; answers RestartQueued, as the ordinary one does; what the ordinary one
+; it is answered as for any Address, to any peer. HarnessReset names a
+; faculty as the ordinary one does: a HarnessReset of a working flow
+; answers HarnessResetQueued, as the ordinary one does; what the ordinary one
 ; answers Refused is OrdinaryRefused here.
 ;
 ; The override panel is the owner's hand on what the Flow Nexus holds and
@@ -345,7 +345,7 @@
 ; metaflow's, Awake as a flow or Asleep.
 ;
 ; Refused is the refusal every input may answer, and changes nothing:
-; UnknownFlow and UnknownAddress name what Flow does not hold, Restarting a
+; UnknownFlow and UnknownAddress name what Flow does not hold, HarnessResetting a
 ; flow a restart holds, CapsuleRefused a flow whose place the Capsule did
 ; not close, Unrenewed why a fresh flow did not start, and StoreRefused
 ; why Memory refused.
@@ -380,7 +380,7 @@
 ; of its own.
 
 Signal
-[ signal_flow:[ FlowNode FlowId Aspect ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId MinutesRefusal VisibleNativeInput Reading VisibleSender VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending HandoverGeneration HandoverOwner Successor RefreshRejection SeatPane ]
+[ signal_flow:[ FlowNode FlowId Aspect ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId MinutesRefusal VisibleNativeInput Reading VisibleSender VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure HarnessResetRefusal ReapPending HandoverPending HandoverGeneration HandoverOwner Successor RefreshRejection SeatPane ]
   flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles MetaAspects MessageNexusPath MessageNexusBinary Lease Subaspect Topic Model Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes VariantName Target CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName HarnessName HarnessFeatures ] ]
 [ Configuration
   InspectModelEffort.Model                    ; the native model and effort range of one Model
@@ -389,7 +389,7 @@ Signal
   InspectConsumeResetEndpoint
   RegisterFlow.FlowNode
   MetaBindExisting
-  Restart.FlowId                                ; as the ordinary Restart, a protected Address's included
+  HarnessReset.Faculty                                ; as the ordinary HarnessReset, a protected Address's included
   TypeMessage.DeliveryRequest
   Vet.DeliveryRequest
   Command.CommandRequest
@@ -448,7 +448,7 @@ Signal
   ConsumeResetEndpointInspected.ConsumeResetEndpointSelection
   FlowRegistered.FlowNode
   BoundExisting
-  Restarted.FlowId
+  HarnessResetCompleted.FlowId
   MessageTyped.VisibleDelivery
   Vetted
   Commanded.CommandOutcome
@@ -459,7 +459,7 @@ Signal
   LegacyArchiveObserved.⟦ VisibleLegacyArchiveEntry ⟧
   Debugged.DebugSnapshot
   QueueDeliveryResolved.{ Address VisibleQueueDeliveryResolution }
-  Inspected.{ VisibleMetaflow Binding ⟦ Lock ⟧ ⟦ VisibleAttempt ⟧ Option<RestartRecord> PermaflowHold }
+  Inspected.{ VisibleMetaflow Binding ⟦ Lock ⟧ ⟦ VisibleAttempt ⟧ Option<HarnessResetRecord> PermaflowHold }
   DeliveryDebugged.{ DeliverySnapshot Receipt.Option<NativeReceipt> ReadBy.Option<DeliveryId> }
   Rebound.Address
   Withdrawn
@@ -487,7 +487,7 @@ Signal
   ResetRejected.ResetRejection
   FlowRegistrationRejected.FlowRegistrationRejection
   BindExistingRejected.BindExistingRejection
-  RestartRefused.RestartRefusal
+  HarnessResetRefused.HarnessResetRefusal
   OrdinaryRefused.Refusal
   DeliveryRejected.DeliveryRejection
   CommandRejected.CommandRejection
@@ -496,7 +496,7 @@ Signal
             UnknownAddress.Address
             Harnessed.FlowId                    ;   the flow still has a harness
             Unharnessed.FlowId                  ;   the flow has no harness to ask
-            Restarting.FlowId                   ;   a restart holds the flow
+            HarnessResetting.FlowId                   ;   a restart holds the flow
             CapsuleRefused.FlowId               ;   the Capsule did not close the flow's place
             Unrenewed.RefreshRejection          ;   the fresh flow did not start, and why
             StoreRefused.StoreFailure           ;   Memory refused, and why
@@ -510,7 +510,7 @@ Signal
   RebindRejected.[ UnknownAddress PaneAbsent FlowUnknown NotAwake HerdrUnavailable FlowTaken.Address ]
   DebugDeliveryRejected.[ UnknownRequest StoreRefused ]
   WithdrawRejected.[ UnknownAddress NotQueued ]
-  RestartQueued.FlowId
+  HarnessResetQueued.FlowId
   AbandonQueueDeliveryRejected.[ UnknownAttempt AlreadyFinished EmptyReason ]
   ParkedLaunchReleaseRejected.{ Address ⟦ LaunchRequestId ⟧ }
   ForceAssignRejected.[ UnknownAddress PaneAbsent HerdrUnavailable ModelUnconfigured ]
@@ -614,7 +614,7 @@ Signal
                      OrderedReplacement
                      FreshLaunch
                      UnbegunLaunch
-                     Restart
+                     HarnessReset
                      AddressHold ]
   ; One model's event-driven warning policy, with denominator and usage provenance.
   ContextWarningPolicy.{ ModelName ContextWarningLimit ContextUsageProjection ⟦ WarningBoundary ⟧ }
@@ -880,14 +880,14 @@ Signal
   BoundExisting.{ FlowContainer FlowBindingResult }
   BindExistingRejection.[ ContainerUnavailable ContainerIdentityMismatch StoreRefused ]
   OldSeat.{ HerdrRoute Option<Process> }
-  RestartFailure.[ CloseRefused CloseUnproven ResumeRefused.String BindMismatch Stopped ]
-  RestartPhase.[ Closing
+  HarnessResetFailure.[ CloseRefused CloseUnproven ResumeRefused.String BindMismatch Stopped ]
+  HarnessResetPhase.[ Closing
                  Closed
                  Opening
                  Spawning.HerdrPaneBinding
-                 Failed.RestartFailure
+                 Failed.HarnessResetFailure
                  Interrupted.Option<HerdrPaneBinding> ]
-  RestartRecord.{ FlowId NativeSessionId Address OldSeat RestartPhase Attempts.Integer }
+  HarnessResetRecord.{ FlowId NativeSessionId Address OldSeat HarnessResetPhase Attempts.Integer }
   TypingIdempotencyKey.String
   CommandLine.String
   ByteOffset.Integer

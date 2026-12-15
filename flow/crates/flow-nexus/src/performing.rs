@@ -856,7 +856,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                 }
             }
             Operation::Discard(pane) => {
-                use crate::restarting::DiscardsCreatedPane;
+                use crate::harness_reset::DiscardsCreatedPane;
                 match self.herdr.discard_created(&pane) {
                     true => Outcome::Closed,
                     false => Outcome::Failed(Failed_Data::HerdrRefused),
@@ -1212,7 +1212,7 @@ impl PerformsInParts for RunningNexus {
             // restart's to close, and its seat's own exit is fenced.
             Record_Data::Exited(flow_id)
                 if !matches!(
-                    crate::store::restart::RecordsRestarts::restart_record(
+                    crate::store::harness_reset::RecordsHarnessResets::harness_reset_record(
                         &*self.store,
                         &flow_id.0
                     ),
@@ -1220,10 +1220,10 @@ impl PerformsInParts for RunningNexus {
                 ) =>
             {
                 eprintln!(
-                    "flow-nexus: flow {flow_id} is restarting; no exit is recorded for it",
+                    "flow-nexus: flow {flow_id} has a harness reset in progress; no exit is recorded for it",
                     flow_id = flow_id.0
                 );
-                Outcome::Failed(Failed_Data::Restarting)
+                Outcome::Failed(Failed_Data::HarnessResetting)
             }
             Record_Data::Exited(flow_id) => {
                 use crate::store::down::RecordsDown;
@@ -1285,16 +1285,16 @@ impl PerformsInParts for RunningNexus {
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
                 }
             }
-            Record_Data::Restart(record) => {
-                use crate::store::restart::RecordsRestarts;
-                self.fenced_record(|| self.store.record_restart(record).recorded())
+            Record_Data::HarnessReset(record) => {
+                use crate::store::harness_reset::RecordsHarnessResets;
+                self.fenced_record(|| self.store.record_harness_reset(record).recorded())
             }
             Record_Data::Rebound(birth) => {
                 use crate::claude::ReadsClaudeSessions;
-                use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+                use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
                 use crate::seat_observation::ReadsNativeStanding;
-                use crate::store::restart::RecordsRestarts;
-                let Ok(Some(record)) = self.store.restart_record(&birth.flow_id.0) else {
+                use crate::store::harness_reset::RecordsHarnessResets;
+                let Ok(Some(record)) = self.store.harness_reset_record(&birth.flow_id.0) else {
                     return Outcome::Failed(Failed_Data::StoreRefused);
                 };
                 let Ok(Some(node)) = self.store.flow_node(&birth.flow_id.0) else {
@@ -1320,7 +1320,7 @@ impl PerformsInParts for RunningNexus {
                 let observed = observed.filter(|_| named());
                 self.fenced_record(|| {
                     self.store
-                        .rebind_restarted(&record, birth, observed)
+                        .rebind_after_harness_reset(&record, birth, observed)
                         .recorded()
                 })
             }
@@ -1485,8 +1485,8 @@ impl ChecksOrderedReservation for RunningNexus {
         needs_untouched: bool,
     ) -> Result<bool, crate::store::StoreError> {
         use crate::launching::KnowsRunningPredecessors;
+        use crate::store::harness_reset::RecordsHarnessResets;
         use crate::store::ordered_replacement::OrdersReplacements;
-        use crate::store::restart::RecordsRestarts;
         use crate::store::unbegun_launch::{TracksUnbegunLaunches, UnbegunOrigin};
         use crate::waking::HoldsWakingMetaflows;
 
@@ -1520,13 +1520,16 @@ impl ChecksOrderedReservation for RunningNexus {
         {
             return Ok(false);
         }
-        // Send can accept into a live Restart's queue during its native
+        // Send can accept into a live HarnessReset's queue during its native
         // gap. That exception is not authority to begin a replacement.
         // Check restart custody first so the shared predicate is a
         // durable-only read here (no legacy restart native probe).
-        if self.restarting.is_waking(&order.address)
-            || self.store.restart_at(&order.address)?.is_some()
-            || self.store.restart_record(&order.predecessor.0)?.is_some()
+        if self.harness_reset.is_waking(&order.address)
+            || self.store.harness_reset_at(&order.address)?.is_some()
+            || self
+                .store
+                .harness_reset_record(&order.predecessor.0)?
+                .is_some()
         {
             return Ok(false);
         }

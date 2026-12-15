@@ -320,8 +320,11 @@ work in its own pane; a OneShot flow closes after its work ends with none
 queued. Stop or a positively observed native exit leaves either kind down.
 Only `Start` starts from down: a new Send to a down address is not given an
 id or kept, and the declared `Launch` shorthand answers
-`StartRejected.StartRequired` when no live predecessor is running. A new
-`Restart` of an ended flow answers `RestartRefused.Asleep`. A Start
+`StartRejected.StartRequired` when no live predecessor is running.
+`HarnessReset.{ Design FlowZero }` closes the faculty's harness and reopens
+the same native session, keeping the conversation. It is not a Refresh.
+An ended seat with no harness to reopen answers `HarnessResetRefused.Asleep`.
+A Start
 whose Address a live seat or another unsettled launch holds answers
 `StartRejected.AddressAwake`. No model ranks above another: a Start is admitted by
 its own Address alone, waits for no other model's seat, and starts nothing

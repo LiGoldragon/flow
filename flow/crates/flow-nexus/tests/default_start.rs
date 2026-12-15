@@ -387,7 +387,7 @@ fn the_nexus_notifies_readiness_only_after_its_socket_is_bound() {
 /// and a subscription on the meta socket sees it: the configuration on
 /// open, then the replaced value once it is committed.
 #[test]
-fn a_configure_applied_to_a_running_nexus_takes_effect_without_a_restart() {
+fn a_configure_applied_to_a_running_nexus_takes_effect_without_a_harness_reset() {
     let home = tempfile::tempdir().expect("temporary home");
     let runtime = tempfile::tempdir().expect("temporary runtime directory");
     let state = tempfile::tempdir().expect("dedicated state directory");

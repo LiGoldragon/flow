@@ -1208,7 +1208,7 @@ fn a_send_is_admitted_during_refresh_native_successor_start() {
     });
     declare_many(&fixture, vec![target.clone(), unrelated.clone()]);
 
-    // HOLD_START in the shared script is for Restart (native resume) only.
+    // HOLD_START in the shared script is for HarnessReset (native resume) only.
     // Gate Refresh's actual successor creation instead, after native intent.
     let entered = world.state.join("refresh-open-held");
     let release = Latch::closed(world.state.join("release-refresh-open"));

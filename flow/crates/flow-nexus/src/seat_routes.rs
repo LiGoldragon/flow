@@ -5,16 +5,16 @@ use crate::caller::KnowsHerdrServers;
 use crate::claude::ReadsClaudeSessions;
 use crate::claude_changes::{ClaudeDirectories, ReadsClaudeChanges};
 use crate::event_wait::{AnnouncesOnce, AwaitsDescriptors, OpensExitDescriptor};
+use crate::harness_reset::{FencesSeatEvents, SeatWitness};
 use crate::herdr::LocatesNativeTranscripts;
 use crate::herdr::session_stream::{ReadsSessionChanges, SessionCursor, SharesSessionStreams};
 use crate::herdr::{PaneOwnership, ReadsHerdrPanes, ReadsHerdrRoster};
 use crate::observe_agent::RecordsWitnessedExit;
-use crate::restarting::{FencesSeatEvents, SeatWitness};
 use crate::seat_observation::ReadsNativeStanding;
 use crate::store::current_seat::{CurrentSeatRead, RecordsCurrentSeats};
+use crate::store::harness_reset::RecordsHarnessResets;
 use crate::store::metaflow_watch::WatchesMetaflows;
 use crate::store::recipient_retries::RetriesRecipients;
-use crate::store::restart::RecordsRestarts;
 use crate::store::{AnnouncesLaunchChanges, LaunchChanges, ManagesMetaflowState, ReadsFlowRows};
 use crate::{HoldsStopRequest, RunningNexus};
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,7 +57,7 @@ impl WatchesNativeProcess for RunningNexus {
         }
         let session = &node.session_id.0;
         let registry = &self.herdr.claude_sessions;
-        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+        use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
         use crate::store::{FlowStore, ReadsFlowMemory};
         let opened = registry.session_process(session)?;
         if let Some(pid) = opened {
@@ -95,7 +95,7 @@ pub(crate) trait WatchesBoundPeers {
         address: &signal_flow::Address,
         id: &signal_flow::FlowId,
         process: &signal_flow::Process,
-        kernel: &impl crate::restarting::ReadsProcessStatus,
+        kernel: &impl crate::harness_reset::ReadsProcessStatus,
     ) -> Option<OwnedFd>;
 }
 impl WatchesBoundPeers for RunningNexus {
@@ -104,9 +104,9 @@ impl WatchesBoundPeers for RunningNexus {
         address: &signal_flow::Address,
         id: &signal_flow::FlowId,
         process: &signal_flow::Process,
-        kernel: &impl crate::restarting::ReadsProcessStatus,
+        kernel: &impl crate::harness_reset::ReadsProcessStatus,
     ) -> Option<OwnedFd> {
-        use crate::restarting::{ExitProof, ProvesExit};
+        use crate::harness_reset::{ExitProof, ProvesExit};
         use crate::store::metaflow::EndsOrdinaryBinding;
         match process.exit_proof(kernel) {
             ExitProof::Running => {
@@ -223,7 +223,7 @@ impl ServesBoundRoutes for RunningNexus {
                                 &seat.address,
                                 &id,
                                 &peer,
-                                &crate::restarting::ProcFs,
+                                &crate::harness_reset::ProcFs,
                             )
                         {
                             processes.push(fd);
@@ -250,12 +250,12 @@ impl ServesBoundRoutes for RunningNexus {
                         || changes.sessions.contains(&node.session_id.0)
                     {
                         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                        if matches!(self.store.restart_record(&id.0), Ok(None))
+                        if matches!(self.store.harness_reset_record(&id.0), Ok(None))
                             && self.store.flow_node(&id.0).ok().flatten() == Some(node.clone())
                             && self.store.seat_birth(&id.0).ok().flatten() == identity.1
                         {
                             let native_birth = || {
-                                use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+                                use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
                                 use crate::store::{FlowStore, ReadsFlowMemory};
                                 let pid = self
                                     .herdr

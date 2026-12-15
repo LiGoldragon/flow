@@ -238,7 +238,7 @@ pub enum ReaddressPending {
     OrderedReplacement,
     FreshLaunch,
     UnbegunLaunch,
-    Restart,
+    HarnessReset,
     AddressHold,
 }
 #[rustfmt::skip]
@@ -1306,7 +1306,7 @@ pub struct OldSeat {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum RestartFailure {
+pub enum HarnessResetFailure {
     CloseRefused,
     CloseUnproven,
     ResumeRefused(alloc::string::String),
@@ -1316,12 +1316,12 @@ pub enum RestartFailure {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum RestartPhase {
+pub enum HarnessResetPhase {
     Closing,
     Closed,
     Opening,
     Spawning(signal_flow::HerdrPaneBinding),
-    Failed(RestartFailure),
+    Failed(HarnessResetFailure),
     Interrupted(core::option::Option<signal_flow::HerdrPaneBinding>),
 }
 #[rustfmt::skip]
@@ -1331,12 +1331,12 @@ pub struct Attempts(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct RestartRecord {
+pub struct HarnessResetRecord {
     pub flow_id: signal_flow::FlowId,
     pub native_session_id: signal_flow::NativeSessionId,
     pub address: flow_ethos::Address,
     pub old_seat: OldSeat,
-    pub restart_phase: RestartPhase,
+    pub harness_reset_phase: HarnessResetPhase,
     pub attempts: Attempts,
 }
 #[rustfmt::skip]
@@ -1924,7 +1924,7 @@ pub enum Input {
     InspectConsumeResetEndpoint,
     RegisterFlow(signal_flow::FlowNode),
     MetaBindExisting(MetaBindExisting),
-    Restart(signal_flow::FlowId),
+    HarnessReset(flow_ethos::Faculty),
     TypeMessage(DeliveryRequest),
     Vet(DeliveryRequest),
     Command(CommandRequest),
@@ -2000,7 +2000,7 @@ pub struct Inspected_Data {
     pub binding: Binding,
     pub lock_vector: alloc::vec::Vec<flow_ethos::Lock>,
     pub visible_attempt_vector: alloc::vec::Vec<VisibleAttempt>,
-    pub restart_record_option: core::option::Option<RestartRecord>,
+    pub harness_reset_record_option: core::option::Option<HarnessResetRecord>,
     pub permaflow_hold: PermaflowHold,
 }
 #[rustfmt::skip]
@@ -2064,7 +2064,7 @@ pub enum Refused_Data {
     UnknownAddress(flow_ethos::Address),
     Harnessed(signal_flow::FlowId),
     Unharnessed(signal_flow::FlowId),
-    Restarting(signal_flow::FlowId),
+    HarnessResetting(signal_flow::FlowId),
     CapsuleRefused(signal_flow::FlowId),
     Unrenewed(signal_flow::RefreshRejection),
     StoreRefused(StoreFailure),
@@ -2160,7 +2160,7 @@ pub enum Output {
     ConsumeResetEndpointInspected(ConsumeResetEndpointSelection),
     FlowRegistered(signal_flow::FlowNode),
     BoundExisting(BoundExisting),
-    Restarted(signal_flow::FlowId),
+    HarnessResetCompleted(signal_flow::FlowId),
     MessageTyped(VisibleDelivery),
     Vetted,
     Commanded(CommandOutcome),
@@ -2199,7 +2199,7 @@ pub enum Output {
     ResetRejected(ResetRejection),
     FlowRegistrationRejected(FlowRegistrationRejection),
     BindExistingRejected(BindExistingRejection),
-    RestartRefused(signal_flow::RestartRefusal),
+    HarnessResetRefused(signal_flow::HarnessResetRefusal),
     OrdinaryRefused(signal_flow::Refusal),
     DeliveryRejected(DeliveryRejection),
     CommandRejected(CommandRejection),
@@ -2214,7 +2214,7 @@ pub enum Output {
     RebindRejected(RebindRejected_Data),
     DebugDeliveryRejected(DebugDeliveryRejected_Data),
     WithdrawRejected(WithdrawRejected_Data),
-    RestartQueued(signal_flow::FlowId),
+    HarnessResetQueued(signal_flow::FlowId),
     AbandonQueueDeliveryRejected(AbandonQueueDeliveryRejected_Data),
     ParkedLaunchReleaseRejected(ParkedLaunchReleaseRejected_Data),
     ForceAssignRejected(ForceAssignRejected_Data),
@@ -2265,9 +2265,9 @@ pub trait Answering {
         &self,
         meta_bind_existing: &MetaBindExisting,
     ) -> core::result::Result<BoundExisting, Output>;
-    fn restart(
+    fn harness_reset(
         &self,
-        flow_id: &signal_flow::FlowId,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<signal_flow::FlowId, Output>;
     fn type_message(
         &self,
@@ -2399,7 +2399,7 @@ pub trait Answering {
     fn admit_caller_only(
         &self,
         caller_only_identity: &CallerOnlyIdentity,
-    ) -> core::result::Result<signal_flow::RestartRefusal, Output>;
+    ) -> core::result::Result<signal_flow::HarnessResetRefusal, Output>;
     fn remove_caller_only(
         &self,
         flow_id: &signal_flow::FlowId,
@@ -2473,8 +2473,10 @@ impl Answerable for Input {
                     .meta_bind_existing(carried)
                     .map_or_else(|refusal| refusal, Output::BoundExisting)
             }
-            Input::Restart(carried) => {
-                nexus.restart(carried).map_or_else(|refusal| refusal, Output::Restarted)
+            Input::HarnessReset(carried) => {
+                nexus
+                    .harness_reset(carried)
+                    .map_or_else(|refusal| refusal, Output::HarnessResetCompleted)
             }
             Input::TypeMessage(carried) => {
                 nexus
@@ -2639,7 +2641,7 @@ impl Answerable for Input {
             Input::AdmitCallerOnly(carried) => {
                 nexus
                     .admit_caller_only(carried)
-                    .map_or_else(|refusal| refusal, Output::RestartRefused)
+                    .map_or_else(|refusal| refusal, Output::HarnessResetRefused)
             }
             Input::RemoveCallerOnly(carried) => {
                 nexus

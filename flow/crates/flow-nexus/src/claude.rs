@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
 use serde_json::Value;
 use signal_flow::{EndpointSelection, FlowNode, HarnessKind, RouteReadiness};
 

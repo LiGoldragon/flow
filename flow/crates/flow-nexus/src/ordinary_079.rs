@@ -58,7 +58,7 @@ impl ProjectsInput079 for old::Input {
                 typed: [
                     StartProfile, Refresh, ResolveRecipient, Stop, Replace, ResolveCaller, Report, Lock,
                     Bind, Identify, Deliver, ArchiveRequest, Release, Current, IdentifyThread,
-                    ObserveSender, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Restart, Keep, Drop,
+                    ObserveSender, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Keep, Drop,
                     Glance, Read, Cancel, Silence, Clear, Push, Remind, CloseRequest, Start, TakeDown,
                 ];
                 payload: [
@@ -69,7 +69,7 @@ impl ProjectsInput079 for old::Input {
                 // The old Metaflows read, and the old Observe of the Metaflows
                 // selection, are refused: the retained contract has no answer
                 // to give them.
-                absent: [Metaflows];
+                absent: [Metaflows, Restart];
             ),
         )))
     }
@@ -168,13 +168,13 @@ impl ProjectsOutput079 for current::Output {
                 Started, Refreshed, RecipientResolved, Stopped, Replaced, LaunchInspected,
                 AgentObserved, CallerResolved, Locked, Bound, Identified, SendAccepted,
                 RequestArchived, Current, ThreadIdentified, Sent,
-                Drained, LaunchPending, SeatBound, Adopted, Restarted, Kept,
+                Drained, LaunchPending, SeatBound, Adopted, Kept,
                 Dropped, Cancelled, Silenced, Cleared, AllCleared, Pushed, Hot, Reminded,
                 RequestClosed, StartAmbiguous, StartRejected, RehearseRejected,
                 RefreshRejected, ReplaceRejected, CallerResolutionRejected, RetirementObserved,
-                RetirementChanged, Woken, Refused, SendRefused, Failed, RestartRefused, RefreshQueued,
+                RetirementChanged, Woken, Refused, SendRefused, Failed, RefreshQueued,
                 FrameRefused, UndecodableObserved, TurnEndsObserved, TurnEnded, MetaflowGone,
-                RestartQueued, ReapPending, HandoverPending, HandoverSuperseded, Down, TakenDown,
+                ReapPending, HandoverPending, HandoverSuperseded, Down, TakenDown,
                 StartedDry, SentSeveral,
             ];
             payload: [
@@ -198,6 +198,7 @@ impl ProjectsOutput079 for current::Output {
             // spelling. UnknownFaculty has no old variant. Never answered.
             absent: [
                 Listed, Answered, MetaflowsObserved, MetaflowChanged, ListedWithIds, UnknownFaculty, HandoverFileRefused,
+                HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused,
                 Queues, SendsObserved, SendChanged, DeliveriesObserved, SendsSnapshotted,
             ];
             renamed: [QueuesAtAddresses => Queues, SendsObservedAtAddresses => SendsObserved, SendChangedAtAddresses => SendChanged, DeliveriesObservedAtAddresses => DeliveriesObserved, SendsSnapshottedAtAddresses => SendsSnapshotted];

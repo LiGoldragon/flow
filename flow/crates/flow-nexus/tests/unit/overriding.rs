@@ -904,7 +904,7 @@ fn held_permaflow_refuses_direct_controls_without_touching_the_seat() {
     for input in [
         meta::Input::Close(seat_id()),
         meta::Input::Renew(at.clone()),
-        meta::Input::Restart(seat_id()),
+        meta::Input::HarnessReset(at.fixture_faculty()),
         meta::Input::DeliverAtAddress(at.clone()),
     ] {
         assert_eq!(
@@ -1039,7 +1039,7 @@ fn hold_acknowledgment_waits_for_the_admitted_effect_to_end() {
 }
 
 #[test]
-fn held_maintained_seat_stays_down_through_release_and_restart() {
+fn held_maintained_seat_stays_down_through_release_and_harness_reset() {
     use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
     let mut fixture = NexusFixture::new();
     let _seat = ended_claude(&fixture);
@@ -2407,7 +2407,7 @@ fn held_refresh_records_the_order_without_replacing_the_resting_flow() {
 }
 
 #[test]
-fn held_scheduled_reminder_queues_once_across_restart_and_release_delivers_it() {
+fn held_scheduled_reminder_queues_once_across_harness_reset_and_release_delivers_it() {
     use crate::store::scheduled_reminder::SchedulesReminders;
     let mut fixture = NexusFixture::new();
     resting_seat(&fixture);

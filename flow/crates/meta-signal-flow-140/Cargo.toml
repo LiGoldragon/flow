@@ -17,7 +17,7 @@ datom = ["dep:datom-codec", "dep:protos", "flow-ethos/datom", "signal-flow/datom
 datom-codec = { workspace = true, optional = true }
 protos = { workspace = true, optional = true }
 signal.workspace = true
-signal-flow.workspace = true
+signal-flow = { package = "signal-flow-090", path = "../signal-flow-090" }
 flow-ethos.workspace = true
 rkyv.workspace = true
 

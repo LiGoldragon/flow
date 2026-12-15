@@ -1,3 +1,9 @@
+# 0.154.0
+
+The privileged surface names the same faculty and uses the same HarnessReset
+replies as the ordinary one. Inspection and Readdress report the new name
+for the same recorded reset custody.
+
 # 0.153.0
 
 Add SettleRetiredClaudeStart, its exact attestation, and typed outcome.

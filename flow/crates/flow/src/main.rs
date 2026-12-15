@@ -377,6 +377,28 @@ mod tests {
     }
 
     #[test]
+    fn cli_harness_reset_is_a_faculty_and_legacy_text_is_not_forwarded() {
+        let client = FlowClient;
+        assert!(matches!(
+            client.parse_command(
+                ["HarnessReset.{ Design System }".to_owned()].into_iter(),
+                &FixedPlace
+            ),
+            Ok(FlowCall::Current(Invocation {
+                input: signal_flow::Input::HarnessReset(_),
+                ..
+            }))
+        ));
+        for retired in ["Restart.c1a0de", "HarnessReset.c1a0de"] {
+            assert!(
+                client
+                    .parse_command([retired.to_owned()].into_iter(), &FixedPlace)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
     fn the_form_written_before_is_read_as_0_79_with_its_priority() {
         let client = FlowClient;
         let before = |text: &str| match client

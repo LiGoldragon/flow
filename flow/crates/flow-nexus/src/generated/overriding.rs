@@ -185,12 +185,12 @@ pub trait ParksHeldLaunches {
     ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
 }
 #[rustfmt::skip]
-pub trait RecoverableRestart {
-    fn record(&self) -> meta_signal_flow::generated::signal::RestartRecord;
+pub trait RecoverableHarnessReset {
+    fn record(&self) -> meta_signal_flow::generated::signal::HarnessResetRecord;
 }
 #[rustfmt::skip]
-pub trait RecoversRecordedRestarts {
-    fn recover_restart<N: RecoverableRestart>(&self, input: N) -> bool;
+pub trait RecoversRecordedHarnessResets {
+    fn recover_harness_reset<N: RecoverableHarnessReset>(&self, input: N) -> bool;
 }
 #[rustfmt::skip]
 pub trait ResumesPermaflowWork {
@@ -269,8 +269,12 @@ const _: () = {
     let _ = assert_runningnexus_resumespermaflowwork::<flow_nexus::RunningNexus>;
     fn assert_runningnexus_resumespermaflowcleanup<T: ResumesPermaflowCleanup>() {}
     let _ = assert_runningnexus_resumespermaflowcleanup::<flow_nexus::RunningNexus>;
-    fn assert_runningnexus_recoversrecordedrestarts<T: RecoversRecordedRestarts>() {}
-    let _ = assert_runningnexus_recoversrecordedrestarts::<flow_nexus::RunningNexus>;
+    fn assert_runningnexus_recoversrecordedharnessresets<
+        T: RecoversRecordedHarnessResets,
+    >() {}
+    let _ = assert_runningnexus_recoversrecordedharnessresets::<
+        flow_nexus::RunningNexus,
+    >;
     fn assert_runningnexus_interruptsrunningturns<T: InterruptsRunningTurns>() {}
     let _ = assert_runningnexus_interruptsrunningturns::<flow_nexus::RunningNexus>;
 };
@@ -332,9 +336,9 @@ const _: () = {
 };
 #[rustfmt::skip]
 const _: () = {
-    fn assert_restartrecord_recoverablerestart<T: RecoverableRestart>() {}
-    let _ = assert_restartrecord_recoverablerestart::<
-        meta_signal_flow::generated::signal::RestartRecord,
+    fn assert_harnessresetrecord_recoverableharnessreset<T: RecoverableHarnessReset>() {}
+    let _ = assert_harnessresetrecord_recoverableharnessreset::<
+        meta_signal_flow::generated::signal::HarnessResetRecord,
     >;
 };
 #[rustfmt::skip]

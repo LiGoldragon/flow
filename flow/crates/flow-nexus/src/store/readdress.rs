@@ -14,10 +14,10 @@ use super::delivery_retirement::MovesReceivingSeats;
 use super::down::RecordsDown;
 use super::faculties::{ReadsFaculties, ResolvesInDirectory};
 use super::fresh_launch::TracksFreshLaunches;
+use super::harness_reset::RecordsHarnessResets;
 use super::metaflow::SleepsMetaflows;
 use super::ordered_replacement::OrdersReplacements;
 use super::pending_handover::RecordsPendingHandovers;
-use super::restart::RecordsRestarts;
 use super::successor::OwesSuccessors;
 use super::turn_end::KeysAddressTurnEnd;
 use super::unregistration::ParksUnregisteredSeats;
@@ -437,11 +437,11 @@ impl ChecksReaddress for FlowStore {
             return Ok(Some(ReaddressPending::UnbegunLaunch));
         }
         if self
-            .restart_records()?
+            .harness_reset_records()?
             .iter()
             .any(|record| record.address == *address)
         {
-            return Ok(Some(ReaddressPending::Restart));
+            return Ok(Some(ReaddressPending::HarnessReset));
         }
         if self
             .engine

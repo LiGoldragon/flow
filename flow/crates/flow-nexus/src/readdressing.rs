@@ -39,7 +39,7 @@ impl ReaddressesPermaflows for RunningNexus {
         let at_rest = |from: &Address, to: &Address| {
             [from, to].into_iter().all(|address| {
                 !effects.at(address)
-                    && !self.restarting.effect_at(address)
+                    && !self.harness_reset.effect_at(address)
                     && !self.refreshing.effect_at(address)
                     && !self.has_deferred_wake(address)
             })

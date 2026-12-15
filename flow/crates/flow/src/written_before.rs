@@ -58,13 +58,17 @@ impl ReadsFlowInput for String {
             Ok(input) => Ok(ReadInput::Current(input)),
             Err(current) => Potential::<signal_flow_088::Input>::from(self.clone())
                 .actualize(&mut ordinary_088_budget)
+                .ok()
+                .filter(|input| !matches!(input, signal_flow_088::Input::Restart(_)))
                 .map(ReadInput::Ordinary088)
-                .or_else(|_| {
+                .or_else(|| {
                     Potential::<signal_flow_079::Input>::from(self.clone())
                         .actualize(&mut before_budget)
+                        .ok()
+                        .filter(|input| !matches!(input, signal_flow_079::Input::Restart(_)))
                         .map(ReadInput::WrittenBefore)
                 })
-                .map_err(|_| current.refusal(&self)),
+                .ok_or_else(|| current.refusal(&self)),
         }
     }
 }

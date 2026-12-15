@@ -63,7 +63,7 @@ impl NamesOrderedLaunch for OrderedReplacement {
     fn ordered_launch(&self) -> Option<&OrderedLaunch> {
         match &self.replacement_order {
             ReplacementOrder::Launch(launch) => Some(&**launch),
-            ReplacementOrder::Refresh(_) | ReplacementOrder::Restart => None,
+            ReplacementOrder::Refresh(_) | ReplacementOrder::HarnessReset => None,
         }
     }
 }
@@ -356,10 +356,10 @@ impl ForgetsExactOrders for FlowStore {
     fn ordered_seat_custody(&self, order: &OrderedReplacement) -> Result<bool, StoreError> {
         use super::address_hold::HoldsLaunchAddress;
         use super::down::RecordsDown;
-        use super::restart::RecordsRestarts;
+        use super::harness_reset::RecordsHarnessResets;
         let predecessor = &order.predecessor.0;
         Ok(self.down(&order.address)?.is_some()
-            || self.restart_record(predecessor)?.is_some()
+            || self.harness_reset_record(predecessor)?.is_some()
             || self.address_hold(predecessor)?.is_some())
     }
 

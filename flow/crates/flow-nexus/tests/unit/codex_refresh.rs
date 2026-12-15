@@ -15,8 +15,8 @@ use crate::codex_refresh::RefreshesCodexThread;
 use crate::live::HoldsLiveValue;
 use crate::store::ReadsFlowRows as _;
 use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
-use crate::store::restart::RecordsRestarts;
-use meta_signal_flow::{OldSeat, RestartFailure, RestartPhase, RestartRecord};
+use crate::store::harness_reset::RecordsHarnessResets;
+use meta_signal_flow::{HarnessResetFailure, HarnessResetPhase, HarnessResetRecord, OldSeat};
 use signal_flow::{Address, Aspect, HarnessKind, HerdrRouteSelection, Model};
 use std::{
     fs,
@@ -46,7 +46,7 @@ struct World {
     /// `<tmp>/current/bin`, where flow-hook and flow-mcp are.
     clients: PathBuf,
     links: PathBuf,
-    record: RestartRecord,
+    record: HarnessResetRecord,
     launch: signal_flow::ComposedLaunch,
 }
 
@@ -104,7 +104,7 @@ impl World {
         let HerdrRouteSelection::Available(route) = node.herdr_route_selection else {
             panic!("the seat is routed")
         };
-        let record = RestartRecord {
+        let record = HarnessResetRecord {
             flow_id: flow_ethos::FlowId(FLOW.into()),
             native_session_id: signal_flow::NativeSessionId(THREAD.into()),
             address: seat_address(),
@@ -112,7 +112,7 @@ impl World {
                 herdr_route: route,
                 process_option: None,
             },
-            restart_phase: RestartPhase::Closed,
+            harness_reset_phase: HarnessResetPhase::Closed,
             attempts: meta_signal_flow::Attempts(1),
         };
         let mut launch = crate::herdr::launch::tests::launch(HarnessKind::Codex);
@@ -183,7 +183,7 @@ fn loads_thread(resume: &serde_json::Value) -> std::process::Child {
 /// A restart applies the refresh while the app-server loads the thread cold
 /// from the resume, or ignores the resume as it does a thread it holds with
 /// a subscriber.
-fn applied(world: &World, cold: bool) -> (Result<(), RestartFailure>, serde_json::Value) {
+fn applied(world: &World, cold: bool) -> (Result<(), HarnessResetFailure>, serde_json::Value) {
     let refresh = world
         .fixture
         .nexus
@@ -219,7 +219,7 @@ fn applied(world: &World, cold: bool) -> (Result<(), RestartFailure>, serde_json
 /// by the configuration composed from the clients the hook names, and is
 /// resumed with it once, on a connection of its own.
 #[test]
-fn a_restart_replaces_the_row_and_cold_resumes_with_the_fresh_configuration() {
+fn a_harness_reset_replaces_the_row_and_cold_resumes_with_the_fresh_configuration() {
     let world = World::new();
     let old = CodexThreadConfiguration(
         serde_json::json!({
@@ -276,7 +276,7 @@ fn a_restart_replaces_the_row_and_cold_resumes_with_the_fresh_configuration() {
 /// A thread opened before Flow kept a row has none, and a restart gives it
 /// one.
 #[test]
-fn a_row_less_thread_gets_one_at_its_restart() {
+fn a_row_less_thread_gets_one_at_its_harness_reset() {
     let world = World::new();
     assert_eq!(world.stored(), None);
     let (result, _) = applied(&world, true);
@@ -292,10 +292,10 @@ fn a_row_less_thread_gets_one_at_its_restart() {
 /// answers success and starts no MCP server: the restart fails, naming the
 /// configuration it did not apply.
 #[test]
-fn an_ignored_resume_is_a_failed_restart_naming_the_unapplied_configuration() {
+fn an_ignored_resume_is_a_failed_harness_reset_naming_the_unapplied_configuration() {
     let world = World::new();
     let (result, _) = applied(&world, false);
-    let Err(RestartFailure::ResumeRefused(reason)) = result else {
+    let Err(HarnessResetFailure::ResumeRefused(reason)) = result else {
         panic!("{result:?}")
     };
     assert!(reason.starts_with("ConfigNotApplied"), "{reason}");
@@ -309,7 +309,7 @@ fn an_ignored_resume_is_a_failed_restart_naming_the_unapplied_configuration() {
 /// stands, so no subscriber makes the app-server ignore the new
 /// configuration; it comes back when the record is gone.
 #[test]
-fn the_responder_waits_off_the_thread_while_its_restart_record_stands() {
+fn the_responder_waits_off_the_thread_while_its_harness_reset_record_stands() {
     use crate::send_tool::{KeepsSendToolResponders, SendToolResponders};
     let world = World::new();
     let mut responders = SendToolResponders::default();
@@ -318,7 +318,7 @@ fn the_responder_waits_off_the_thread_while_its_restart_record_stands() {
         .fixture
         .nexus
         .store
-        .record_restart(world.record.clone())
+        .record_harness_reset(world.record.clone())
         .unwrap();
     assert!(!responders.wanted(&world.fixture.nexus).contains_key(THREAD));
 }

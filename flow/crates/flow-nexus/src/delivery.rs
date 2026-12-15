@@ -463,7 +463,7 @@ impl DeliversUnderLease for RunningNexus {
         }
         // A restart holds the flow: nothing is typed into a pane it is
         // closing or opening.
-        match crate::store::restart::RecordsRestarts::restart_record(
+        match crate::store::harness_reset::RecordsHarnessResets::harness_reset_record(
             &*self.store,
             &request.flow_id.0,
         ) {

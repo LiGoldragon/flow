@@ -4,10 +4,10 @@
 
 use flow_ethos::{Address, Aspect, DeliveryId, Lock, Model, Pid, Started, State, Topic, Until};
 use meta_signal_flow::{
-    Attempt, Attempts, Binding, Input, Inspected_Data, OldSeat, Output, PermaflowHold, Rebind_Data,
-    RebindRejected_Data, Rebinding, RestartFailure, RestartPhase, RestartRecord, VisibleAttempt,
-    VisibleMetaflow, VisibleQueueDelivery, VisibleQueueDeliveryStanding, VisibleQueueEvidence,
-    Withdraw_Data, WithdrawRejected_Data,
+    Attempt, Attempts, Binding, HarnessResetFailure, HarnessResetPhase, HarnessResetRecord, Input,
+    Inspected_Data, OldSeat, Output, PermaflowHold, Rebind_Data, RebindRejected_Data, Rebinding,
+    VisibleAttempt, VisibleMetaflow, VisibleQueueDelivery, VisibleQueueDeliveryStanding,
+    VisibleQueueEvidence, Withdraw_Data, WithdrawRejected_Data,
 };
 use signal_flow::{
     DeliveredMessage, DeliveredRequest, EndpointSelection, FlowId, FlowLifecycle, FlowNode,
@@ -95,15 +95,15 @@ fn inspected() -> Output {
             until: Until(1_790_000_060),
         }],
         visible_attempt_vector: vec![attempt()],
-        restart_record_option: Some(restart_record()),
+        harness_reset_record_option: Some(harness_reset_record()),
         permaflow_hold: PermaflowHold::Held,
     })
 }
 
 /// A restart that failed at its bind, on its second run: the record keeps
 /// the session, the old route and the birth of the old harness.
-fn restart_record() -> RestartRecord {
-    RestartRecord {
+fn harness_reset_record() -> HarnessResetRecord {
+    HarnessResetRecord {
         flow_id: FlowId("f1c841".to_string()),
         native_session_id: NativeSessionId("s1".to_string()),
         address: address(),
@@ -119,7 +119,7 @@ fn restart_record() -> RestartRecord {
                 started: Started(17),
             }),
         },
-        restart_phase: RestartPhase::Failed(RestartFailure::BindMismatch),
+        harness_reset_phase: HarnessResetPhase::Failed(HarnessResetFailure::BindMismatch),
         attempts: Attempts(2),
     }
 }
@@ -158,7 +158,7 @@ fn replies() -> Vec<Output> {
             },
             lock_vector: vec![],
             visible_attempt_vector: vec![],
-            restart_record_option: None,
+            harness_reset_record_option: None,
             permaflow_hold: PermaflowHold::Released,
         }),
         Output::InspectRejected,

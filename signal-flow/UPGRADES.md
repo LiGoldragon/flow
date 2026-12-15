@@ -1,3 +1,10 @@
+# 0.91.0
+
+HarnessReset names a faculty. The replies are HarnessResetCompleted,
+HarnessResetQueued and HarnessResetRefused. Stop reports HarnessResetting
+for the same in-flight custody. The previous wire still carries non-reset
+traffic at its retained entrance.
+
 # Upgrades
 
 ## 0.90.0: an answer that names a request it does not answer names its cause

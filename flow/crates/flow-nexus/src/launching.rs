@@ -13,6 +13,7 @@ use crate::generated::operation::{
 };
 use crate::generated::starter::CarriesFlowId;
 use crate::harness_command::ParsesHarnessFlags;
+use crate::harness_reset::{ProvesPreviousSeatExit, RoutesCreatedPane};
 use crate::herdr::launch::{ChecksComposedLaunch, ObservesNativeLaunchBinding};
 use crate::herdr::{ReadsHerdrPanes, ReadsRecordedLaunchPane};
 use crate::live::HoldsLiveValue;
@@ -22,7 +23,6 @@ use crate::performing::{
     Performs, PerformsInParts, PerformsOpenWithEvidence, PerformsSpawnWithEvidence,
     ReleasesLaunchReservations,
 };
-use crate::restarting::{ProvesPreviousSeatExit, RoutesCreatedPane};
 use crate::send_tool::{AdmitsLiveReplacement, KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
@@ -340,7 +340,7 @@ impl KnowsRunningPredecessors for RunningNexus {
             return Ok(());
         }
         // A durable End alone does not prove native absence. Read the
-        // configured Herdr; an old route elsewhere needs Restart's exit proof.
+        // configured Herdr; an old route elsewhere needs HarnessReset's exit proof.
         let configured = &profile.herdr_session_name;
         match self.herdr.holds_native_session(&configured.0, &node) {
             Some(false) => {}
@@ -556,7 +556,7 @@ impl StartsWithAuthority for RunningNexus {
         // A stored wake cohort names a historical automatic attempt. It
         // cannot start natively, nor can a different Start race the cohort's
         // unresolved possible effect. Reconciliation owns that old attempt.
-        use crate::restarting::ReadsRestartCustody;
+        use crate::harness_reset::ReadsHarnessResetCustody;
         use crate::store::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
         match self.store.fresh_cohort(&profile.address) {
             Ok(Some(claim)) if claim.launch_request_id == launch_request_id => {
@@ -596,7 +596,7 @@ impl StartsWithAuthority for RunningNexus {
             }
             use crate::waking::PermitsAutomaticSuccessors;
             match self
-                .unresolved_restart_at(&profile.address)
+                .unresolved_harness_reset_at(&profile.address)
                 .and_then(|restart| {
                     if restart {
                         Ok(true)
@@ -816,8 +816,8 @@ impl StartsWithAuthority for RunningNexus {
         }
         // A proved-down historical replacement may still own an
         // unresolved native delivery. Do not carry that queue into Start.
+        use crate::store::harness_reset::RecordsHarnessResets;
         use crate::store::metaflow::SleepsMetaflows;
-        use crate::store::restart::RecordsRestarts;
         if let Ok(Some(metaflow)) = self.store.metaflow(&profile.address)
             && !metaflow.queue.0.is_empty()
         {
@@ -826,7 +826,7 @@ impl StartsWithAuthority for RunningNexus {
                 flow_ethos::State::Asleep => metaflow.past.0.last(),
             };
             if let Some(id) = exact {
-                match self.store.restart_record(&id.0) {
+                match self.store.harness_reset_record(&id.0) {
                     Ok(None) => {}
                     Ok(Some(_)) => return Output::StartRejected(StartRejection::AddressAwake),
                     Err(_) => return persistence(),
@@ -3263,8 +3263,8 @@ impl CleansOpenedCodexLaunches for RunningNexus {
         } else {
             (signal_flow::FlowId(String::new()), None)
         };
-        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
-        use crate::store::restart::RecordsRestarts;
+        use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
+        use crate::store::harness_reset::RecordsHarnessResets;
         let birth = if flow_id.0.is_empty() {
             None
         } else {

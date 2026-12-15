@@ -8,6 +8,7 @@ use super::address_hold::HoldsLaunchAddress;
 use super::codex_bindings::PublishesCodexBindings;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
+use super::harness_reset::RecordsHarnessResets;
 use super::launch_cleanup::KeepsLaunchCleanups;
 use super::launch_no_pane::KeepsLaunchNoPane;
 use super::launch_reservation_owner::TracksLaunchClaims;
@@ -19,7 +20,6 @@ use super::ordered_replacement::{OrderedReplacement, OrdersReplacements, Replace
 use super::pending_handover::RecordsPendingHandovers;
 use super::pending_reap::{ReassignsPendingReaps, WritesPendingReap};
 use super::queue_delivery::AccountsQueueDelivery;
-use super::restart::RecordsRestarts;
 use super::successor::{OwesSuccessors, SuccessionCause};
 use super::writer_version::StampsWrites as _;
 use super::{

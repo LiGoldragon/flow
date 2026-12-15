@@ -548,7 +548,7 @@ fn mark(fixture: &NexusFixture, request: &TestRequest) {
 }
 
 #[test]
-fn restart_settles_an_in_flight_request_uncertain_without_typing_it() {
+fn harness_reset_settles_an_in_flight_request_uncertain_without_typing_it() {
     let mut fixture = NexusFixture::new();
     fixture.accept_pane_operations(
         vec![working_claude_agent(&fixture)],
@@ -714,7 +714,7 @@ fn a_refused_write_reads_queued_again_and_the_next_drain_picks_it() {
 }
 
 #[test]
-fn restart_settles_a_queued_stock_attempt_without_typing_it() {
+fn harness_reset_settles_a_queued_stock_attempt_without_typing_it() {
     use crate::generated::memory::{
         Device, Inode, NativeRequestId, NativeTranscriptCursor, Offset, ThreadId,
     };

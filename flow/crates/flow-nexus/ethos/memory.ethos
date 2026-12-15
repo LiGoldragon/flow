@@ -21,7 +21,7 @@ Matrix
 [ signal_flow:[ LaunchRequestId StartRejection ReplaceRejection FlowId HerdrRoute Process NativeSessionId TranscriptPath BackgroundWork NativePrompt Address ReapStanding HandoverCloseRefusal HandoverOwner Successor ]
   flow_nexus:[ LaunchedRecord ReplacedRecord ]
   signal_flow:[ DeliveryId Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy VisibleNativeInput Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
-  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound AncestorBound StepWait LineBound TaskReminderText RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
+  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration HarnessResetRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound AncestorBound StepWait LineBound TaskReminderText RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
   :meta_signal_flow:generated:signal:[ Path State ]
   :std:boxed:[ Box ]
   flow_ethos:[ Minutes SourceRoot CodexEndpoint Metaflow ] ]
@@ -135,7 +135,7 @@ Matrix
                          VisitorLinkInode.Integer
                          NativeOwnerProof }
   StoredLaunchAttempt.{ LaunchAttempt }
-  StoredRestart.{ RestartRecord }
+  StoredHarnessReset.{ HarnessResetRecord }
   StoredSendOutcome.{ SendOutcomeRecord }
   StoredDelivery.{ Delivery }
   StoredStoreIdentity.{ StoreIdentity }
@@ -366,9 +366,9 @@ Matrix
                   Elsewhere.Origin ]
   ; What a replacement was ordered as: a Refresh, whose successor is what
   ; any refresh starts and whose caller is kept with it; a Launch or Replace,
-  ; its own profile the successor; or a Restart, the flow's harness closed
+  ; its own profile the successor; or a HarnessReset, the flow's harness closed
   ; and its own session resumed.
-  ReplacementOrder.[ Refresh.RefreshCaller Launch.Box<OrderedLaunch> Restart ]
+  ReplacementOrder.[ Refresh.RefreshCaller Launch.Box<OrderedLaunch> HarnessReset ]
   ; A replacement ordered at an Address, keyed by the Address.
   OrderedReplacement.{ Address Predecessor ReplacementOrder }
   ; One open Task's reminders, keyed by the task's DeliveryId: the

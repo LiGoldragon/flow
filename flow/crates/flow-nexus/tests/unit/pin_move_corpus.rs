@@ -884,42 +884,43 @@ fn replace_rejections(words: &Words) -> Vec<(&'static str, sf::ReplaceRejection)
     ]
 }
 
-/// Every variant of RestartRefusal, named by an exhaustive match.
-fn restart_refusals(words: &Words) -> Vec<(&'static str, sf::RestartRefusal)> {
+/// The legacy restart refusal witnesses. Faculty-only refusals are wire-only.
+fn harness_reset_refusals(words: &Words) -> Vec<(&'static str, sf::HarnessResetRefusal)> {
     let refusals = vec![
-        sf::RestartRefusal::UnknownFlow(flow_id(words)),
-        sf::RestartRefusal::NoHeldSession(flow_id(words)),
-        sf::RestartRefusal::TranscriptAbsent(flow_id(words)),
-        sf::RestartRefusal::Busy(flow_id(words)),
-        sf::RestartRefusal::CloseRefused(flow_id(words)),
-        sf::RestartRefusal::ResumeRefused(sf::ResumeRefused_Data {
+        sf::HarnessResetRefusal::UnknownFlow(flow_id(words)),
+        sf::HarnessResetRefusal::NoHeldSession(flow_id(words)),
+        sf::HarnessResetRefusal::TranscriptAbsent(flow_id(words)),
+        sf::HarnessResetRefusal::Busy(flow_id(words)),
+        sf::HarnessResetRefusal::CloseRefused(flow_id(words)),
+        sf::HarnessResetRefusal::ResumeRefused(sf::ResumeRefused_Data {
             flow_id: flow_id(words),
             string: words.text(),
         }),
-        sf::RestartRefusal::Interrupted(flow_id(words)),
-        sf::RestartRefusal::Unsupported(flow_id(words)),
-        sf::RestartRefusal::Asleep(flow_id(words)),
-        sf::RestartRefusal::ToolCatalogRefused(sf::ToolCatalogRefused_Data {
+        sf::HarnessResetRefusal::Interrupted(flow_id(words)),
+        sf::HarnessResetRefusal::Unsupported(flow_id(words)),
+        sf::HarnessResetRefusal::Asleep(flow_id(words)),
+        sf::HarnessResetRefusal::ToolCatalogRefused(sf::ToolCatalogRefused_Data {
             flow_id: flow_id(words),
             tool_catalog_refusal: tool_catalog_refusal(words),
         }),
     ];
     refusals
         .into_iter()
-        .map(|refusal| {
+        .filter_map(|refusal| {
             let name = match &refusal {
-                sf::RestartRefusal::UnknownFlow(_) => "UnknownFlow",
-                sf::RestartRefusal::NoHeldSession(_) => "NoHeldSession",
-                sf::RestartRefusal::TranscriptAbsent(_) => "TranscriptAbsent",
-                sf::RestartRefusal::Busy(_) => "Busy",
-                sf::RestartRefusal::CloseRefused(_) => "CloseRefused",
-                sf::RestartRefusal::ResumeRefused(_) => "ResumeRefused",
-                sf::RestartRefusal::Interrupted(_) => "Interrupted",
-                sf::RestartRefusal::Unsupported(_) => "Unsupported",
-                sf::RestartRefusal::Asleep(_) => "Asleep",
-                sf::RestartRefusal::ToolCatalogRefused(_) => "ToolCatalogRefused",
+                sf::HarnessResetRefusal::UnknownFlow(_) => "UnknownFlow",
+                sf::HarnessResetRefusal::NoHeldSession(_) => "NoHeldSession",
+                sf::HarnessResetRefusal::TranscriptAbsent(_) => "TranscriptAbsent",
+                sf::HarnessResetRefusal::Busy(_) => "Busy",
+                sf::HarnessResetRefusal::CloseRefused(_) => "CloseRefused",
+                sf::HarnessResetRefusal::ResumeRefused(_) => "ResumeRefused",
+                sf::HarnessResetRefusal::Interrupted(_) => "Interrupted",
+                sf::HarnessResetRefusal::Unsupported(_) => "Unsupported",
+                sf::HarnessResetRefusal::Asleep(_) => "Asleep",
+                sf::HarnessResetRefusal::ToolCatalogRefused(_) => "ToolCatalogRefused",
+                sf::HarnessResetRefusal::UnknownFaculty(_) | sf::HarnessResetRefusal::NoSeat(_) => return None,
             };
-            (name, refusal)
+            Some((name, refusal))
         })
         .collect()
 }
@@ -1325,7 +1326,7 @@ fn launch_tables(corpus: &mut Corpus) {
         m::OrderedReplacement {
             address: address(words),
             predecessor: m::Predecessor(words.text()),
-            replacement_order: m::ReplacementOrder::Restart,
+            replacement_order: m::ReplacementOrder::HarnessReset,
         }
     });
     corpus.row("unbegun_launches/value", |words| {
@@ -1471,23 +1472,23 @@ fn launch_tables(corpus: &mut Corpus) {
             ],
         }
     });
-    let phases: Vec<Case<msf::RestartPhase>> = vec![
-        ("Closing", |_| msf::RestartPhase::Closing),
-        ("Closed", |_| msf::RestartPhase::Closed),
-        ("Opening", |_| msf::RestartPhase::Opening),
+    let phases: Vec<Case<msf::HarnessResetPhase>> = vec![
+        ("Closing", |_| msf::HarnessResetPhase::Closing),
+        ("Closed", |_| msf::HarnessResetPhase::Closed),
+        ("Opening", |_| msf::HarnessResetPhase::Opening),
         ("Spawning", |words| {
-            msf::RestartPhase::Spawning(herdr_pane_binding(words))
+            msf::HarnessResetPhase::Spawning(herdr_pane_binding(words))
         }),
         ("Failed", |words| {
-            msf::RestartPhase::Failed(msf::RestartFailure::ResumeRefused(words.text()))
+            msf::HarnessResetPhase::Failed(msf::HarnessResetFailure::ResumeRefused(words.text()))
         }),
         ("Interrupted", |words| {
-            msf::RestartPhase::Interrupted(Some(herdr_pane_binding(words)))
+            msf::HarnessResetPhase::Interrupted(Some(herdr_pane_binding(words)))
         }),
     ];
     for (variant, phase) in phases {
-        corpus.row_text(&format!("restarts/{variant}"), |words| m::StoredRestart {
-            restart_record: msf::RestartRecord {
+        corpus.row_text(&format!("restarts/{variant}"), |words| m::StoredHarnessReset {
+            harness_reset_record: msf::HarnessResetRecord {
                 flow_id: flow_id(words),
                 native_session_id: native_session_id(words),
                 address: address(words),
@@ -1495,23 +1496,23 @@ fn launch_tables(corpus: &mut Corpus) {
                     herdr_route: herdr_route(words),
                     process_option: Some(process(words)),
                 },
-                restart_phase: phase(words),
+                harness_reset_phase: phase(words),
                 attempts: msf::Attempts(words.number()),
             },
         });
     }
     // Not stored as a record of its own: the refusal a restart is answered
     // with. Entered bare, one value per variant.
-    for (variant, _) in restart_refusals(&Words::named("restart_refusal")) {
+    for (variant, _) in harness_reset_refusals(&Words::named("restart_refusal")) {
         corpus.add_text_and_bytes_of(&format!("restart_refusal/{variant}"), variant);
     }
 }
 
 impl Corpus {
-    /// A bare RestartRefusal of the named variant: bytes and text, in no table.
+    /// A bare HarnessResetRefusal of the named variant: bytes and text, in no table.
     fn add_text_and_bytes_of(&mut self, name: &str, variant: &str) {
         let words = Words::named(name);
-        let refusal = restart_refusals(&words)
+        let refusal = harness_reset_refusals(&words)
             .into_iter()
             .find(|(candidate, _)| *candidate == variant)
             .expect("the variant is built")
@@ -3140,7 +3141,14 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
     let corpus = corpus();
     let archived = lines_of(&corpus.entries, |entry| entry.archived.clone());
     let datom = lines_of(&corpus.entries, |entry| {
-        entry.datom.as_deref().map(escaped_to_one_line)
+        let text = entry.datom.as_deref()?;
+        if entry.name == "ordered_replacements/Restart" {
+            // Keep the 0.96 text witness independent of the current spelling.
+            // Only this exact final enum atom changed; the archive must agree.
+            let prefix = text.strip_suffix(" HarnessReset }").expect("current order spelling");
+            return Some(escaped_to_one_line(&format!("{prefix} Restart }}")));
+        }
+        Some(escaped_to_one_line(text))
     });
     let added = added_lines(&corpus.entries);
     if std::env::var(WRITE_VARIABLE).as_deref() == Ok("1") {

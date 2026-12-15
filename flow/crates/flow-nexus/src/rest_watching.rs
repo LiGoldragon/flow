@@ -1,11 +1,11 @@
 //! A confirmed Claude Stop can precede Herdr's writable pane. Keep the
 //! existing queue indexed by its bound rest until the pane announces ready.
 use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
+use crate::harness_reset::{FencesSeatEvents, SeatWitness};
 use crate::herdr::pane::{PaneAgent, WritesPane};
 use crate::herdr::session_stream::{ReadsSessionChanges, SharesSessionStreams};
 use crate::herdr::{PaneOwnership, ReadsHerdrPanes};
 use crate::observe_agent::LocatesHerdrSession;
-use crate::restarting::{FencesSeatEvents, SeatWitness};
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::metaflow_watch::WatchesMetaflows;
 use crate::store::transitions::ReadsRestEpoch;

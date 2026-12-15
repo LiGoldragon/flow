@@ -99,7 +99,7 @@ pub enum Record_Data {
     Context(Record_Data_Context_Data),
     Asleep(Record_Data_Asleep_Data),
     Awoken(Record_Data_Awoken_Data),
-    Restart(meta_signal_flow::RestartRecord),
+    HarnessReset(meta_signal_flow::HarnessResetRecord),
     Rebound(flow_nexus::SeatBirth),
     ReapOwed(Record_Data_ReapOwed_Data),
     ReapRefused(Record_Data_ReapRefused_Data),
@@ -200,7 +200,7 @@ pub enum Failed_Data {
     LeaveOutRefused(signal_flow::LeaveOutRefusal),
     SpawnRefused(signal_flow::HarnessSpawnRefusal),
     LaunchRefused(signal_flow::NativeLaunchRefusal),
-    Restarting,
+    HarnessResetting,
     NoRecord,
     HandoverOwned,
 }

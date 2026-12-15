@@ -310,8 +310,8 @@ pub struct StoredLaunchAttempt {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct StoredRestart {
-    pub restart_record: meta_signal_flow::RestartRecord,
+pub struct StoredHarnessReset {
+    pub harness_reset_record: meta_signal_flow::HarnessResetRecord,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1035,7 +1035,7 @@ pub enum RefreshCaller {
 pub enum ReplacementOrder {
     Refresh(RefreshCaller),
     Launch(std::boxed::Box<OrderedLaunch>),
-    Restart,
+    HarnessReset,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

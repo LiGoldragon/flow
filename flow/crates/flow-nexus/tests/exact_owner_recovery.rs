@@ -345,7 +345,7 @@ fn address() -> signal_flow::Address {
 }
 
 #[test]
-fn exact_owner_refresh_is_fenced_and_work_survives_restart() {
+fn exact_owner_refresh_is_fenced_and_work_survives_harness_reset() {
     use meta_signal_flow::{
         ConfigurationChange, ConfigureMetaflow, ConfigureModel, FlowBinding, FlowBindingResult,
         FlowContainer, HerdrServerSocketPath, HerdrTabId, Input as MetaInput, MetaBindExisting,

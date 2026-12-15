@@ -10,7 +10,7 @@ retained!(
     meta_signal_flow_140::Output,
     [
         meta_signal_flow_140::ETHOS,
-        signal_flow::ETHOS,
+        signal_flow_090::ETHOS,
         flow_ethos::ETHOS
     ]
 );

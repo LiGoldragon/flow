@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.104.1"
+version = "0.104.2"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -76,6 +76,9 @@ tempfile.workspace = true
 getrandom = "0.3"
 thiserror.workspace = true
 tungstenite = "0.28"
+signal-flow-090 = { path = "../signal-flow-090" }
+meta-signal-flow-153 = { path = "../meta-signal-flow-153" }
+
 [build-dependencies]
 ethos-zero.workspace = true
 datom-codec.workspace = true

@@ -858,7 +858,7 @@ pub enum StopRejection {
     RouteUnavailable,
     CloseRefused,
     PersistenceRefused,
-    Restarting,
+    HarnessResetting,
     SpawnUnproven,
 }
 #[rustfmt::skip]
@@ -878,7 +878,7 @@ pub struct ToolCatalogRefused_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum RestartRefusal {
+pub enum HarnessResetRefusal {
     UnknownFlow(flow_ethos::FlowId),
     NoHeldSession(flow_ethos::FlowId),
     TranscriptAbsent(flow_ethos::FlowId),
@@ -889,6 +889,8 @@ pub enum RestartRefusal {
     Unsupported(flow_ethos::FlowId),
     Asleep(flow_ethos::FlowId),
     ToolCatalogRefused(ToolCatalogRefused_Data),
+    UnknownFaculty(flow_ethos::Faculty),
+    NoSeat(flow_ethos::Faculty),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2160,7 +2162,7 @@ pub enum Input {
     Rehearse(LaunchRequest),
     BindSeat(BindSeat_Data),
     Adopt(Adopt_Data),
-    Restart(flow_ethos::FlowId),
+    HarnessReset(flow_ethos::Faculty),
     Keep(Keep_Data),
     Drop(Drop_Data),
     Glance(flow_ethos::Address),
@@ -2247,7 +2249,7 @@ pub enum Output {
     Rehearsed(Command),
     SeatBound(flow_ethos::FlowId),
     Adopted(flow_ethos::FlowId),
-    Restarted(flow_ethos::FlowId),
+    HarnessResetCompleted(flow_ethos::FlowId),
     Kept(Kept_Data),
     Dropped(Dropped_Data),
     Glanced(alloc::vec::Vec<Heading>),
@@ -2279,7 +2281,7 @@ pub enum Output {
     Refused(Refusal),
     SendRefused(VisibleRefusal),
     Failed(VisibleSendFailure),
-    RestartRefused(RestartRefusal),
+    HarnessResetRefused(HarnessResetRefusal),
     KeepRefused(HandoverRefusal),
     DropRefused(HandoverRefusal),
     GlanceRefused(HandoverRefusal),
@@ -2298,7 +2300,7 @@ pub enum Output {
     SilenceRejected(RequestRejection),
     AnswerRejected(AnswerRejection),
     CloseRequestRejected(RequestRejection),
-    RestartQueued(flow_ethos::FlowId),
+    HarnessResetQueued(flow_ethos::FlowId),
     ReapPending(ReapPending),
     HandoverPending(HandoverPending),
     HandoverSuperseded(HandoverSuperseded),
@@ -2418,9 +2420,9 @@ pub trait Answering {
         &self,
         adopt: &Adopt_Data,
     ) -> core::result::Result<flow_ethos::FlowId, Output>;
-    fn restart(
+    fn harness_reset(
         &self,
-        flow_id: &flow_ethos::FlowId,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<flow_ethos::FlowId, Output>;
     fn keep(&self, keep: &Keep_Data) -> core::result::Result<Kept_Data, Output>;
     fn drop(&self, drop: &Drop_Data) -> core::result::Result<Dropped_Data, Output>;
@@ -2626,8 +2628,10 @@ impl Answerable for Input {
             Input::Adopt(carried) => {
                 nexus.adopt(carried).map_or_else(|refusal| refusal, Output::Adopted)
             }
-            Input::Restart(carried) => {
-                nexus.restart(carried).map_or_else(|refusal| refusal, Output::Restarted)
+            Input::HarnessReset(carried) => {
+                nexus
+                    .harness_reset(carried)
+                    .map_or_else(|refusal| refusal, Output::HarnessResetCompleted)
             }
             Input::Keep(carried) => {
                 nexus.keep(carried).map_or_else(|refusal| refusal, Output::Kept)

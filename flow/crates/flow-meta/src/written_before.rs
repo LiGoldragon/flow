@@ -41,8 +41,10 @@ impl ReadsMetaInput for String {
             Ok(input) => Ok(ReadMetaInput::Current(input)),
             Err(current) => Potential::<meta_signal_flow_138::Input>::from(self)
                 .actualize(&mut before_budget)
+                .ok()
+                .filter(|input| !matches!(input, meta_signal_flow_138::Input::Restart(_)))
                 .map(ReadMetaInput::Meta138)
-                .map_err(|_| format!("invalid Flow meta Input: {current:?}")),
+                .ok_or_else(|| format!("invalid Flow meta Input: {current:?}")),
         }
     }
 }

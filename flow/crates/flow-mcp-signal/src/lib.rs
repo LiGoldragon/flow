@@ -6,9 +6,11 @@
 
 include!(concat!(env!("OUT_DIR"), "/ingresses.rs"));
 
+pub mod retained_0_90;
 pub mod retained_0_95;
 pub mod retained_0_96;
 pub mod retained_0_97;
+pub mod retained_meta_0_153;
 
 macro_rules! contract {
     ($name:ident, $file:literal, $($base:ident),+) => {

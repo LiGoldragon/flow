@@ -29,7 +29,7 @@ pub(crate) trait RecordsWitnessedExit {
     fn exited_as_witnessed_by(
         &self,
         flow_id: &str,
-        witness: Option<&crate::restarting::SeatWitness>,
+        witness: Option<&crate::harness_reset::SeatWitness>,
     );
 }
 
@@ -37,11 +37,11 @@ impl RecordsWitnessedExit for RunningNexus {
     fn exited_as_witnessed_by(
         &self,
         flow_id: &str,
-        witness: Option<&crate::restarting::SeatWitness>,
+        witness: Option<&crate::harness_reset::SeatWitness>,
     ) {
         use crate::generated::operation::{Operation, Outcome, Record_Data};
+        use crate::harness_reset::FencesSeatEvents;
         use crate::performing::Performs;
-        use crate::restarting::FencesSeatEvents;
         let _turn = self
             .dispatch_gate
             .lock()

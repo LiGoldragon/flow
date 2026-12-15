@@ -25,7 +25,7 @@ use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::events::RecordsSeatReports;
 
 use crate::generated::transitions::{ClaudeReport, ReportedEvent, ReportsEvents};
-use crate::restarting::{FencesSeatEvents, SeatWitness};
+use crate::harness_reset::{FencesSeatEvents, SeatWitness};
 
 use crate::store::AnnouncesLaunchChanges;
 use crate::store::events::RecordsHarnessEvents;
@@ -61,7 +61,7 @@ pub trait RecordsReports {
     /// `waking`). Runs after the
     /// hook has its answer, so the harness never waits on it. A report that
     /// names no harness acts only for a flow no restart bound or holds (see
-    /// `restarting`).
+    /// `harness_reset`).
     #[cfg(test)]
     fn after_report(&self, flow_id: &FlowId, event: &Event);
     /// What a report sets going once its caller was attributed to the

@@ -2,6 +2,7 @@
 //! serializes admission; this gate serializes bounded writes or submission,
 //! never a harness reply. A nested start cannot take a fresh authority.
 
+use crate::store::force_assign::CommittedAssignment;
 use signal_flow::Address;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -47,7 +48,7 @@ pub(crate) trait OrdersAssignmentEffects {
     fn assign<E>(
         &self,
         address: &Address,
-        commit: impl FnOnce() -> Result<meta_signal_flow::ForceAssigned_Data, E>,
+        commit: impl FnOnce() -> Result<CommittedAssignment, E>,
     ) -> Result<meta_signal_flow::ForceAssigned_Data, E>;
     /// Holds the epoch gate across `work`, which revokes the epoch of the
     /// Address a permaflow leaves once its move has committed.
@@ -122,19 +123,25 @@ impl OrdersAssignmentEffects for EffectEpochs {
     fn assign<E>(
         &self,
         address: &Address,
-        commit: impl FnOnce() -> Result<meta_signal_flow::ForceAssigned_Data, E>,
+        commit: impl FnOnce() -> Result<CommittedAssignment, E>,
     ) -> Result<meta_signal_flow::ForceAssigned_Data, E> {
         let mut epochs = self
             .address_epochs
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let assigned = commit()?;
-        for affected in std::iter::once(address).chain(&assigned.vacated.0) {
+        let CommittedAssignment {
+            answer,
+            superseded_reset,
+        } = commit()?;
+        for affected in std::iter::once(address)
+            .chain(&answer.vacated.0)
+            .chain(superseded_reset.as_ref())
+        {
             if let Some(epoch) = epochs.remove(affected).and_then(|epoch| epoch.upgrade()) {
                 epoch.store(true, Ordering::Release);
             }
         }
-        Ok(assigned)
+        Ok(answer)
     }
 
     fn fencing<T>(&self, work: impl FnOnce(&mut EpochFence<'_>) -> T) -> T {

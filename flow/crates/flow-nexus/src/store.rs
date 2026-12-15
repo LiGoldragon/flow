@@ -108,7 +108,7 @@ pub mod reminder;
 pub(crate) mod repair;
 pub(crate) mod socket_links;
 use socket_links::DescribesSocketLinkSettings;
-pub(crate) mod restart;
+pub(crate) mod harness_reset;
 pub(crate) mod scheduled_reminder;
 pub(crate) mod send_call;
 pub(crate) mod send_outcome;
@@ -510,7 +510,7 @@ const RUNNING_TABLES: &[&str] = &[
 // separate from the generic Sema layout version: the registered state-family
 // identity and its identity record must both match before a path is resumed.
 // Flow Memory v3 begins with 0.52.0, which opens no earlier store.
-// Restart (0.53.0) adds one family, RestartRecord; 0.53.0 also opens no earlier store.
+// HarnessReset (0.53.0) adds one family, HarnessResetRecord; 0.53.0 also opens no earlier store.
 pub(crate) const FLOW_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -785,7 +785,7 @@ impl DerivesNativeOwnerProof for NativeOwnerProof {
         if i64::from(metadata.uid()) != self.process_user_id.0 {
             return NativeOwnerState::Unknown;
         }
-        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+        use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
         let Ok(started) = self.process_start_token.0.parse::<i64>() else {
             return NativeOwnerState::Dead;
         };
@@ -2217,7 +2217,7 @@ pub struct FlowStore {
     send_outcomes: SendOutcomeTables,
     logical_deliveries: LogicalDeliveryTables,
     heartbeat_standings: TableReference<StoredHeartbeatStanding>,
-    restarts: TableReference<restart::StoredRestart>,
+    harness_resets: TableReference<harness_reset::StoredHarnessReset>,
     seat_births: TableReference<crate::generated::memory::SeatBirth>,
     handovers: TableReference<handover::HandoverMemory>,
     pub(crate) handover_reminders: TableReference<handover_reminders::HandoverReminder>,
@@ -3263,10 +3263,10 @@ impl OpensFlowStore for FlowStore {
         let logical_delivery_descriptors = LogicalDeliveryTables::descriptors();
         let request_policy_descriptor = StoredMetaRequestPolicyConfiguration::descriptor();
         let heartbeat_standing_descriptor = StoredHeartbeatStanding::descriptor();
-        let restart_descriptor =
-            <FlowStore as restart::DescribesRestartTables>::restart_descriptor();
+        let harness_reset_descriptor =
+            <FlowStore as harness_reset::DescribesHarnessResetTables>::harness_reset_descriptor();
         let seat_birth_descriptor =
-            <FlowStore as restart::DescribesRestartTables>::seat_birth_descriptor();
+            <FlowStore as harness_reset::DescribesHarnessResetTables>::seat_birth_descriptor();
         let mut engine_open = EngineOpen::new(path, SchemaVersion::new(FLOW_SCHEMA_VERSION))
                 .with_family(&state_descriptor)
                 .with_family(&flows_descriptor)
@@ -3322,7 +3322,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&logical_delivery_descriptors.dry_seats)
                 .with_family(&logical_delivery_descriptors.purposes)
                 .with_family(&heartbeat_standing_descriptor)
-                .with_family(&restart_descriptor)
+                .with_family(&harness_reset_descriptor)
                 .with_family(&seat_birth_descriptor)
                 .with_family(&<handover::HandoverMemory as handover::DescribesHandoverTable>::descriptor());
         engine_open = engine_open
@@ -3395,7 +3395,7 @@ impl OpensFlowStore for FlowStore {
         let logical_deliveries =
             LogicalDeliveryTables::register(&mut engine, logical_delivery_descriptors)?;
         let heartbeat_standings = engine.register_table(heartbeat_standing_descriptor)?;
-        let restarts = engine.register_table(restart_descriptor)?;
+        let harness_resets = engine.register_table(harness_reset_descriptor)?;
         let seat_births = engine.register_table(seat_birth_descriptor)?;
         let handovers =
             <FlowStore as handover::RegistersHandoverTable>::register_handover_table(&mut engine)?;
@@ -3525,7 +3525,7 @@ impl OpensFlowStore for FlowStore {
             send_outcomes,
             logical_deliveries,
             heartbeat_standings,
-            restarts,
+            harness_resets,
             seat_births,
             handovers,
             handover_reminders,
@@ -3708,10 +3708,11 @@ impl OpensFlowStore for FlowStore {
         let logical_deliveries =
             LogicalDeliveryTables::register(&mut engine, LogicalDeliveryTables::descriptors())?;
         let heartbeat_standings = engine.register_table(StoredHeartbeatStanding::descriptor())?;
-        let restarts = engine
-            .register_table(<FlowStore as restart::DescribesRestartTables>::restart_descriptor())?;
+        let harness_resets = engine.register_table(
+            <FlowStore as harness_reset::DescribesHarnessResetTables>::harness_reset_descriptor(),
+        )?;
         let seat_births = engine.register_table(
-            <FlowStore as restart::DescribesRestartTables>::seat_birth_descriptor(),
+            <FlowStore as harness_reset::DescribesHarnessResetTables>::seat_birth_descriptor(),
         )?;
         let handovers =
             <FlowStore as handover::RegistersHandoverTable>::register_handover_table(&mut engine)?;
@@ -3841,7 +3842,7 @@ impl OpensFlowStore for FlowStore {
             send_outcomes,
             logical_deliveries,
             heartbeat_standings,
-            restarts,
+            harness_resets,
             seat_births,
             handovers,
             handover_reminders,
@@ -4344,7 +4345,7 @@ impl AppliesFlowQuery for FlowStore {
                 signal_flow::Refusal::Store("the store alone closes no pane".into()),
             )),
             // A restart closes and opens panes, which the store alone cannot.
-            Input::Restart(_) => Ok(Output::Refused(signal_flow::Refusal::Store(
+            Input::HarnessReset(_) => Ok(Output::Refused(signal_flow::Refusal::Store(
                 "the store alone closes no pane".into(),
             ))),
             Input::ResolveRecipient(flow_id) => self.resolve_recipient(&flow_id.0.0),
@@ -4464,7 +4465,7 @@ impl ReservesPendingStart for FlowStore {
             | Input::Launch(_)
             | Input::BindSeat(_)
             | Input::Adopt(_)
-            | Input::Restart(_)
+            | Input::HarnessReset(_)
             | Input::Keep(_)
             | Input::Drop(_)
             | Input::Glance(_)
@@ -4704,8 +4705,8 @@ impl RegistersExistingFlow for FlowStore {
         use crate::generated::memory::SeatStanding;
         use current_seat::{SeatDecision, SeatEvent};
         use down::RecordsDown;
+        use harness_reset::RecordsHarnessResets;
         use meta_signal_flow::FlowBindingRefusalReason as Refusal;
-        use restart::RecordsRestarts;
         use successor::OwesSuccessors;
         // A report's CurrentSeat and this adoption cannot interleave.
         let _state = self
@@ -4761,7 +4762,7 @@ impl RegistersExistingFlow for FlowStore {
             // Address has already been normalized to Asleep or not. Neither
             // a stopped/retired seat, a pending launch, nor an older/different
             // owner can become live here.
-            use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+            use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
             if !ended_claude
                 || !existing_flow.as_ref().is_some_and(|old| {
                     matches!(
@@ -4785,7 +4786,7 @@ impl RegistersExistingFlow for FlowStore {
                         || !matches!(old.process.exit_proof(&ProcFs), ExitProof::Exited(_))
                 })
                 || self.address_hold(id)?.is_some()
-                || self.restart_record(id)?.is_some()
+                || self.harness_reset_record(id)?.is_some()
                 || self.successor_intent(&address)?.is_some()
                 || self.down_has_competing_launch(&address)?
             {
@@ -6308,7 +6309,7 @@ impl RecordsFlowLifecycle for FlowStore {
         // A flow that ends before its launch was confirmed gives back the
         // Address it held; a confirmed one puts its metaflow to sleep. A
         // restart record it holds goes in the same write.
-        let commit = restart::RecordsRestarts::restart_retracted(
+        let commit = harness_reset::RecordsHarnessResets::harness_reset_retracted(
             self,
             flow_id,
             self.engine.begin_atomic_commit().mutate(self.flows, flow),
@@ -6752,7 +6753,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     }
 
     fn process_is_live(process: &Process) -> bool {
-        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+        use crate::harness_reset::{ExitProof, ProcFs, ProvesExit};
         matches!(process.exit_proof(&ProcFs), ExitProof::Running)
     }
 
@@ -7016,8 +7017,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             "flow_nexus_store_identity" => {
                 ("flow-nexus-store-identity", "flow-nexus-store-identity-v1")
             }
-            "flow_nexus_restarts" => (restart::RESTART_FAMILY, restart::RESTART_SCHEMA),
-            "flow_nexus_seat_births" => (restart::SEAT_BIRTH_FAMILY, restart::SEAT_BIRTH_SCHEMA),
+            "flow_nexus_restarts" => (harness_reset::RESTART_FAMILY, harness_reset::RESTART_SCHEMA),
+            "flow_nexus_seat_births" => (harness_reset::SEAT_BIRTH_FAMILY, harness_reset::SEAT_BIRTH_SCHEMA),
             "flow_nexus_heartbeat_standings" => {
                 (HEARTBEAT_STANDING_FAMILY, HEARTBEAT_STANDING_SCHEMA)
             }

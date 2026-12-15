@@ -36,10 +36,12 @@ use ::meta_signal_flow_139 as old;
 use meta_signal_flow as current;
 use rkyv::rancor::Error;
 
+#[cfg(test)]
 pub(super) trait ReadsMeta139Request {
     fn read_meta_139_request(&self) -> Result<current::Input, String>;
 }
 
+#[cfg(test)]
 impl ReadsMeta139Request for [u8] {
     fn read_meta_139_request(&self) -> Result<current::Input, String> {
         rkyv::from_bytes::<old::Input, Error>(self)
@@ -67,15 +69,14 @@ impl ReadsMeta139Input for old::Input {
                 ];
                 typed: [Configure, Remove];
                 payload: [
-                    InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, Restart,
-                    TypeMessage, Vet, Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
+                    InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, TypeMessage, Vet, Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
                     ResolveQueueDelivery, Inspect, DebugDelivery, Rebind, Withdraw,
                     SetState, CrystallizeNow, Renew, Close, DeliverAtAddress, Unlock, Forget,
                     HoldPermaflow, ReleasePermaflow, AbandonQueueDelivery, ReleaseParkedLaunches,
                     ForceAssign, ConfigureSocketLink, Register, ExportDatabase, Deliver,
                     AdmitCallerOnly, RemoveCallerOnly, RegisterVisitor,
                 ];
-                absent: [];
+                absent: [Restart];
             ),
         )
     }
@@ -117,24 +118,22 @@ impl ProjectsMeta139Output for current::Output {
                     Configuration, Configured, Removed, SendOutcomesRead, DeliveryDebugged, OrdinaryRefused,
                 ];
                 payload: [
-                    ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, Restarted,
-                    MessageTyped, Commanded, PeerResolved, EventsRead, QueueDeliveriesRead,
+                    ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, MessageTyped, Commanded, PeerResolved, EventsRead, QueueDeliveriesRead,
                     LegacyArchiveObserved, Debugged, QueueDeliveryResolved, Inspected, Rebound,
                     StateSet, Asked, Renewed, Closed, DeliveredAtAddress, Unlocked,
                     Forgotten, PermaflowHeld, PermaflowReleased, QueueDeliveryAbandoned,
                     ParkedLaunchesReleased, ForceAssigned, SocketLinkConfigured,
                     SocketLinkConfiguration, Registered, DatabaseExported, ConfigureRefused,
-                    ResetRejected, FlowRegistrationRejected, BindExistingRejected, RestartRefused,
-                    DeliveryRejected, CommandRejected, PeerResolutionRejected, Refused,
+                    ResetRejected, FlowRegistrationRejected, BindExistingRejected, DeliveryRejected, CommandRejected, PeerResolutionRejected, Refused,
                     ReadEventsRejected, ReadQueueDeliveriesRejected, ObserveLegacyArchiveRejected,
                     ResolveQueueDeliveryRejected, RebindRejected, DebugDeliveryRejected,
-                    WithdrawRejected, RestartQueued, AbandonQueueDeliveryRejected,
+                    WithdrawRejected, AbandonQueueDeliveryRejected,
                     ParkedLaunchReleaseRejected, ForceAssignRejected, SocketLinkRefused,
                     FacultyDirectory, HarnessDeclarations, PermaflowDefinitions, Delivered,
                     DeliveryFacultyUnknown, CallerOnlyAdmitted, CallerOnlyRemoved,
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered,
                 ];
-                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused];
+                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused, HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
             ),
         )
     }

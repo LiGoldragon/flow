@@ -1303,36 +1303,49 @@ fn a_metaflow_subscription_opens_on_the_list_then_names_each_change_round_trip()
     }
 }
 
-/// Restart names the flow alone; each answer names the flow again, and a
+/// HarnessReset names the faculty; the answer identifies its held flow, and a
 /// resume refused carries its fixed category. The concrete text is the
 /// specification.
 #[test]
-fn a_restart_and_each_of_its_answers_round_trip_as_text() {
-    let query = Potential::<Input>::from("Restart.c1a0de")
+fn a_harness_reset_and_each_of_its_answers_round_trip_as_text() {
+    let text = "HarnessReset.{ Design System }";
+    let query = Potential::<Input>::from(text)
         .actualize(&mut budget())
         .unwrap();
     assert_eq!(
         query,
-        Input::Restart(signal_flow::FlowId("c1a0de".to_string()))
+        Input::HarnessReset(signal_flow::Faculty {
+            role: flow_ethos::Role::Design,
+            domain: flow_ethos::Domain::System
+        })
     );
-    assert_eq!(
-        query.datomize(vec![]).protosize().compact(),
-        "Restart.c1a0de"
-    );
+    assert_eq!(query.datomize(vec![]).protosize().compact(), text);
+    for retired in [
+        "Restart.c1a0de",
+        "HarnessReset.c1a0de",
+        "HarnessReset.{ Mind flow Sol }",
+    ] {
+        assert!(
+            Potential::<Input>::from(retired)
+                .actualize(&mut budget())
+                .is_err(),
+            "{retired}"
+        );
+    }
     for (text, expected) in [
         (
-            "Restarted.c1a0de",
-            Output::Restarted(signal_flow::FlowId("c1a0de".to_string())),
+            "HarnessResetCompleted.c1a0de",
+            Output::HarnessResetCompleted(signal_flow::FlowId("c1a0de".to_string())),
         ),
         (
-            "RestartRefused.Busy.c1a0de",
-            Output::RestartRefused(signal_flow::RestartRefusal::Busy(signal_flow::FlowId(
-                "c1a0de".to_string(),
-            ))),
+            "HarnessResetRefused.Busy.c1a0de",
+            Output::HarnessResetRefused(signal_flow::HarnessResetRefusal::Busy(
+                signal_flow::FlowId("c1a0de".to_string()),
+            )),
         ),
         (
-            "RestartRefused.ResumeRefused.{ c1a0de BindMismatch }",
-            Output::RestartRefused(signal_flow::RestartRefusal::ResumeRefused(
+            "HarnessResetRefused.ResumeRefused.{ c1a0de BindMismatch }",
+            Output::HarnessResetRefused(signal_flow::HarnessResetRefusal::ResumeRefused(
                 signal_flow::ResumeRefused_Data {
                     flow_id: signal_flow::FlowId("c1a0de".to_string()),
                     string: "BindMismatch".into(),
@@ -1485,14 +1498,14 @@ fn every_queue_and_request_operation_round_trips_as_text() {
             Output::CloseRequestRejected(signal_flow::RequestRejection::Closed),
         ),
         (
-            "RestartQueued.74e4d1",
-            Output::RestartQueued(signal_flow::FlowId("74e4d1".to_string())),
+            "HarnessResetQueued.74e4d1",
+            Output::HarnessResetQueued(signal_flow::FlowId("74e4d1".to_string())),
         ),
         (
-            "RestartRefused.Asleep.74e4d1",
-            Output::RestartRefused(signal_flow::RestartRefusal::Asleep(signal_flow::FlowId(
-                "74e4d1".to_string(),
-            ))),
+            "HarnessResetRefused.Asleep.74e4d1",
+            Output::HarnessResetRefused(signal_flow::HarnessResetRefusal::Asleep(
+                signal_flow::FlowId("74e4d1".to_string()),
+            )),
         ),
         (
             "Hot.[ { { Mind core Sol } Some.3 } { { Psyche core Fable } None } ]",

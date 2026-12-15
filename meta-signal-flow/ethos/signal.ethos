@@ -439,7 +439,8 @@ Signal
   ; its open requests both ways, its reminders and its handovers.
   Readdress.{ Target Address }
   InspectMissingHandover.Address
-  SettleMissingHandover.MissingHandover ]
+  SettleMissingHandover.MissingHandover
+  SettleRetiredClaudeStart.RetiredClaudeStart ]
 [ Configuration.ConfigurationSnapshot
   ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
@@ -532,11 +533,17 @@ Signal
   MissingHandoverInspected.MissingHandover
   MissingHandoverSettled.MissingHandover
   MissingHandoverRefused.MissingHandoverRefusal
-  ForgetHandoverOwner.FlowId ]
+  ForgetHandoverOwner.FlowId
+  RetiredClaudeStartSettled.RetiredClaudeStart
+  RetiredClaudeStartRefused.RetiredClaudeStartRefusal ]
 [ Session.String
   ; The current generation and the exact launch owed its sections.
   MissingHandover.{ Address HandoverGeneration HandoverOwner Successor LaunchRequestId }
   MissingHandoverRefusal.[ NotMissing Stale OwnerPresent SuccessorChanged OutcomeChanged StoreRefused ]
+  ; The meta operator attests this exact issued pane and its process are gone.
+  ; HerdrPaneBinding includes the launch id; FlowId is the reservation alias.
+  RetiredClaudeStart.{ Address HerdrPaneBinding FlowId }
+  RetiredClaudeStartRefusal.[ Stale Busy ReservationNotReturned FenceNotReleased StoreRefused ]
   ; A trusted-host caller recognized under its own Address, with no seat.
   CallerOnlyIdentity.{ FlowId Address }
   CallerOnlyRejection.[ Unknown.FlowId

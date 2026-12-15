@@ -586,3 +586,157 @@ fn a_refused_claude_start_whose_pane_still_shows_its_agent_keeps_the_fence() {
         start.world.calls()
     );
 }
+
+#[test]
+fn attested_retired_claude_start_settles_only_the_exact_fence() {
+    use crate::DispatchesSerially;
+    use crate::performing::ReleasesLaunchReservations;
+    use crate::send_tool::KeepsLaunchEffects;
+    use crate::test_faults::{CrashPoint, InjectsCrashes, RefusedWrite};
+    use meta_signal_flow::{
+        Input as Meta, Output as Reply, RetiredClaudeStart, RetiredClaudeStartRefusal,
+    };
+    use signal_flow::Current_Data;
+
+    let start = TrustPromptStart::new();
+    let nexus = &start.fixture.nexus;
+    let store = &nexus.store;
+    let pane = store.refused_claude_pane(&start.request).unwrap().unwrap();
+    let claim = store.launch_claim(&start.request).unwrap().unwrap();
+    let crate::store::launch_reservation_owner::ClaimAttemptPhase::Held(flow_id) = claim.phase
+    else {
+        panic!("the fixture must hold the exact alias");
+    };
+    let exact = RetiredClaudeStart {
+        address: start.address.clone(),
+        herdr_pane_binding: pane.herdr_pane_binding.clone(),
+        flow_id,
+    };
+    let call =
+        |expected| nexus.dispatch_meta_serially(Meta::SettleRetiredClaudeStart(expected), None);
+    let mut wrong_session = exact.clone();
+    wrong_session
+        .herdr_pane_binding
+        .herdr_session_name
+        .0
+        .push_str("-stale");
+    let mut wrong_pane = exact.clone();
+    wrong_pane
+        .herdr_pane_binding
+        .herdr_pane_id
+        .0
+        .push_str("-stale");
+    let mut wrong_terminal = exact.clone();
+    wrong_terminal
+        .herdr_pane_binding
+        .herdr_terminal_id
+        .0
+        .push_str("-stale");
+    let mut wrong_request = exact.clone();
+    wrong_request
+        .herdr_pane_binding
+        .launch_request_id
+        .0
+        .push_str("-stale");
+    let mut wrong_alias = exact.clone();
+    wrong_alias.flow_id.0.push_str("-stale");
+    let mut wrong_address = exact.clone();
+    wrong_address.address = address(Model::Opus);
+
+    let calls = start.world.calls();
+    let before = store.down(&start.address).unwrap().unwrap();
+    let attempt = store.launch_attempt(&start.request.0).unwrap().unwrap();
+    let outcome = store.launch_outcome(&start.request.0).unwrap().unwrap();
+    for stale in [
+        wrong_session,
+        wrong_pane,
+        wrong_terminal,
+        wrong_request,
+        wrong_alias,
+        wrong_address,
+    ] {
+        assert_eq!(
+            call(stale),
+            Reply::RetiredClaudeStartRefused(RetiredClaudeStartRefusal::Stale)
+        );
+        start.assert_fenced();
+    }
+
+    let in_flight = nexus.launch_calls.try_effect(&start.request.0).unwrap();
+    assert_eq!(
+        call(exact.clone()),
+        Reply::RetiredClaudeStartRefused(RetiredClaudeStartRefusal::Busy)
+    );
+    drop(in_flight);
+    start.assert_fenced();
+
+    store
+        .faults
+        .refuse_next(RefusedWrite::LaunchReservationRelease);
+    assert_eq!(
+        call(exact.clone()),
+        Reply::RetiredClaudeStartRefused(RetiredClaudeStartRefusal::ReservationNotReturned)
+    );
+    assert!(
+        store
+            .completed_orphaned_claude_pane(&start.request)
+            .unwrap()
+    );
+    assert_eq!(store.down(&start.address).unwrap().unwrap(), before);
+    assert!(!store.reservation_clear(&start.request).unwrap());
+
+    store
+        .faults
+        .crash_at(CrashPoint::AfterReservationMarkerRemoval);
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call(exact.clone()))).is_err()
+    );
+    assert_eq!(store.down(&start.address).unwrap().unwrap(), before);
+    assert!(!store.reservation_clear(&start.request).unwrap());
+    // Emulate a restart after the ordinary exact return finished, but before
+    // the final fence write: the alias remains in the Returned claim record.
+    nexus.release_launch_reservation(&start.request).unwrap();
+    assert!(store.reservation_clear(&start.request).unwrap());
+    assert_eq!(store.down(&start.address).unwrap().unwrap(), before);
+
+    assert_eq!(
+        call(exact.clone()),
+        Reply::RetiredClaudeStartSettled(exact.clone())
+    );
+    assert_eq!(
+        nexus.dispatch(Input::Current(start.address.clone())),
+        Output::Current(Current_Data::Down)
+    );
+    assert_eq!(
+        store.down(&start.address).unwrap().unwrap(),
+        crate::store::down::DownRecord {
+            phase: DownPhase::Down,
+            ..before
+        }
+    );
+    assert!(store.reservation_clear(&start.request).unwrap());
+    assert_eq!(
+        store.launch_attempt(&start.request.0).unwrap(),
+        Some(attempt)
+    );
+    assert_eq!(
+        store.launch_outcome(&start.request.0).unwrap(),
+        Some(outcome)
+    );
+    assert_eq!(
+        call(exact),
+        Reply::RetiredClaudeStartRefused(RetiredClaudeStartRefusal::Stale)
+    );
+    assert_eq!(
+        start.world.calls(),
+        calls,
+        "settlement invokes no Herdr action"
+    );
+
+    fs::remove_file(start.world.state.join("agent-not-ready")).unwrap();
+    assert!(matches!(
+        nexus.dispatch(Input::Start(start.address.clone())),
+        Output::StartedDry(_)
+    ));
+    assert_eq!(start.world.claude_starts(), 2);
+}

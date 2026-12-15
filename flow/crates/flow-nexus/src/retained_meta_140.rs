@@ -115,7 +115,7 @@ impl ProjectsMeta140Output for current::Output {
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered, Readdressed,
                     ReaddressRefused,
                 ];
-                absent: [ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
+                absent: [ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused];
             ),
         )
     }

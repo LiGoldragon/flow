@@ -2715,6 +2715,155 @@ impl CleansAbsentNativeLaunches for RunningNexus {
     }
 }
 
+/// Only the meta operator can attest retirement. Automatic cleanup still
+/// requires Herdr's observation of the recorded session and pane.
+pub(crate) trait SettlesAttestedClaudeStart {
+    fn settle_attested_claude_start(
+        &self,
+        expected: &meta_signal_flow::RetiredClaudeStart,
+    ) -> Result<(), meta_signal_flow::RetiredClaudeStartRefusal>;
+}
+
+impl SettlesAttestedClaudeStart for RunningNexus {
+    fn settle_attested_claude_start(
+        &self,
+        expected: &meta_signal_flow::RetiredClaudeStart,
+    ) -> Result<(), meta_signal_flow::RetiredClaudeStartRefusal> {
+        use crate::generated::overriding::SerializesPermaflowEffects;
+        use crate::store::down::ReadsRefusedClaudePanes;
+        use meta_signal_flow::RetiredClaudeStartRefusal::{
+            Busy, FenceNotReleased, ReservationNotReturned, Stale, StoreRefused,
+        };
+
+        let address = &expected.address;
+        let pane = &expected.herdr_pane_binding;
+        let request = &pane.launch_request_id;
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let _launch = self.launch_calls.try_effect(&request.0).ok_or(Busy)?;
+        let _scope = self.store.effect_epochs.enter(address);
+        let _effect = self.waking.effect(address.clone());
+
+        EffectAuthority::while_current(|| {
+            if !self.launch_effect_pending(&request.0)
+                || !self
+                    .store
+                    .implicit_down_start(address, request)
+                    .map_err(|_| StoreRefused)?
+                || !self
+                    .store
+                    .attested_start_queue_clear(address)
+                    .map_err(|_| StoreRefused)?
+                || !matches!(
+                    self.store
+                        .launch_outcome(&request.0)
+                        .map_err(|_| StoreRefused)?,
+                    Some(LaunchOutcome::StartRejected(
+                        StartRejection::HarnessSpawnRefused(_)
+                    ))
+                )
+            {
+                return Err(Stale);
+            }
+            let attempt = self
+                .store
+                .launch_attempt(&request.0)
+                .map_err(|_| StoreRefused)?
+                .ok_or(Stale)?;
+            let stored = self
+                .store
+                .refused_claude_pane(request)
+                .map_err(|_| StoreRefused)?
+                .ok_or(Stale)?;
+            if attempt.launch_profile.address != *address
+                || attempt.launch_profile.herdr_session_name != pane.herdr_session_name
+                || stored.herdr_pane_binding != *pane
+            {
+                return Err(Stale);
+            }
+            let owner = self
+                .store
+                .reservation_for_launch(request)
+                .map_err(|_| StoreRefused)?;
+            let claim = self.store.launch_claim(request).map_err(|_| StoreRefused)?;
+            if owner
+                .as_ref()
+                .is_some_and(|owner| owner.flow_id != expected.flow_id)
+            {
+                return Err(Stale);
+            }
+            let matches_reservation = match claim.as_ref() {
+                Some(claim) => {
+                    let consistent = owner.as_ref().is_none_or(|owner| {
+                        claim.native_session_id == owner.native_session_id
+                            && claim.flows_root == owner.flows_root
+                    });
+                    consistent
+                        && match &claim.phase {
+                            ClaimAttemptPhase::Held(id) | ClaimAttemptPhase::Returning(id) => {
+                                *id == expected.flow_id
+                            }
+                            ClaimAttemptPhase::Returned(id) => {
+                                *id == expected.flow_id && stored.orphaned.0 && owner.is_none()
+                            }
+                            ClaimAttemptPhase::Begun | ClaimAttemptPhase::NotClaimed => false,
+                        }
+                }
+                None => owner.is_some(),
+            };
+            if !matches_reservation
+                || !self
+                    .store
+                    .orphan_launch_pane(&request.0)
+                    .map_err(|_| StoreRefused)?
+            {
+                return Err(Stale);
+            }
+            Ok(())
+        })
+        .ok_or(Stale)??;
+        drop(turn);
+
+        // The stored orphan mark is the accepted pane evidence. The same
+        // exact alias, marker and lane checks as ordinary cleanup must still
+        // return the reservation before the old Start gives up its fence.
+        if let Err(error) = self.release_launch_reservation(request) {
+            eprintln!(
+                "flow-nexus: attested Claude Start {} reservation not returned: {error}",
+                request.0
+            );
+            return Err(ReservationNotReturned);
+        }
+
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        EffectAuthority::while_current(|| {
+            if !self.launch_effect_pending(&request.0)
+                || !self
+                    .store
+                    .implicit_down_start(address, request)
+                    .map_err(|_| StoreRefused)?
+            {
+                return Err(FenceNotReleased);
+            }
+            if !self
+                .store
+                .reservation_clear(request)
+                .map_err(|_| StoreRefused)?
+            {
+                return Err(ReservationNotReturned);
+            }
+            if !self
+                .store
+                .release_attested_down_start(address, request)
+                .map_err(|_| StoreRefused)?
+            {
+                return Err(FenceNotReleased);
+            }
+            Ok(())
+        })
+        .ok_or(FenceNotReleased)?
+    }
+}
+
 trait SettlesRefusedClaudeLaunches {
     /// Lifts the fence of a refused Claude launch whose recorded pane Herdr's
     /// own snapshot shows gone. Any other presence keeps the fence.

@@ -419,6 +419,14 @@ pub(crate) trait RecordsDown {
         request: &LaunchRequestId,
     ) -> Result<Option<String>, StoreError>;
 
+    /// Attestation settles only the launch; it must not dispose of deliveries.
+    fn attested_start_queue_clear(&self, address: &Address) -> Result<bool, StoreError>;
+    fn release_attested_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError>;
+
     /// Give back authority only when the request could not have a live effect.
     fn release_down_start(
         &self,
@@ -996,13 +1004,32 @@ impl RecordsDown for FlowStore {
         }))
     }
 
+    fn attested_start_queue_clear(&self, address: &Address) -> Result<bool, StoreError> {
+        Ok(self
+            .stored_metaflow(address)?
+            .is_none_or(|row| row.metaflow.queue.0.is_empty())
+            && self.unsettled_deliveries(address)?.is_empty())
+    }
+
+    fn release_attested_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        self.release_implicit_down_start(address, request, ImplicitStartRelease::Attested)
+    }
+
     fn release_down_start(
         &self,
         address: &Address,
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError> {
         if self.implicit_down_start(address, request)? {
-            return self.release_implicit_down_start(address, request, None);
+            return self.release_implicit_down_start(
+                address,
+                request,
+                ImplicitStartRelease::Ordinary,
+            );
         }
         let Some(mut row) = self.down(address)? else {
             return Ok(false);
@@ -1028,8 +1055,18 @@ impl RecordsDown for FlowStore {
         request: &LaunchRequestId,
         refusal: StartRejection,
     ) -> Result<bool, StoreError> {
-        self.release_implicit_down_start(address, request, Some(refusal))
+        self.release_implicit_down_start(
+            address,
+            request,
+            ImplicitStartRelease::Unreserved(refusal),
+        )
     }
+}
+
+enum ImplicitStartRelease {
+    Ordinary,
+    Unreserved(StartRejection),
+    Attested,
 }
 
 trait ReleasesImplicitDownStart {
@@ -1037,7 +1074,7 @@ trait ReleasesImplicitDownStart {
         &self,
         address: &Address,
         request: &LaunchRequestId,
-        unreserved: Option<StartRejection>,
+        release: ImplicitStartRelease,
     ) -> Result<bool, StoreError>;
 }
 
@@ -1046,7 +1083,7 @@ impl ReleasesImplicitDownStart for FlowStore {
         &self,
         address: &Address,
         request: &LaunchRequestId,
-        unreserved: Option<StartRejection>,
+        release: ImplicitStartRelease,
     ) -> Result<bool, StoreError> {
         let _queue = self
             .logical_deliveries
@@ -1064,11 +1101,12 @@ impl ReleasesImplicitDownStart for FlowStore {
             return Ok(false);
         }
         let row = self.down(address)?.ok_or(StoreError::StateInvariant)?;
+        let attested = matches!(release, ImplicitStartRelease::Attested);
         let mut commit = self.engine.begin_atomic_commit();
         match self.launch_outcome(&request.0)? {
             Some(LaunchOutcome::StartRejected(_)) => {}
             None if self.launch_attempt(&request.0)?.is_none() => {
-                let Some(refusal) = unreserved else {
+                let ImplicitStartRelease::Unreserved(refusal) = release else {
                     return Ok(false);
                 };
                 commit = commit.assert(
@@ -1081,7 +1119,11 @@ impl ReleasesImplicitDownStart for FlowStore {
             }
             _ => return Ok(false),
         }
-        if let Some(mut stored) = self.stored_metaflow(address)? {
+        if attested {
+            if !self.attested_start_queue_clear(address)? {
+                return Ok(false);
+            }
+        } else if let Some(mut stored) = self.stored_metaflow(address)? {
             let (staged, cleared) = self.stage_down_queue(address, &mut stored, commit)?;
             if !cleared {
                 return Ok(false);

@@ -1,3 +1,9 @@
+# 0.153.0
+
+Add SettleRetiredClaudeStart, its exact attestation, and typed outcome.
+An operator attests the recorded issued pane and process have retired; the
+request names the address, full launch pane binding and reservation alias.
+
 # 0.152.0
 
 Adds `Configure.ConsumeResetEndpoint` and

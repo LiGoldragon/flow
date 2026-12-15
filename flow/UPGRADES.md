@@ -1,3 +1,13 @@
+# Flow 0.104.1: settle one attested, retired Claude Start
+
+The meta operator can attest retirement of the exact pane and process of an
+unbound implicit Claude Start that already failed at spawn. The full recorded
+pane binding and reservation alias must match the current Start owner. The
+existing exact reservation return must succeed before the address becomes Down.
+The old outcome and kept handover remain; a fresh Start is a separate request.
+Ordinary cleanup still requires Herdr evidence. No Matrix or ordinary wire
+change; use matched meta 0.153.0 and tagged meta 0.11.0.
+
 # Flow 0.104.0: resolve Codex reset credit through configuration
 
 `ConsumeReset` selects the configured default Codex endpoint unless

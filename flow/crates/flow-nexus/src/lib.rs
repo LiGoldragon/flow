@@ -2114,6 +2114,19 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         })
     }
 
+    fn settle_retired_claude_start(
+        &self,
+        expected: &meta_signal_flow::RetiredClaudeStart,
+    ) -> Result<meta_signal_flow::ReadEventsRejected_Data, meta_signal_flow::Output> {
+        use crate::launching::SettlesAttestedClaudeStart;
+        use meta_signal_flow::Output;
+        // The typed replies are appended; the positional answer is unused.
+        Err(match self.nexus.settle_attested_claude_start(expected) {
+            Ok(()) => Output::RetiredClaudeStartSettled(expected.clone()),
+            Err(refusal) => Output::RetiredClaudeStartRefused(refusal),
+        })
+    }
+
     fn force_assign(
         &self,
         input: &meta_signal_flow::ForceAssign_Data,
@@ -4272,6 +4285,7 @@ impl DispatchesSerially for RunningNexus {
                 | meta_signal_flow::Input::ExportDatabase(_)
                 | meta_signal_flow::Input::Forget(_)
                 | meta_signal_flow::Input::Readdress(_)
+                | meta_signal_flow::Input::SettleRetiredClaudeStart(_)
         ) {
             return self.dispatch_meta_from(query, resolver);
         }

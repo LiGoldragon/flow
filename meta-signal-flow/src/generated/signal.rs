@@ -35,6 +35,24 @@ pub enum MissingHandoverRefusal {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct RetiredClaudeStart {
+    pub address: flow_ethos::Address,
+    pub herdr_pane_binding: signal_flow::HerdrPaneBinding,
+    pub flow_id: signal_flow::FlowId,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum RetiredClaudeStartRefusal {
+    Stale,
+    Busy,
+    ReservationNotReturned,
+    FenceNotReleased,
+    StoreRefused,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct CallerOnlyIdentity {
     pub flow_id: signal_flow::FlowId,
     pub address: flow_ethos::Address,
@@ -1951,6 +1969,7 @@ pub enum Input {
     Readdress(Readdress_Data),
     InspectMissingHandover(flow_ethos::Address),
     SettleMissingHandover(MissingHandover),
+    SettleRetiredClaudeStart(RetiredClaudeStart),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2216,6 +2235,8 @@ pub enum Output {
     MissingHandoverSettled(MissingHandover),
     MissingHandoverRefused(MissingHandoverRefusal),
     ForgetHandoverOwner(signal_flow::FlowId),
+    RetiredClaudeStartSettled(RetiredClaudeStart),
+    RetiredClaudeStartRefused(RetiredClaudeStartRefusal),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2399,6 +2420,10 @@ pub trait Answering {
         &self,
         missing_handover: &MissingHandover,
     ) -> core::result::Result<Refused_Data, Output>;
+    fn settle_retired_claude_start(
+        &self,
+        retired_claude_start: &RetiredClaudeStart,
+    ) -> core::result::Result<ReadEventsRejected_Data, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -2640,6 +2665,11 @@ impl Answerable for Input {
                 nexus
                     .settle_missing_handover(carried)
                     .map_or_else(|refusal| refusal, Output::Refused)
+            }
+            Input::SettleRetiredClaudeStart(carried) => {
+                nexus
+                    .settle_retired_claude_start(carried)
+                    .map_or_else(|refusal| refusal, Output::ReadEventsRejected)
             }
         }
     }

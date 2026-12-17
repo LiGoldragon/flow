@@ -928,6 +928,14 @@ pub(crate) trait ClosesHandovers {
         predecessor: &str,
         successor: &str,
     ) -> Result<HandoverClosing<'_>, signal_flow::HandoverCloseRefusal>;
+    /// ForceAssign can succeed a writer that is still live. Only a writer
+    /// in the assigned address's lineage can be succeeded this way.
+    fn assigned_handover_closing(
+        &self,
+        address: &Address,
+        past: &[signal_flow::FlowId],
+        successor: &signal_flow::FlowId,
+    ) -> Result<HandoverClosing<'_>, StoreError>;
     /// A closing that moves nothing.
     fn nothing_closing(&self) -> HandoverClosing<'_>;
 }
@@ -992,6 +1000,29 @@ impl ClosesHandovers for FlowStore {
         }
         HandoverClosing::moves_current(gate, row, owner, flow_ethos::FlowId(successor.into()))
             .map_err(|_| HandoverCloseRefusal::PersistenceRefused)
+    }
+
+    fn assigned_handover_closing(
+        &self,
+        address: &Address,
+        past: &[signal_flow::FlowId],
+        successor: &signal_flow::FlowId,
+    ) -> Result<HandoverClosing<'_>, StoreError> {
+        let gate = self
+            .handover_write_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(row) = self.handover_row(address)?
+            && let Some(owner) = row.flow_id_option.clone()
+            && &owner != successor
+            && past.contains(&owner)
+        {
+            return HandoverClosing::moves_current(gate, row, owner.0, successor.clone());
+        }
+        Ok(HandoverClosing {
+            _gate: Some(gate),
+            moved: None,
+        })
     }
 
     fn nothing_closing(&self) -> HandoverClosing<'_> {

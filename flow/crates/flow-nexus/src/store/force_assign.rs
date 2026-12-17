@@ -514,6 +514,7 @@ impl PlacesForcedSeats for FlowStore {
         use super::codex_bindings::PublishesCodexBindings;
         use super::current_seat::{RecordsCurrentSeats, SeatEvent};
         use super::down::RecordsDown;
+        use super::handover::{ClosesHandovers, WritesHandoverClosing};
         let _queue = self
             .logical_deliveries
             .write_gate
@@ -534,6 +535,10 @@ impl PlacesForcedSeats for FlowStore {
         let rows = self.assignment_rows(address, &id, &route)?;
         let displaced = rows.displaced.clone();
         let vacated: Vec<_> = rows.vacated().cloned().collect();
+        // The planned lineage includes the seat this commit displaces, or
+        // already includes it when settling a previous manual assignment.
+        // Keep and the assignment cannot cross the handover write gate.
+        let closing = self.assigned_handover_closing(address, &rows.target.metaflow.past.0, &id)?;
         // A reset can be reopening an Asleep owner, which is not an Awake
         // row for this assignment to vacate.
         let superseded_reset = self
@@ -670,7 +675,8 @@ impl PlacesForcedSeats for FlowStore {
                 },
             ),
         };
-        self.commit_flow_bindings(commit)?;
+        self.commit_flow_bindings(closing.written(self, commit))?;
+        closing.announce(self);
         self.launch_changes.announce();
         self.metaflow_changes.announce();
         Ok(CommittedAssignment {

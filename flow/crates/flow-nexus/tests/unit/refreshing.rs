@@ -2043,6 +2043,182 @@ fn a_refresh_whose_successor_stays_unconfirmed_answers_successor_unconfirmed() {
     assert!(!fixture.nexus.waking.is_waking(&seat_address()));
 }
 
+#[test]
+fn force_assign_after_ambiguous_refresh_hands_over_once_without_ending_the_predecessor() {
+    settle_ambiguous_refresh_handover(AmbiguousPlacement::Unassigned);
+}
+
+#[test]
+fn force_assign_repairs_a_stale_handover_after_the_successor_is_already_current() {
+    settle_ambiguous_refresh_handover(AmbiguousPlacement::AlreadyAssigned);
+}
+
+#[test]
+fn force_assign_does_not_take_a_live_handover_owner_outside_the_lineage() {
+    settle_ambiguous_refresh_handover(AmbiguousPlacement::WithoutLineage);
+}
+
+enum AmbiguousPlacement {
+    Unassigned,
+    AlreadyAssigned,
+    WithoutLineage,
+}
+
+fn settle_ambiguous_refresh_handover(placement: AmbiguousPlacement) {
+    use crate::store::ReadsLaunchAttempt;
+    use crate::store::force_assign::PlacesForcedSeats;
+    use crate::store::handover::{HandoverWriter, HoldsHandovers};
+    use signal_flow::{Body, Description, Keep_Data, Section, Title, Touch};
+
+    let (fixture, profile) =
+        refreshable_with_staged_successor(Continuity::Maintained, Delivery::Queue, false, false);
+    let address = seat_address();
+    let nexus = &fixture.nexus;
+    let store = &nexus.store;
+    let section = |title: &str| Section {
+        title: Title(title.into()),
+        description: Description(format!("About {title}")),
+        body: Body(format!("Kept {title}")),
+    };
+    let keep = |section| {
+        nexus.dispatch_serially(
+            Input::Keep(Keep_Data {
+                address: address.clone(),
+                section,
+            }),
+            Origin::Unbound,
+        )
+    };
+    let sections = vec![section("First"), section("Second")];
+    for section in &sections {
+        let answer = keep(section.clone());
+        assert!(matches!(answer, Output::Kept(_)), "{answer:?}");
+    }
+    let handover = store.handover_memory(&address).unwrap().unwrap();
+    let queue = stored(&fixture).queue;
+    let predecessor = store.flow_node(CLAUDE_SEAT).unwrap().unwrap();
+
+    assert_eq!(
+        nexus.dispatch_serially(Input::Refresh(address.clone()), Origin::Unbound),
+        Output::RefreshRejected(RefreshRejection::SuccessorUnconfirmed)
+    );
+    let attempt = store
+        .launch_attempt(&profile.launch_request_id.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        attempt.launch_attempt_phase,
+        signal_flow::LaunchAttemptPhase::PromptAmbiguous
+    );
+    assert_eq!(
+        store.handover_memory(&address).unwrap(),
+        Some(handover.clone())
+    );
+    let successor = attempt.native_launch_binding_option.unwrap();
+    let predecessor_id = flow_ethos::FlowId(CLAUDE_SEAT.into());
+    let displaced = match placement {
+        AmbiguousPlacement::Unassigned => Some(predecessor_id),
+        AmbiguousPlacement::AlreadyAssigned | AmbiguousPlacement::WithoutLineage => {
+            // Reproduce the old placement's Awake row with its stale
+            // handover, or the same row without a lineage witness.
+            let mut seated = stored(&fixture);
+            seated.state = State::Awake(successor.flow_id.clone());
+            if matches!(placement, AmbiguousPlacement::AlreadyAssigned) {
+                seated.past.0.push(predecessor_id);
+            }
+            store.seed_metaflow(seated);
+            None
+        }
+    };
+    fixture.set_agents(vec![claude_agent(&fixture), fixture.successor_agent()]);
+    FixtureExecutable {
+        path: nexus.herdr.flow_id_executable.clone(),
+    }
+    .install(&format!(
+        "#!/bin/sh\n[ \"$CODEX_SESSION_ID\" = '{}' ] || exit 64\nprintf '%s\\n' '{}'\n",
+        successor.native_session_id.0, successor.flow_id.0
+    ));
+    let assign = || {
+        nexus.dispatch_meta_serially(
+            meta_signal_flow::Input::ForceAssign(meta_signal_flow::ForceAssign_Data {
+                address: address.clone(),
+                seat_pane: signal_flow::SeatPane {
+                    herdr_session_name: successor.herdr_pane_binding.herdr_session_name.clone(),
+                    herdr_pane_id: successor.herdr_pane_binding.herdr_pane_id.clone(),
+                },
+                native_session_id: successor.native_session_id.clone(),
+            }),
+            Some(super::adoption_resolver()),
+        )
+    };
+    let reply = assign();
+    let meta_signal_flow::Output::ForceAssigned(assigned) = reply else {
+        panic!("{reply:?}");
+    };
+    assert_eq!(assigned.flow_id, successor.flow_id);
+    assert_eq!(assigned.displaced.0, displaced);
+
+    let carried = store.handover_memory(&address).unwrap().unwrap();
+    let answer = keep(section("Successor"));
+    assert_eq!(
+        stored(&fixture).state,
+        State::Awake(successor.flow_id.clone())
+    );
+    assert_eq!(stored(&fixture).queue, queue);
+    assert_eq!(store.flow_node(CLAUDE_SEAT).unwrap(), Some(predecessor));
+    assert_eq!(lifecycle(&fixture), FlowLifecycle::Active);
+    assert!(store.launch_revoked(&profile.launch_request_id.0).unwrap());
+    assert_eq!(store.successor_intent(&address).unwrap(), None);
+    if matches!(placement, AmbiguousPlacement::WithoutLineage) {
+        assert_eq!(
+            answer,
+            Output::KeepRefused(signal_flow::HandoverRefusal::NotOwner)
+        );
+        assert_eq!(store.handover_memory(&address).unwrap(), Some(handover));
+        return;
+    }
+    assert!(matches!(answer, Output::Kept(_)), "{answer:?}");
+    assert_eq!(carried.flow_id_option.as_ref(), Some(&successor.flow_id));
+    assert_eq!(
+        carried.handover_generation.0,
+        handover.handover_generation.0 + 1
+    );
+    assert_eq!(carried.section_vector, sections);
+    assert_eq!(carried.touch_option, None);
+    let [closed] = carried.closed_handover_vector.as_slice() else {
+        panic!("one closed handover for the predecessor");
+    };
+    assert_eq!(closed.predecessor.0, CLAUDE_SEAT);
+    assert_eq!(closed.successor.0, successor.flow_id);
+    assert_eq!(closed.handover_generation, handover.handover_generation);
+    assert_eq!(closed.section_vector, sections);
+    assert_eq!(closed.touch_option, handover.touch_option);
+    assert_eq!(
+        store.keep_handover_for_flow(
+            &HandoverWriter {
+                address: address.clone(),
+                flow_id: CLAUDE_SEAT.into(),
+            },
+            section("Old writer"),
+            Touch::Unknown,
+        ),
+        Err(signal_flow::HandoverRefusal::NotOwner)
+    );
+    let kept = store.handover_memory(&address).unwrap().unwrap();
+    assert_eq!(
+        kept.section_vector,
+        [sections, vec![section("Successor")]].concat()
+    );
+    assert_eq!(kept.closed_handover_vector, carried.closed_handover_vector);
+    let again = assign();
+    assert!(
+        matches!(again, meta_signal_flow::Output::ForceAssigned(_)),
+        "{again:?}"
+    );
+    assert_eq!(store.handover_memory(&address).unwrap(), Some(kept));
+    assert_eq!(stored(&fixture).queue, queue);
+}
+
 /// A HardAbrupt Send that asks for a wake, arriving while a refresh, a
 /// threshold refresh or a waking holds the metaflow, is queued on the
 /// metaflow and answered accepted: never RecipientBusy, and never typed

@@ -1,3 +1,17 @@
+# Flow 0.104.3: ForceAssign carries the handover to the successor
+
+When ForceAssign seats a successor to a writer in that address's lineage,
+the same Matrix commit gives the successor the live handover and closes the
+previous generation once. Kept sections and the closed generation's touch
+are preserved. The displaced harness is not closed. Reassigning the same
+successor does not close a second generation.
+
+There is no Matrix format or wire change. This does not settle earlier
+assignments on open; the operator may repeat the verified ForceAssign for a
+seat that already stands current but still has its predecessor's handover.
+That repeat still has the usual ForceAssign effects, including recording
+the seat as Acting.
+
 # Flow 0.104.2: HarnessReset names the faculty
 
 `HarnessReset.{ Design FlowZero }` closes the selected flow's harness and

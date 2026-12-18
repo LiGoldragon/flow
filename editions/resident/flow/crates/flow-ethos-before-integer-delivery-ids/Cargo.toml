@@ -1,0 +1,35 @@
+[package]
+name = "flow-ethos-before-integer-delivery-ids"
+version = "0.54.3"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/LiGoldragon/flow"
+publish = false
+build = "build.rs"
+
+# The library target keeps 062ef9e1's name, so the old sources' `flow_ethos::`
+# paths and the waking test hold unchanged.
+[lib]
+name = "flow_ethos"
+path = "src/lib.rs"
+
+[features]
+default = []
+datom = ["dep:datom-codec", "dep:protos"]
+
+[dependencies]
+datom-codec = { workspace = true, optional = true }
+# Cargo tells a git source by its rev string: protos, datom-codec and
+# ethos-zero are pinned by the strings their other consumers write, so one
+# source of each stands in the graph.
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+
+[build-dependencies]
+ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "1976e45" }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused = { level = "warn", priority = -1 }
+dead_code = "warn"

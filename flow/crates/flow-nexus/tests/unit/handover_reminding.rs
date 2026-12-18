@@ -1,5 +1,5 @@
+use crate::handover_reminding::DecidesHandoverReminder;
 use crate::handover_reminding::RemindsHandoverCallers;
-use crate::handover_reminding::{DecidesHandoverReminder, RendersHandoverWarning};
 use crate::reporting::RecordsReports;
 use crate::store::handover::HoldsHandovers;
 use crate::store::handover_reminders::SchedulesHandoverReminders;
@@ -70,24 +70,6 @@ fn recurrence_advances_from_each_due_instant() {
     assert_eq!(r.next_due, crate::generated::memory::NextDue(600));
     r = r.advanced().unwrap();
     assert_eq!(r.next_due, crate::generated::memory::NextDue(900));
-}
-
-/// The warning holds the configured words, the flow's handover path and
-/// the Refresh of its own Address, every value filled in by Flow, and
-/// nothing else: no placeholder is left for the flow to fill.
-#[test]
-fn the_warning_is_the_configured_words_the_handover_path_and_the_refresh() {
-    let reminder =
-        HandoverReminder::open_handover_reminder(address(), 1, "m".into(), 0, 5, "continue".into())
-            .unwrap();
-    let notice = reminder.notice_if_due(0).unwrap();
-    let text = notice.notice_text("ab12cd");
-    assert_eq!(
-        text,
-        "continue\nflows/ab12cd/handover.md\nRefresh.{ Field core Sol }"
-    );
-    assert!(!text.contains('<'), "{text}");
-    assert_eq!(text.matches("handover.md").count(), 1, "{text}");
 }
 
 #[test]
@@ -194,7 +176,7 @@ fn runtime_tick_delivers_due_middle_abrupt_notice_to_a_running_seat() {
     assert!(metaflow.queue.0.iter().any(|entry| matches!(
         &entry.message,
         flow_ethos::Message::MiddleAbrupt(flow_ethos::Request::Notice(text))
-            if text == "configured\nflows/fixture-seat/handover.md\nRefresh.{ Field core Sol }"
+            if text == "configured"
     )));
     fixture
         .nexus

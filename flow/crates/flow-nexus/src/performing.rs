@@ -365,6 +365,42 @@ impl ReportsSpawnEvidence for RunningNexus {
                     Ok(None) => {}
                     Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
                 }
+                // Refresh requires a current Keep even when its launch was
+                // queued earlier. Compose the very body this read proved,
+                // rather than looking it up a second time after validation.
+                use crate::handover::RequiresKeptHandover;
+                use crate::store::handover::HoldsHandovers;
+                use crate::store::successor::{OwesSuccessors, SuccessionCause};
+                let kept = match self.store.successor_intent(&profile.address) {
+                    Ok(Some(intent))
+                        if intent.launch_request_id == request
+                            && matches!(
+                                intent.succession_cause,
+                                SuccessionCause::Refresh
+                                    | SuccessionCause::Ordered(_)
+                                    | SuccessionCause::EmergencyRefreshWithoutHandover(_)
+                            ) =>
+                    {
+                        let predecessor = signal_flow::FlowId(intent.predecessor.0);
+                        if profile.flow_id_option.as_ref() != Some(&predecessor) {
+                            return Outcome::Failed(Failed_Data::StoreRefused);
+                        }
+                        match self
+                            .store
+                            .kept_handover_body(&profile.address, &predecessor.0)
+                        {
+                            Ok(Some(body)) => Some(body),
+                            Ok(None) => {
+                                return Outcome::Failed(Failed_Data::ContextRefused(
+                                    predecessor.missing_handover_context(),
+                                ));
+                            }
+                            Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                        }
+                    }
+                    Ok(_) => None,
+                    Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                };
                 // The launch's Remembering, resolved to the flows whose raw
                 // records the composer reads into its first message.
                 let remembered_flows = {
@@ -413,10 +449,11 @@ impl ReportsSpawnEvidence for RunningNexus {
                         launch_profile: profile,
                     },
                     default,
-                    match &launch_root {
-                        None => HandoverRoot::Unread,
-                        Some(Ok(root)) => HandoverRoot::At(std::path::Path::new(&root.0)),
-                        Some(Err(_)) => HandoverRoot::Unresolved,
+                    match (kept.as_deref(), &launch_root) {
+                        (Some(body), _) => HandoverRoot::Kept(body),
+                        (None, None) => HandoverRoot::Unread,
+                        (None, Some(Ok(root))) => HandoverRoot::At(std::path::Path::new(&root.0)),
+                        (None, Some(Err(_))) => HandoverRoot::Unresolved,
                     },
                     &open_requests,
                 ) {

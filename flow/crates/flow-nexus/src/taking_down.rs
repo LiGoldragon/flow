@@ -442,7 +442,6 @@ impl ResolvesDownControl for RunningNexus {
 impl ControlsDownAddresses for RunningNexus {
     fn take_down_address(&self, address: &Address) -> Output {
         use crate::delivery::lease::LeasesPanes;
-        use crate::handover::RendersCrystals;
         use crate::store::handover::HoldsHandovers;
         let rejected = Output::TakeDownRejected;
         let _effect = match self.ordinary_control(Subject::Permaflow(address.clone())) {
@@ -596,10 +595,13 @@ impl ControlsDownAddresses for RunningNexus {
             {
                 return rejected(TakeDownRejection::CustodyUnresolved);
             }
-            let Ok(sections) = self.store.handover(address) else {
-                return rejected(TakeDownRejection::PersistenceRefused);
+            let crystals = match basis.seat_id.as_ref() {
+                Some(owner) => match self.store.kept_handover_body(address, &owner.0) {
+                    Ok(body) => body.unwrap_or_default(),
+                    Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
+                },
+                None => String::new(),
             };
-            let crystals = sections.rendered_crystals();
             let began = match (captured, process) {
                 (Some(recovery), Some(process)) => self.store.begin_exact_owner_recovery(
                     recovery,
@@ -700,7 +702,6 @@ impl ControlsDownAddresses for RunningNexus {
     }
 
     fn start_address(&self, address: &Address, origin: Origin, handover: Option<String>) -> Output {
-        use crate::handover::RendersCrystals;
         use crate::store::handover::HoldsHandovers;
         let rejected = Output::StartRejected;
         let _effect = match self.ordinary_control(Subject::Permaflow(address.clone())) {
@@ -839,10 +840,18 @@ impl ControlsDownAddresses for RunningNexus {
                 let crystals = match handover {
                     Some(text) => text,
                     None => {
-                        let Ok(sections) = self.store.handover(address) else {
+                        let Ok(basis) = self.down_basis(address) else {
                             return rejected(StartRejection::LaunchPersistenceRefused);
                         };
-                        sections.rendered_crystals()
+                        match basis.seat_id {
+                            Some(owner) => match self.store.kept_handover_body(address, &owner.0) {
+                                Ok(body) => body.unwrap_or_default(),
+                                Err(_) => {
+                                    return rejected(StartRejection::LaunchPersistenceRefused);
+                                }
+                            },
+                            None => String::new(),
+                        }
                     }
                 };
                 match self.store.begin_implicit_down_start(

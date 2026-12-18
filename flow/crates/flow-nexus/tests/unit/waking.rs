@@ -9194,7 +9194,7 @@ fn issued_emergency_refresh_keeps_its_request_across_refusal_and_release() {
             &metaflow,
             SuccessionCause::Ordered(RefreshCaller::Elsewhere(Origin::Unbound))
         ),
-        AtStop::Kept(KeptAtStop::RefreshLaunchRefused(_))
+        AtStop::Kept(KeptAtStop::MissingKeptHandover(_))
     ));
     let mut conflict = launch.profile.clone();
     conflict.flow_id_option = Some(flow_ethos::FlowId("def456".into()));
@@ -9209,6 +9209,12 @@ fn issued_emergency_refresh_keeps_its_request_across_refusal_and_release() {
         Some(emergency)
     );
     assert_eq!(fixture.nexus.store.launch_attempt(&id.0).unwrap(), attempt);
+    assert!(matches!(
+        fixture.nexus.store.launch_outcome(&id.0).unwrap(),
+        Some(LaunchOutcome::StartRejected(
+            signal_flow::StartRejection::LaunchPersistenceRefused
+        ))
+    ));
     assert!(
         fixture
             .nexus
@@ -9982,6 +9988,7 @@ fn assert_codex_ordered_refresh_at_rest(continuity: meta_signal_flow::Continuity
     let mut fixture = NexusFixture::new();
     let world = codex_seat_in_fresh_world(&mut fixture);
     let at = address(Model::Sol);
+    super::refresh_and_compaction::kept_for_refresh(&fixture, &at, "abc123", "fixture");
     fixture
         .nexus
         .store
@@ -10114,9 +10121,9 @@ fn a_second_idle_status_of_a_resting_codex_seat_settles_nothing() {
     );
 }
 
-/// A Maintained seat is warned before its threshold refresh.
+/// A native rest after an ordinary warning is not a successful Keep.
 #[test]
-fn a_warned_codex_seat_attempts_refresh_at_its_next_rest_without_closing_early() {
+fn a_warned_codex_seat_does_not_refresh_without_a_current_keep() {
     use crate::store::SeedsRole;
     use crate::store::handover_reminders::SchedulesHandoverReminders;
     const WORDS: &str = "Write your handover now.";
@@ -10180,23 +10187,33 @@ fn a_warned_codex_seat_attempts_refresh_at_its_next_rest_without_closing_early()
     assert_eq!(reminder.sent, crate::generated::memory::Sent(1));
     let typed = fixture.typed().expect("the warning reached the pane");
     assert!(typed.contains(WORDS), "{typed}");
-    assert!(typed.contains("flows/908786/handover.md"), "{typed}");
+    assert!(
+        !typed.contains("handover.md") && !typed.contains("Refresh."),
+        "{typed}"
+    );
     assert!(!closes(&fixture), "the warned seat is not refreshed yet");
     assert!(
         codex.queued_turn_texts().is_empty(),
         "the warning is typed, never a native turn"
     );
 
-    // The warning's turn runs, its user message the warning typed, and
-    // ends: that rest refreshes the seat.
+    // The warning's turn ends without a Keep. Reaching the threshold at
+    // that rest must neither start nor record a successor.
     family(&fixture, &thread, Working);
-    let refreshed_at = family(&fixture, &thread, Resting);
+    fixture
+        .nexus
+        .store
+        .record_context_size("908786", 200_000)
+        .unwrap();
+    assert_eq!(family(&fixture, &thread, Resting), Some(AtStop::Idle));
+    use crate::store::successor::OwesSuccessors;
     assert!(
-        matches!(
-            refreshed_at,
-            Some(AtStop::Kept(KeptAtStop::RefreshLaunchRefused(_)))
-        ),
-        "no confirmed successor was staged: {refreshed_at:?}"
+        fixture
+            .nexus
+            .store
+            .successor_intent(&address(Model::Sol))
+            .unwrap()
+            .is_none()
     );
     assert!(!closes(&fixture), "the running predecessor is kept");
     assert_eq!(

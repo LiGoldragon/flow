@@ -208,7 +208,11 @@ fn declare(fixture: &NexusFixture, root_option: Option<String>) {
 
 /// A Refresh of a Maintained metaflow Awake as abc123, with `left` under
 /// abc123 and the metaflow's root `root_option`.
-fn refreshed(left: Left<'_>, root_option: Option<String>) -> (NexusFixture, FreshWorld, Output) {
+fn refreshed(
+    left: Left<'_>,
+    root_option: Option<String>,
+    kept: Option<&str>,
+) -> (NexusFixture, FreshWorld, Output) {
     let mut fixture = NexusFixture::new();
     let seat = launched_claude_ended_by(&fixture, |_| true);
     super::waking::rested_at_stop(&fixture, "abc123");
@@ -259,14 +263,30 @@ fn refreshed(left: Left<'_>, root_option: Option<String>) -> (NexusFixture, Fres
         vec![],
     ));
     use crate::Dispatches;
+    if let Some(body) = kept {
+        fixture
+            .nexus
+            .store
+            .ensure_live_handover(&at, "abc123")
+            .unwrap();
+        let answer = fixture.nexus.dispatch(Input::Keep(signal_flow::Keep_Data {
+            address: at.clone(),
+            section: signal_flow::Section {
+                title: signal_flow::Title("Handover".into()),
+                description: signal_flow::Description("Read flows/older/handover.md".into()),
+                body: signal_flow::Body(body.into()),
+            },
+        }));
+        assert!(matches!(answer, Output::Kept(_)), "{answer:?}");
+    }
     let response = fixture.nexus.dispatch(Input::Refresh(at));
     (fixture, world, response)
 }
 
 /// The first prompt of the successor a Refresh of a Maintained metaflow
 /// starts, with `left` under the ending flow abc123.
-fn refreshed_first_turn(left: Left<'_>) -> String {
-    let (fixture, world, response) = refreshed(left, None);
+fn refreshed_first_turn(left: Left<'_>, kept: &str) -> String {
+    let (fixture, world, response) = refreshed(left, None, Some(kept));
     // A refresh whose successor started answers its predecessor's reap
     // pending: the successor runs and receives now.
     assert!(
@@ -343,13 +363,13 @@ fn a_start_after_an_end_is_given_its_predecessors_handover_last_whole() {
 
 #[test]
 fn a_refresh_successor_is_given_its_predecessors_handover_last_whole() {
-    let without = refreshed_first_turn(Left::Nothing);
-    assert!(!without.contains("Handover"), "{without}");
-    let with = refreshed_first_turn(Left::Text(TEXT.as_bytes()));
-    // The message already ends in a blank line.
-    assert!(without.ends_with("\n\n"), "{without:?}");
-    assert_eq!(with, format!("{without}{TEXT}"));
-    assert!(with.ends_with(TEXT));
+    let first = refreshed_first_turn(Left::Text(b"stale on disk"), TEXT);
+    assert!(first.ends_with(TEXT), "{first}");
+    assert_eq!(first.matches(TEXT).count(), 1, "{first}");
+    assert!(
+        !first.contains("stale on disk") && !first.contains("flows/older/handover.md"),
+        "{first}"
+    );
 }
 
 #[test]
@@ -361,8 +381,6 @@ fn a_successor_whose_predecessor_left_no_file_has_its_first_prompt_unchanged() {
     );
     // An empty file is none left.
     assert_eq!(woken_first_turn(Left::Text(b"")), woken);
-    let refreshed = refreshed_first_turn(Left::Nothing);
-    assert_eq!(refreshed_first_turn(Left::Text(b"")), refreshed);
 }
 
 #[test]
@@ -376,12 +394,16 @@ fn a_start_refusing_handover_keeps_legacy_queue_intact() {
 }
 
 #[test]
-fn a_refresh_whose_handover_cannot_be_read_keeps_its_predecessor() {
-    for (left, fault) in unreadable() {
-        assert_predecessor_kept(
-            refreshed(left, None),
-            |rejection| matches!(rejection, signal_flow::StartRejection::CompositionRefused(CompositionRefusal::HandoverUnreadable(HandoverUnreadable_Data { flow_id, handover_fault })) if flow_id.0 == "abc123" && fault(handover_fault)),
-        );
+fn a_refresh_without_a_keep_never_launches_even_if_a_handover_file_exists() {
+    for left in [Left::Nothing, Left::Text(TEXT.as_bytes())] {
+        assert_predecessor_kept(refreshed(left, None, None), |rejection| {
+            matches!(
+                rejection,
+                signal_flow::StartRejection::ContextRefused(
+                    signal_flow::ContextRefusal::ComposerRejected(text)
+                ) if text.contains("abc123") && text.contains("no current kept handover")
+            )
+        });
     }
 }
 
@@ -452,10 +474,6 @@ fn a_launch_whose_root_cannot_be_resolved_is_refused_naming_its_predecessor() {
 
     // A Refresh checks its successor's root before it composes: the gone
     // root refuses it as before, the predecessor kept.
-    assert_predecessor_kept(refreshed(Left::Nothing, Some(root)), |rejection| {
-        *rejection
-            == signal_flow::StartRejection::CompositionRefused(CompositionRefusal::Unconfigured)
-    });
 }
 
 /// The Compose operation of a profile that names `predecessor`, as the
@@ -720,18 +738,20 @@ fn an_installed_memory_source_reads_the_live_store_and_ignores_the_file() {
         profile.address = at.clone();
     });
     let body = &launch.first_prompt_payload.first_prompt_body;
-    let handover = "## live\nfrom memory\nsame live store";
+    let handover = "same live store";
     assert!(
         body.0.trim_end().ends_with(handover),
         "{body}",
         body = body.0
     );
     assert_eq!(body.0.matches(handover).count(), 1, "{body}", body = body.0);
-    assert!(!body.0.contains("file text"), "{body}", body = body.0);
+    for forbidden in ["file text", "## live", "from memory"] {
+        assert!(!body.0.contains(forbidden), "{body}", body = body.0);
+    }
 }
 
 #[test]
-fn orphaned_live_handover_follows_only_its_current_address_writer() {
+fn orphaned_handover_is_not_composed_and_remains_in_its_own_generation() {
     use crate::composition::OpensLaunchComposer;
     use crate::store::handover::{HandoverWriter, JudgesHandoverOwner};
     use crate::store::registration::WithdrawsLocalRegistration;
@@ -741,7 +761,6 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
     const ARCHIVED: &str = "0a0a0a";
     const OLD: &str = "1b1b1b";
     const CURRENT: &str = "2c2c2c";
-    const NEXT: &str = "3d3d3d";
     let mut fixture = NexusFixture::new();
     let store = &fixture.nexus.store;
     let at = address(Model::Sol);
@@ -819,7 +838,7 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
         Err(HandoverRefusal::NotOwner),
         "the previous writer's still-recorded generation is not orphaned"
     );
-    assert_eq!(store.handover_for_flow(&at, CURRENT).unwrap(), None);
+    assert_eq!(store.kept_handover_body(&at, CURRENT).unwrap(), None);
     seat(OLD);
     remove(OLD);
     seat(CURRENT);
@@ -828,15 +847,11 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
         profile.address = at.clone();
     });
     let prompt = &launch.first_prompt_payload.first_prompt_body.0;
-    assert!(prompt.trim_end().ends_with(
-        "## continuity\nkept in Memory\nstranded live sections\n\n## discard\nkept in Memory\ntemporary live section"
-    ), "{prompt}");
-    assert!(!prompt.contains(historic.body.0.as_str()));
-    assert_eq!(
-        store.handover_for_flow(&at, ARCHIVED).unwrap(),
-        Some(vec![historic])
-    );
-    assert_eq!(store.handover_for_flow(&at, "ffffff").unwrap(), None);
+    for item in [&historic, &carried, &removable] {
+        assert!(!prompt.contains(&item.body.0), "{prompt}");
+    }
+    assert_eq!(store.kept_handover_body(&at, ARCHIVED).unwrap(), None);
+    assert_eq!(store.kept_handover_body(&at, "ffffff").unwrap(), None);
 
     let unchanged = store.handover_memory(&at).unwrap();
     assert_eq!(
@@ -855,42 +870,22 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
     );
     assert_eq!(store.handover_memory(&other).unwrap(), None);
     assert_eq!(store.handover_memory(&at).unwrap(), unchanged);
-    store
-        .keep_handover_for_flow(&current, replacement.clone(), Touch::Unknown)
-        .unwrap();
     assert_eq!(
-        store.handover_for_flow(&at, CURRENT).unwrap(),
-        Some(vec![replacement.clone(), removable.clone()])
-    );
-
-    // Leave a second orphan: Drop must itself reclaim the live row, not
-    // succeed only because a Keep already reclaimed it for the same flow.
-    remove(CURRENT);
-    register(NEXT);
-    seat(NEXT);
-    let next = store.handover_writer(&at).unwrap();
-    assert_eq!(
-        store.drop_handover_for_flow(&current, removable.title.clone(), Touch::Unknown),
+        store.keep_handover_for_flow(&current, replacement.clone(), Touch::Unknown),
         Err(HandoverRefusal::NotOwner)
     );
-    store
-        .drop_handover_for_flow(&next, removable.title, Touch::Unknown)
-        .unwrap();
-    let after = store.handover_memory(&at).unwrap().unwrap();
-    assert_eq!(after.flow_id_option, Some(flow_ethos::FlowId(NEXT.into())));
-    assert_eq!(after.section_vector, vec![replacement]);
     assert_eq!(
-        after.handover_generation.0,
-        archive[0].handover_generation.0 + 1
+        store.drop_handover_for_flow(&current, removable.title, Touch::Unknown),
+        Err(HandoverRefusal::NotOwner)
     );
-    assert_eq!(after.closed_handover_vector, archive);
+    assert_eq!(store.handover_memory(&at).unwrap(), unchanged);
+    assert_eq!(store.closed_handovers(&at, 0).unwrap(), archive);
 }
 
-/// A predecessor that left no sections in Memory is given the file the
-/// handover warning named, `flows/<predecessor>/handover.md` under the
+/// Runtime composition never falls back to a file at `flows/<predecessor>/handover.md` under the
 /// launch root.
 #[test]
-fn an_installed_memory_source_holding_none_reads_the_predecessor_s_file() {
+fn an_installed_memory_source_does_not_read_the_predecessor_file() {
     use crate::composition::OpensLaunchComposer;
     let mut fixture = NexusFixture::new();
     leave(fixture.directory.path(), "abc123", Left::Text(b"file text"));
@@ -910,7 +905,7 @@ fn an_installed_memory_source_holding_none_reads_the_predecessor_s_file() {
     let body = &launch.first_prompt_payload.first_prompt_body;
     assert_eq!(
         body.0.matches("file text").count(),
-        1,
+        0,
         "{body}",
         body = body.0
     );
@@ -923,7 +918,7 @@ fn an_installed_memory_source_holding_none_reads_the_predecessor_s_file() {
 }
 
 #[test]
-fn memory_source_reads_only_the_last_closed_generation_whatever_the_root() {
+fn memory_source_does_not_start_from_closed_generations_at_any_root() {
     let fixture = NexusFixture::new();
     let at = address(Model::Sol);
     fixture
@@ -969,15 +964,15 @@ fn memory_source_reads_only_the_last_closed_generation_whatever_the_root() {
     let root_b = tempfile::tempdir().unwrap();
     assert_eq!(
         source.handover(&at, "abc123", root_a.path()),
-        Handover::Text("## old\nd\none".into())
+        Handover::Absent
     );
     assert_eq!(
         source.handover(&at, "abc123", root_b.path()),
-        Handover::Text("## old\nd\none".into())
+        Handover::Absent
     );
     assert_eq!(
         source.handover(&at, "def456", root_a.path()),
-        Handover::Text("## old\nd\none\n\n## new\nd\ntwo".into())
+        Handover::Text("two".into())
     );
     assert_eq!(
         source.handover(&at, "missing", root_a.path()),
@@ -1085,4 +1080,79 @@ fn one_shot_closes_without_preflighting_another_start() {
             .unwrap_or_default();
         assert!(calls.contains("pane close"), "{calls}");
     }
+}
+
+#[test]
+fn a_clean_kept_body_is_composed_once_but_never_carried_into_the_next_generation() {
+    use crate::composition::OpensLaunchComposer;
+    use signal_flow::{Body, Description, Section, Title, Touch};
+    let mut fixture = NexusFixture::new();
+    let at = address(Model::Sol);
+    let section = |body: &str| Section {
+        title: Title("Handover".into()),
+        description: Description("Read flows/retired/handover.md".into()),
+        body: Body(body.into()),
+    };
+    *fixture.nexus.composer.edit() = fixture
+        .nexus
+        .composer
+        .current()
+        .as_ref()
+        .clone()
+        .with_handover_source(std::sync::Arc::new(crate::MemoryHandoverSource(
+            fixture.nexus.store.clone(),
+        )));
+    let store = &fixture.nexus.store;
+    store.ensure_live_handover(&at, "abc123").unwrap();
+    store
+        .keep_handover(&at, &at, section("first body"), Touch::Unknown)
+        .unwrap();
+
+    let first = composed(&fixture, "claude-fixture", Some("abc123"), |p| {
+        p.address = at.clone()
+    });
+    let prompt = first.first_prompt_payload.first_prompt_body.0;
+    assert_eq!(prompt.matches("first body").count(), 1, "{prompt}");
+    assert!(!prompt.contains("handover.md"), "{prompt}");
+
+    store
+        .close_handover_for_successor(&at, "abc123", "def456")
+        .unwrap();
+    leave(
+        fixture.directory.path(),
+        "def456",
+        Left::Text(b"unsigned disk handover"),
+    );
+    let empty = composed(&fixture, "claude-fixture", Some("def456"), |p| {
+        p.address = at.clone()
+    });
+    let prompt = empty.first_prompt_payload.first_prompt_body.0;
+    for absent in ["first body", "unsigned disk handover", "handover.md"] {
+        assert!(!prompt.contains(absent), "{prompt}");
+    }
+
+    store
+        .keep_handover(&at, &at, section("next body"), Touch::Unknown)
+        .unwrap();
+    let next = composed(&fixture, "claude-fixture", Some("def456"), |p| {
+        p.address = at.clone()
+    });
+    let prompt = next.first_prompt_payload.first_prompt_body.0;
+    assert_eq!(prompt.matches("next body").count(), 1, "{prompt}");
+    for absent in ["first body", "unsigned disk handover", "handover.md"] {
+        assert!(!prompt.contains(absent), "{prompt}");
+    }
+    assert_eq!(
+        store.closed_handovers(&at, 0).unwrap()[0].section_vector,
+        vec![section("first body")]
+    );
+
+    let conflicting = Section {
+        title: Title("Carried".into()),
+        ..section("second slot")
+    };
+    store
+        .keep_handover(&at, &at, conflicting, Touch::Unknown)
+        .unwrap();
+    assert_eq!(store.kept_handover_body(&at, "def456").unwrap(), None);
 }

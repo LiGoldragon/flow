@@ -316,6 +316,8 @@ pub enum HandoverRoot<'a> {
     Unresolved,
     /// Frozen crystals of an authorized Start; never a predecessor read.
     Frozen(&'a str),
+    /// The current Keep proved and read in one store observation for Refresh.
+    Kept(&'a str),
 }
 
 trait ReadsEmergencyPredecessor {
@@ -398,6 +400,12 @@ impl ReadsHandover for LaunchComposer {
             }
             return Ok((!crystals.is_empty()).then(|| crystals.to_owned()));
         }
+        if let HandoverRoot::Kept(body) = launch_root {
+            if profile.flow_id_option.is_none() {
+                return Err(ContextRefusal::PayloadMismatch.into());
+            }
+            return Ok(Some(body.to_owned()));
+        }
         let Some(predecessor) = profile
             .flow_id_option
             .as_ref()
@@ -410,7 +418,9 @@ impl ReadsHandover for LaunchComposer {
             fault,
         };
         let launch_root = match launch_root {
-            HandoverRoot::Unread | HandoverRoot::Frozen(_) => return Ok(None),
+            HandoverRoot::Unread | HandoverRoot::Frozen(_) | HandoverRoot::Kept(_) => {
+                return Ok(None);
+            }
             HandoverRoot::At(root) => root,
             HandoverRoot::Unresolved if self.handover.requires_launch_root() => {
                 return Err(refused(HandoverFault::RootUnresolved));
@@ -977,7 +987,10 @@ impl ComposesInRoot for LaunchComposer {
             // instruction remains the first user message; an empty one does
             // not create a context-only startup turn.
             let system_prompt = self.launch_system_prompt(&harnessed, &verified, &segments)?;
-            let handover = if brief.is_empty() && recovery.is_none() && !frozen_start {
+            let handover = if brief.is_empty()
+                && recovery.is_none()
+                && !matches!(launch_root, HandoverRoot::Frozen(_) | HandoverRoot::Kept(_))
+            {
                 None
             } else {
                 self.handover_text(&harnessed.launch_profile, launch_root, recovery.as_ref())?
@@ -1155,8 +1168,8 @@ impl JoinsPurpose for str {
 
 /// The launch profile of a fresh wake: the queued work is its brief, and
 /// its context is the module identities the metaflow's last launch named,
-/// composed again through the same route as any Start. It remembers its
-/// predecessor: the raw records of the metaflow's last flow.
+/// composed again through the same route as any Start, without raw
+/// records from predecessor flows.
 impl ProfilesFreshSeat for FreshSeat {
     fn fresh_profile(&self) -> LaunchProfile {
         LaunchProfile {
@@ -1167,7 +1180,7 @@ impl ProfilesFreshSeat for FreshSeat {
             model_name: signal_flow::ModelName(self.model_name.clone()),
             effort: signal_flow::Effort(self.effort.clone()),
             flow_id_option: None,
-            remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1)),
+            remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)),
             herdr_session_name: signal_flow::HerdrSessionName(self.herdr_session_name.clone()),
             leave_outs_option: self.leave_outs_option.clone().map(signal_flow::LeaveOuts),
             flow_kind: self.flow_kind.clone(),
@@ -1313,36 +1326,26 @@ pub(crate) mod tests {
 
     #[test]
     fn down_start_uses_declared_context_then_brief_then_whole_frozen_crystals() {
-        use crate::handover::RendersCrystals;
+        use crate::handover::SuppliesHandoverBody;
         let mut profile = fixture_profile().down_start_profile();
         profile.instruction_prompt.0 = "Optional caller brief.".into();
-        let crystals = [
-            signal_flow::Section {
-                title: signal_flow::Title("First".into()),
-                description: signal_flow::Description(" Description exactly.".into()),
-                body: signal_flow::Body("line 1\nline 2".into()),
-            },
-            signal_flow::Section {
-                title: signal_flow::Title("Second".into()),
-                description: signal_flow::Description(String::new()),
-                body: signal_flow::Body("日本語\n\n".into()),
-            },
-        ]
-        .rendered_crystals();
-        assert_eq!(
-            crystals,
-            "## First\n Description exactly.\nline 1\nline 2\n\n## Second\n\n日本語\n\n"
-        );
+        let sections = [signal_flow::Section {
+            title: signal_flow::Title("First".into()),
+            description: signal_flow::Description(" Description exactly.".into()),
+            body: signal_flow::Body("line 1\n日本語\n\n".into()),
+        }];
+        let crystals = sections.handover_body().unwrap();
+        assert_eq!(crystals, "line 1\n日本語\n\n");
         let launch = fixture_composer()
-            .compose_crystals(profile, HarnessKind::Codex, Vec::new(), &crystals)
+            .compose_crystals(profile, HarnessKind::Codex, Vec::new(), crystals)
             .unwrap();
         let body = &launch.first_prompt_payload.first_prompt_body.0;
         let main = body.find("Main flow body.").unwrap();
         let knowledge = body.find("Knowledge body.").unwrap();
         let brief = body.find("Optional caller brief.").unwrap();
         assert!(main < knowledge && knowledge < brief);
-        assert!(body.ends_with(&crystals));
-        assert_eq!(body.matches(&crystals).count(), 1);
+        assert!(body.ends_with(crystals));
+        assert_eq!(body.matches(crystals).count(), 1);
         assert!(!body.contains("Predecessor:"));
         let [part] = launch.first_prompt_payload.prompt_part_vector.as_slice() else {
             panic!("expected one complete first USER prompt");

@@ -248,11 +248,8 @@ pub struct RunningNexus {
     pub(crate) entrance_greetings: tagged_entrance::EntranceGreetings,
 }
 
-/// The handover source for fresh successors: the predecessor's sections in
-/// the running Memory, or, when Memory holds none, the file the handover
-/// warning names, `flows/<predecessor>/handover.md` under the launch root
-/// ([`crate::handover::HandoverFile`]). With no root resolved only Memory is
-/// read.
+/// A successor reads only the exact predecessor's one kept body. Neither
+/// the archive, another generation, nor a filesystem handover can supply it.
 #[derive(Clone)]
 struct MemoryHandoverSource(Arc<FlowStore>);
 
@@ -271,23 +268,12 @@ impl crate::handover::YieldsHandover for MemoryHandoverSource {
         &self,
         address: &signal_flow::Address,
         predecessor: &str,
-        launch_root: &Path,
+        _launch_root: &Path,
     ) -> crate::handover::Handover {
-        match self.store_handover(address, predecessor) {
-            Ok(Some(sections)) if !sections.is_empty() => crate::handover::Handover::Text(
-                sections
-                    .into_iter()
-                    .map(|section| {
-                        format!(
-                            "## {}\n{}\n{}",
-                            section.title.0, section.description.0, section.body.0
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n\n"),
-            ),
-            Ok(_) if launch_root.as_os_str().is_empty() => crate::handover::Handover::Absent,
-            Ok(_) => crate::handover::HandoverFile.handover(address, predecessor, launch_root),
+        use crate::store::handover::HoldsHandovers;
+        match self.0.kept_handover_body(address, predecessor) {
+            Ok(Some(body)) => crate::handover::Handover::Text(body),
+            Ok(None) => crate::handover::Handover::Absent,
             Err(error) => crate::handover::Handover::Unreadable(
                 signal_flow::HandoverFault::Unreadable(error.to_string()),
             ),
@@ -308,25 +294,6 @@ impl crate::composition::ReadsSuccessorRecovery for MemoryHandoverSource {
     ) -> Result<meta_signal_flow::SuccessorRecoveryText, StoreError> {
         use crate::store::handover_configuration::ReadsHandoverConfiguration;
         self.0.successor_recovery_text()
-    }
-}
-
-trait ReadsMemoryHandoverSource {
-    fn store_handover(
-        &self,
-        address: &signal_flow::Address,
-        predecessor: &str,
-    ) -> Result<Option<Vec<signal_flow::Section>>, StoreError>;
-}
-
-impl ReadsMemoryHandoverSource for MemoryHandoverSource {
-    fn store_handover(
-        &self,
-        address: &signal_flow::Address,
-        predecessor: &str,
-    ) -> Result<Option<Vec<signal_flow::Section>>, StoreError> {
-        use crate::store::handover::HoldsHandovers;
-        self.0.handover_for_flow(address, predecessor)
     }
 }
 
@@ -2273,7 +2240,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
 
     // The flow is sent its handover warning now, whatever its context: the
     // words its model's handover policy configures, then the path its
-    // crystallization is written at, as a MiddleAbrupt Notice from Flow,
+    // crystallization by configured text, as a MiddleAbrupt Notice from Flow,
     // reaching it at its next tool boundary.
     fn crystallize_now(
         &self,
@@ -2288,7 +2255,6 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         use crate::generated::overriding::{
             EntersByOverride, HeedsOverrides, Subject, Transitioned,
         };
-        use crate::handover_reminding::{HandoverReminderNotice, RendersHandoverWarning};
         use crate::store::ReadsFlowRows;
         use crate::store::context::NamesFlowModel;
         use crate::store::handover_configuration::ReadsHandoverConfiguration;
@@ -2332,16 +2298,13 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                     ))));
                 }
             };
-            let warning = HandoverReminderNotice {
-                address: seat.address.clone(),
-                text: words,
-                generation: 0,
+            if words.trim().is_empty() {
+                return Err(Output::Refused(Refused_Data::StoreRefused(StoreFailure(
+                    "no handover reminder text configured for this model".into(),
+                ))));
             }
-            .notice_text(&flow_id.0);
             use crate::request_waking::WakesSleepingPermaflow;
-            let message = signal_flow::Message::MiddleAbrupt(signal_flow::Request::Notice(
-                warning.trim_start().to_owned(),
-            ));
+            let message = signal_flow::Message::MiddleAbrupt(signal_flow::Request::Notice(words));
             match nexus.store.accept_logical_delivery(
                 &seat.address,
                 signal_flow::SentBy::Flow,
@@ -2526,6 +2489,9 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                     }
                     _ => RefreshRejection::PersistenceRefused,
                 });
+            }
+            AtStop::Kept(KeptAtStop::MissingKeptHandover(refusal)) => {
+                return unrenewed(refusal);
             }
             AtStop::Kept(KeptAtStop::RefreshUnplaceable) => {
                 return unrenewed(RefreshRejection::Undeclared);

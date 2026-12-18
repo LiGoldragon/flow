@@ -8,7 +8,7 @@ use super::waking::{
 };
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture, StagedLaunch};
 use crate::compacting::{CodexContextSignal, WatchesCompactions, WritesTranscriptTime};
-use crate::composition::{ComposesLaunch, HarnessedProfile};
+use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::live::HoldsLiveValue;
 use crate::reporting::RecordsReports;
 use crate::store::compaction::{Investigation, RecordsCompactions};
@@ -43,6 +43,24 @@ fn seat_address() -> Address {
     }
 }
 
+/// An exact current Keep for fixtures whose subject is a later launch step.
+pub(super) fn kept_for_refresh(fixture: &NexusFixture, at: &Address, owner: &str, body: &str) {
+    let store = &fixture.nexus.store;
+    store.ensure_live_handover(at, owner).unwrap();
+    store
+        .keep_handover(
+            at,
+            at,
+            Section {
+                title: signal_flow::Title("Handover".into()),
+                description: signal_flow::Description("fixture".into()),
+                body: signal_flow::Body(body.into()),
+            },
+            signal_flow::Touch::Unknown,
+        )
+        .unwrap();
+}
+
 /// The Claude seat runs `CLAUDE_MODEL`, whose refresh threshold is
 /// `refresh` tokens, and has written a handover qualified for its warning
 /// window.
@@ -51,11 +69,16 @@ pub(super) fn seat_refreshing_at(fixture: &NexusFixture, refresh: i64) {
     fixture
         .nexus
         .store
+        .ensure_live_handover(&seat_address(), CLAUDE_SEAT)
+        .expect("the fixture seat owns its handover");
+    fixture
+        .nexus
+        .store
         .keep_handover(
             &seat_address(),
             &seat_address(),
             signal_flow::Section {
-                title: signal_flow::Title("fixture".into()),
+                title: signal_flow::Title("Handover".into()),
                 description: signal_flow::Description("fixture".into()),
                 body: signal_flow::Body("fixture".into()),
             },
@@ -206,19 +229,33 @@ pub(super) fn staged_refresh_successor(fixture: &NexusFixture) -> StagedLaunch {
     // staged_launch already declares fixture-session and binds this launch
     // to that named test route; do not substitute Herdr's unnamed profile.
     successor.profile.remembering =
-        signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1));
+        signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0));
     successor.profile.instruction_prompt.0.clear();
+    let store = &fixture.nexus.store;
+    if store
+        .kept_handover_body(&seat_address(), CLAUDE_SEAT)
+        .unwrap()
+        .is_none()
+    {
+        kept_for_refresh(fixture, &seat_address(), CLAUDE_SEAT, "fixture");
+    }
+    let kept = store
+        .kept_handover_body(&seat_address(), CLAUDE_SEAT)
+        .unwrap()
+        .unwrap();
     successor.composed = fixture
         .nexus
         .composer
         .current()
-        .compose(
+        .compose_in_root(
             HarnessedProfile {
                 remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
                 harness_kind: signal_flow::HarnessKind::Codex,
                 launch_profile: successor.profile.clone(),
             },
             Vec::new(),
+            HandoverRoot::Kept(&kept),
+            &[],
         )
         .expect("refresh successor composes");
     successor
@@ -750,9 +787,8 @@ fn an_overdue_refresh_preserves_live_background_work_until_a_safe_stop() {
 /// A flow busy across several turns, every Stop naming background work and
 /// Herdr showing it Working, is sent its handover warning once its context
 /// reaches the warning share of its threshold, at MiddleAbrupt, the
-/// configured words, its handover path and its own Refresh, and nothing
-/// else; it is not
-/// refreshed until the native harness reports that its jobs are gone.
+/// configured words and nothing else. Neither the warning, a failed Keep,
+/// nor reaching the threshold moves the seat.
 #[test]
 fn a_busy_maintained_flow_is_warned_once_and_kept_until_a_successor_confirms() {
     use super::waking::{background_task, report_claude_stop};
@@ -830,10 +866,10 @@ fn a_busy_maintained_flow_is_warned_once_and_kept_until_a_successor_confirms() {
         State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
     );
     let typed = fixture.typed().expect("the warning reached the pane");
-    let notice = format!("{WORDS}\nflows/{CLAUDE_SEAT}/handover.md\nRefresh.{{ Mind flow Sol }}");
-    assert!(typed.contains(&notice), "{typed}");
-    assert!(!typed.contains("flow-nexus"), "{typed}");
-    assert!(!typed.contains("Keep"), "{typed}");
+    let notice = WORDS;
+    assert!(typed.contains(notice), "{typed}");
+    assert!(!typed.contains("handover.md"), "{typed}");
+    assert!(!typed.contains("Refresh."), "{typed}");
 
     // The warning stays owed without destroying the busy harness.
     append_main_rows(&fixture, &[usage(180_000)]);
@@ -849,16 +885,38 @@ fn a_busy_maintained_flow_is_warned_once_and_kept_until_a_successor_confirms() {
             .sent,
         crate::generated::memory::Sent(1)
     );
-    report_claude_stop(&fixture, vec![]);
-    assert!(
-        !closed(&fixture),
-        "a successor is not confirmed in this fixture"
+    let rejected = fixture.nexus.store.keep_handover_for_flow(
+        &crate::store::handover::HandoverWriter {
+            address: seat_address(),
+            flow_id: "not-the-current-writer".into(),
+        },
+        signal_flow::Section {
+            title: signal_flow::Title("Handover".into()),
+            description: signal_flow::Description("new".into()),
+            body: signal_flow::Body("not admitted".into()),
+        },
+        signal_flow::Touch::Unknown,
     );
-    assert_eq!(lifecycle(&fixture, CLAUDE_SEAT), FlowLifecycle::Active);
-    assert_eq!(
-        seat_metaflow_now(&fixture).state,
-        State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
-    );
+    assert_eq!(rejected, Err(signal_flow::HandoverRefusal::NotOwner));
+    for tokens in [180_000, 200_000, 230_000] {
+        append_main_rows(&fixture, &[usage(tokens)]);
+        report_claude_stop(&fixture, vec![]);
+        assert!(!closed(&fixture));
+        assert_eq!(lifecycle(&fixture, CLAUDE_SEAT), FlowLifecycle::Active);
+        assert_eq!(
+            seat_metaflow_now(&fixture).state,
+            State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
+        );
+        use crate::store::successor::OwesSuccessors;
+        assert!(
+            fixture
+                .nexus
+                .store
+                .successor_intent(&seat_address())
+                .unwrap()
+                .is_none()
+        );
+    }
 }
 
 /// An OnDemand seat resting past its threshold whose successor cannot be
@@ -1100,17 +1158,24 @@ fn manual_maintained_keeps_cold_context_and_drains_work_to_the_same_seat() {
 
     fixture.nexus.recover_wakes();
     assert!(fixture.nexus.store.successor_intent(&at).unwrap().is_none());
-    fixture
-        .nexus
-        .raise_compaction(&before, "native-compaction", Some(230_000));
-    assert_eq!(fixture.nexus.settle_stopped(CLAUDE_SEAT), AtStop::Idle);
-    assert!(
+    super::waking::report_claude_stop(&fixture, vec![]);
+    assert_eq!(
         fixture
             .nexus
             .store
             .handover_reminder(&at, generation.0)
             .unwrap()
-            .is_none()
+            .unwrap()
+            .sent
+            .0,
+        1
+    );
+    assert!(
+        fixture
+            .typed()
+            .is_some_and(|text| text.contains("automatic threshold warning")
+                && !text.contains("old automatic warning")
+                && !text.contains("Refresh."))
     );
     assert_eq!(
         fixture.nexus.store.context_size(CLAUDE_SEAT).unwrap(),
@@ -1125,10 +1190,6 @@ fn manual_maintained_keeps_cold_context_and_drains_work_to_the_same_seat() {
             .unwrap()
             .session_id,
         before.session_id
-    );
-    assert!(
-        seat_metaflow_now(&fixture).queue.0.is_empty(),
-        "no default threshold prompt"
     );
     assert!(!closed(&fixture));
 
@@ -1185,25 +1246,6 @@ fn a_maintained_seat_refreshed_with_nothing_queued_starts_its_successor_first() 
     seat_metaflow(&fixture, vec![]);
     owe_staged_successor(&fixture);
     fixture.herdr_for_replacement_showing(0, vec![claude_agent(&fixture)]);
-    fixture
-        .nexus
-        .store
-        .keep_handover(
-            &seat_address(),
-            &seat_address(),
-            Section {
-                title: signal_flow::Title("before".into()),
-                description: signal_flow::Description("d".into()),
-                body: signal_flow::Body("body".into()),
-            },
-            signal_flow::Touch::Known(signal_flow::Known_Data {
-                flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-                tokens: signal_flow::Tokens(200_000),
-                timestamp: signal_flow::Timestamp(1),
-            }),
-        )
-        .unwrap();
-
     fixture
         .nexus
         .store
@@ -1295,20 +1337,14 @@ fn a_maintained_seat_refreshed_with_nothing_queued_starts_its_successor_first() 
         handover.closed_handover_vector[0].predecessor.0,
         CLAUDE_SEAT
     );
+    assert!(handover.section_vector.is_empty());
     assert_eq!(
         handover.closed_handover_vector[0].section_vector,
-        vec![
-            Section {
-                title: signal_flow::Title("fixture".into()),
-                description: signal_flow::Description("fixture".into()),
-                body: signal_flow::Body("fixture".into()),
-            },
-            Section {
-                title: signal_flow::Title("before".into()),
-                description: signal_flow::Description("d".into()),
-                body: signal_flow::Body("body".into()),
-            },
-        ]
+        vec![Section {
+            title: signal_flow::Title("Handover".into()),
+            description: signal_flow::Description("fixture".into()),
+            body: signal_flow::Body("fixture".into()),
+        }]
     );
 }
 
@@ -1819,5 +1855,78 @@ fn an_unprotected_fable_seat_past_its_threshold_is_refreshed() {
         metaflow.queue.0.len(),
         1,
         "the work waits for the next flow"
+    );
+}
+
+#[test]
+fn manual_protected_seat_at_threshold_warns_itself_and_the_configured_investigator_once() {
+    use crate::handover_reminding::RemindsHandoverCallers;
+    use crate::store::handover_reminders::SchedulesHandoverReminders;
+    let fixture = NexusFixture::new();
+    let at = seat_address();
+    let investigator = Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("direction".into()),
+        model: Model::Opus,
+    };
+    seat_warned_at(&fixture, 200_000, "Keep your current handover.");
+    declare_seat(
+        &fixture,
+        Continuity::Maintained,
+        vec!["spirit:core:0".into()],
+    );
+    seat_metaflow(&fixture, vec![]);
+    let store = &fixture.nexus.store;
+    store.seed_metaflow(Metaflow {
+        address: investigator.clone(),
+        state: State::Awake(flow_ethos::FlowId("director".into())),
+        past: flow_ethos::Past(Vec::new()),
+        queue: flow_ethos::Queue(Vec::new()),
+    });
+    store
+        .configure_change(ConfigurationChange::Investigation(investigator.clone()))
+        .unwrap();
+    store
+        .configure_change(ConfigurationChange::ProtectedAddresses(vec![at.clone()]))
+        .unwrap();
+    store
+        .configure_change(ConfigurationChange::AmendAtAddress(
+            meta_signal_flow::AmendAtAddress_Data {
+                address: at.clone(),
+                change: meta_signal_flow::Change::RefreshMode(
+                    meta_signal_flow::RefreshMode::Manual,
+                ),
+            },
+        ))
+        .unwrap();
+    let queue = |address| store.metaflow(address).unwrap().unwrap().queue.0;
+    store.record_context_size(CLAUDE_SEAT, 199_999).unwrap();
+    fixture.nexus.send_due_handover_reminders(100);
+    assert!(queue(&at).is_empty() && queue(&investigator).is_empty());
+
+    store.record_context_size(CLAUDE_SEAT, 200_000).unwrap();
+    for now in [101, 102, 700] {
+        fixture.nexus.send_due_handover_reminders(now);
+    }
+    let own = queue(&at);
+    let reported = queue(&investigator);
+    assert!(
+        matches!(own.as_slice(), [entry] if matches!(
+            &entry.message, Message::MiddleAbrupt(Request::Notice(words))
+                if words == "Keep your current handover."
+        )),
+        "{own:?}"
+    );
+    assert!(
+        matches!(reported.as_slice(), [entry] if matches!(
+            &entry.message, Message::Soft(Request::Notice(words))
+                if words.ends_with("\nKeep your current handover.") && words.starts_with("{ ")
+        )),
+        "{reported:?}"
+    );
+    assert_eq!(store.handover_reminder(&at, 0).unwrap().unwrap().sent.0, 2);
+    assert!(store.successor_intent(&at).unwrap().is_none());
+    assert!(
+        matches!(store.metaflow(&at).unwrap().unwrap().state, State::Awake(id) if id.0 == CLAUDE_SEAT)
     );
 }

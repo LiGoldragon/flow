@@ -587,10 +587,7 @@ fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crysta
             .exit_proof(&ProcFs),
         ExitProof::Exited(_)
     ));
-    assert_eq!(
-        record.crystals,
-        "## Retained\ndescription\nwhole body\nending line\n"
-    );
+    assert_eq!(record.crystals, "whole body\nending line\n");
     assert_eq!(fixture.nexus.store.handover(&at).unwrap().len(), 1);
     down_keeps_no_send(&fixture, &at);
 
@@ -1244,10 +1241,7 @@ fn a_start_with_handover_puts_the_file_text_in_the_first_prompt_in_place_of_the_
         Output::TakenDown(at.clone())
     );
     let frozen = fixture.nexus.store.down(&at).unwrap().unwrap();
-    assert_eq!(
-        frozen.crystals,
-        "## Retained\ndescription\nwhole body\nending line\n"
-    );
+    assert_eq!(frozen.crystals, "whole body\nending line\n");
 
     let text = "## Written by hand\nThe file's own handover.\n";
     let (_directory, path) = handover_file(text.as_bytes());

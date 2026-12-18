@@ -39,9 +39,9 @@ use crate::store::context::JudgesThreshold;
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::effort_configuration::ReadsEffort;
+use crate::store::events::IdentifiesNativeStop;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
-use crate::store::events::{IdentifiesNativeStop, RecordedStop};
 use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use crate::store::handover::HoldsHandovers;
@@ -705,6 +705,7 @@ pub enum KeptAtStop {
     DrainRefused(Box<Outcome>),
     /// The seat is owed a successor and no declared or launched context
     /// names one; it stays Awake.
+    MissingKeptHandover(signal_flow::RefreshRejection),
     RefreshUnplaceable,
     /// The successor's launch or its replacement was refused; the
     /// predecessor stays Awake, and its next rest tries again.
@@ -971,12 +972,6 @@ pub(crate) trait CorrelatesNativeEvents {
     fn correlated_stop(&self, flow_id: &str, stop: &impl IdentifiesNativeStop) -> bool;
     /// A prompt the flow's own Claude session took.
     fn correlated_prompt(&self, flow_id: &str, prompt: &NativePrompt) -> bool;
-    /// Of the flow's own Stops and submitted prompts, the last recorded is
-    /// a Stop: a turn end landed with no prompt taken after it.
-    fn turn_end_recorded(&self, flow_id: &str) -> bool;
-    /// That last Stop, when the last of the flow's own Stops and submitted
-    /// prompts is a Stop.
-    fn last_turn_end(&self, flow_id: &str) -> Option<RecordedStop>;
 }
 
 impl CorrelatesNativeEvents for RunningNexus {
@@ -1014,32 +1009,6 @@ impl CorrelatesNativeEvents for RunningNexus {
                 && prompt.native_session_id_option.as_ref().map(|value| value.0.as_str()) == Some(node.session_id.0.as_str())
         )
     }
-
-    fn turn_end_recorded(&self, flow_id: &str) -> bool {
-        self.last_turn_end(flow_id).is_some()
-    }
-
-    fn last_turn_end(&self, flow_id: &str) -> Option<RecordedStop> {
-        let Ok(Some(events)) = self.store.events(flow_id) else {
-            return None;
-        };
-        events
-            .into_iter()
-            .rev()
-            .find_map(|event| match event {
-                RecordedHarnessEvent::Stopped(stop) => {
-                    self.correlated_stop(flow_id, &stop).then_some(Some(stop))
-                }
-                RecordedHarnessEvent::PromptSubmitted(prompt) => {
-                    self.correlated_prompt(flow_id, &prompt).then_some(None)
-                }
-                RecordedHarnessEvent::Started(_)
-                | RecordedHarnessEvent::ToolUsed(_)
-                | RecordedHarnessEvent::Ended(_)
-                | RecordedHarnessEvent::Cleared(_) => None,
-            })
-            .flatten()
-    }
 }
 
 /// A known live resting seat may close.
@@ -1073,6 +1042,7 @@ pub(crate) trait PermitsAutomaticSuccessors {
     fn automatic_successor_allowed(
         &self,
         address: &Address,
+        flow_id: &str,
     ) -> Result<bool, crate::store::StoreError>;
     /// Retire an ineligible intent only before its attempt's possible native
     /// effect. An issued attempt keeps its exact ID for explicit observation.
@@ -1200,14 +1170,29 @@ impl PermitsAutomaticSuccessors for RunningNexus {
     fn automatic_successor_allowed(
         &self,
         address: &Address,
+        flow_id: &str,
     ) -> Result<bool, crate::store::StoreError> {
-        Ok(self
+        use crate::protecting::ProtectsFlows;
+        use crate::store::context::NamesFlowModel;
+        if !self
             .store
             .metaflow_declaration(address)?
             .is_some_and(|declaration| {
                 declaration.continuity == Continuity::Maintained
                     && declaration.refresh_mode == meta_signal_flow::RefreshMode::Automatic
-            }))
+            })
+            || self.store.protected_address(flow_id)?.is_some()
+        {
+            return Ok(false);
+        }
+        let Some(model) = self.store.flow_model(flow_id)? else {
+            return Ok(false);
+        };
+        let Some(threshold) = self.store.configured_threshold(&model)? else {
+            return Ok(false);
+        };
+        self.store
+            .handover_green(address, flow_id, threshold.refresh_threshold.0)
     }
     fn forget_pre_native_successor(
         &self,
@@ -1297,12 +1282,11 @@ impl PermitsAutomaticSuccessors for RunningNexus {
 }
 
 pub(crate) trait ReadsRestedRefresh {
-    fn refresh_standing(&self, flow_id: &str, address: &Address, warned: bool) -> Option<bool>;
+    fn refresh_standing(&self, flow_id: &str, address: &Address) -> Option<bool>;
     fn settlement_due_on_route(&self, flow_id: &str, address: &Address) -> bool;
 }
 impl ReadsRestedRefresh for RunningNexus {
     fn settlement_due_on_route(&self, flow_id: &str, address: &Address) -> bool {
-        use crate::store::handover_reminders::SchedulesHandoverReminders;
         if !self.rests_for_closing(flow_id) {
             return false;
         }
@@ -1313,13 +1297,9 @@ impl ReadsRestedRefresh for RunningNexus {
         {
             return true;
         }
-        let Ok(warned) = self.store.warned(address, flow_id) else {
-            return false;
-        };
-        self.refresh_standing(flow_id, address, warned)
-            .unwrap_or(false)
+        self.refresh_standing(flow_id, address).unwrap_or(false)
     }
-    fn refresh_standing(&self, flow_id: &str, address: &Address, warned: bool) -> Option<bool> {
+    fn refresh_standing(&self, flow_id: &str, address: &Address) -> Option<bool> {
         use crate::store::context::NamesFlowModel;
         use crate::store::context_warnings::ReadsContextWarningConfiguration;
         let warning_policy_configured = match self.store.flow_model(flow_id) {
@@ -1330,30 +1310,16 @@ impl ReadsRestedRefresh for RunningNexus {
             Ok(None) => false,
             Err(_) => return None,
         };
-        let refresh_due = if !self.automatic_successor_allowed(address).ok()? {
-            false
-        } else {
-            match self.store.threshold_standing(flow_id) {
-                Ok(crate::store::context::ThresholdStanding::Past { .. }) => true,
-                Ok(crate::store::context::ThresholdStanding::Below { refresh, .. }) => {
-                    use crate::protecting::ProtectsFlows;
-                    let warned = !warning_policy_configured
-                        && (warned
-                            || match self.store.handover_green(address, flow_id, refresh) {
-                                Ok(green) => green,
-                                Err(_) => return None,
-                            });
-                    warned
-                        && match self.store.protected_address(flow_id) {
-                            Ok(protected) => protected.is_none(),
-                            Err(_) => return None,
-                        }
-                }
-                Ok(_) => false,
-                Err(_) => return None,
-            }
-        };
-        Some(refresh_due)
+        if !self.automatic_successor_allowed(address, flow_id).ok()? {
+            return Some(false);
+        }
+        use crate::store::context::ThresholdStanding;
+        match self.store.threshold_standing(flow_id) {
+            Ok(ThresholdStanding::Past { .. }) => Some(true),
+            Ok(ThresholdStanding::Below { .. }) => Some(!warning_policy_configured),
+            Ok(_) => Some(false),
+            Err(_) => None,
+        }
     }
 }
 
@@ -1686,15 +1652,17 @@ impl SleepsAndWakesSeats for RunningNexus {
                                 // refresh: its predecessor is refreshed at
                                 // its rest, as a plain one is.
                                 SuccessionCause::Refresh
-                                | SuccessionCause::EmergencyRefreshWithoutHandover(_) => {
-                                    match self.automatic_successor_allowed(&intent.address) {
-                                        Ok(true) => refreshes.push(current),
-                                        Ok(false) => {
-                                            let _ = self.forget_pre_native_successor(&intent);
-                                        }
-                                        Err(_) => {}
+                                | SuccessionCause::EmergencyRefreshWithoutHandover(_) => match self
+                                    .automatic_successor_allowed(
+                                        &intent.address,
+                                        &intent.predecessor.0,
+                                    ) {
+                                    Ok(true) => refreshes.push(current),
+                                    Ok(false) => {
+                                        let _ = self.forget_pre_native_successor(&intent);
                                     }
-                                }
+                                    Err(_) => {}
+                                },
                                 SuccessionCause::Exit => {}
                                 SuccessionCause::Ordered(_) | SuccessionCause::Replace => {
                                     owed.push(intent);
@@ -1888,6 +1856,12 @@ impl RefreshesMetaflows for RunningNexus {
             }
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
         };
+        use crate::handover::RequiresKeptHandover;
+        match self.store.kept_handover_body(address, &flow_id.0) {
+            Ok(Some(_)) => {}
+            Ok(None) => return Output::RefreshRejected(flow_id.missing_handover_rejection()),
+            Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+        }
         use crate::generated::memory::SeatStanding;
         use crate::store::current_seat::SeatDecision;
         match self.store.seat_decision(&flow_id.0) {
@@ -2178,6 +2152,9 @@ impl WaitsForRestToReplace for RunningNexus {
             }
             AtStop::Kept(KeptAtStop::RefreshUnplaceable) => {
                 Output::RefreshRejected(RefreshRejection::Undeclared)
+            }
+            AtStop::Kept(KeptAtStop::MissingKeptHandover(refusal)) => {
+                Output::RefreshRejected(refusal)
             }
             _ => Output::RefreshRejected(RefreshRejection::PersistenceRefused),
         };
@@ -3005,7 +2982,7 @@ impl WakesInParts for RunningNexus {
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             };
             if cause.is_automatic_refresh() {
-                match self.automatic_successor_allowed(&address) {
+                match self.automatic_successor_allowed(&address, flow_id) {
                     Ok(true) => {}
                     Ok(false) => {
                         return match existing
@@ -3016,6 +2993,17 @@ impl WakesInParts for RunningNexus {
                             Ok(()) => AtStop::Idle,
                             Err(_) => AtStop::Kept(KeptAtStop::StoreUnreadable),
                         };
+                    }
+                    Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+                }
+            }
+            if matches!(cause, SuccessionCause::Ordered(_)) {
+                use crate::handover::RequiresKeptHandover;
+                match self.store.kept_handover_body(&address, flow_id) {
+                    Ok(Some(_)) => {}
+                    Ok(None) => {
+                        let refusal = FlowId(flow_id.into()).missing_handover_rejection();
+                        return AtStop::Kept(KeptAtStop::MissingKeptHandover(refusal));
                     }
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 }
@@ -3359,7 +3347,7 @@ impl WakesInParts for RunningNexus {
             let allowed = if intent.succession_cause == SuccessionCause::Exit {
                 Ok(false)
             } else if intent.succession_cause.is_automatic_refresh() {
-                self.automatic_successor_allowed(&address)
+                self.automatic_successor_allowed(&address, &intent.predecessor.0)
             } else {
                 Ok(true)
             };
@@ -3439,9 +3427,8 @@ impl WakesInParts for RunningNexus {
             return AtStop::Kept(KeptAtStop::OtherSession);
         }
         crate::context_warnings::ObservesClaudeContext::observe_claude_context(self, flow_id);
-        // Whether the flow was sent its handover warning before this idle
-        // event: one warned only by this event's own reminder pass has yet
-        // to read it, and is refreshed at its next idle event.
+        // Do not interrupt the warning's own delivery with another rest
+        // effect. A warning is not evidence of a successful Keep.
         let warned = {
             use crate::store::handover_reminders::SchedulesHandoverReminders;
             match self.store.metaflow_awake_as(flow_id) {
@@ -3530,7 +3517,7 @@ impl WakesInParts for RunningNexus {
             }
         }
         if continuity == Continuity::Maintained {
-            let Some(refresh_due) = self.refresh_standing(flow_id, &address, warned) else {
+            let Some(refresh_due) = self.refresh_standing(flow_id, &address) else {
                 return AtStop::Kept(KeptAtStop::StoreUnreadable);
             };
             if refresh_due {

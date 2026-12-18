@@ -3,7 +3,8 @@
 //! held, a Send queues and nothing reaches the ending flow.
 
 use super::refresh_and_compaction::{
-    SUCCESSOR_REQUEST, declare_seat, owe_staged_successor, staged_refresh_successor,
+    SUCCESSOR_REQUEST, declare_seat, kept_for_refresh, owe_staged_successor, seat_refreshing_at,
+    staged_refresh_successor,
 };
 use super::send_tool::accepting_codex_endpoint;
 use super::waking::{CLAUDE_SEAT, ReadsFreshWorld, address, claude_agent, claude_seat};
@@ -1493,6 +1494,7 @@ fn awake_seat(fixture: &NexusFixture, queue: Vec<Request>) {
                 .collect(),
         ),
     });
+    kept_for_refresh(fixture, &seat_address(), CLAUDE_SEAT, "fixture");
 }
 
 fn stored(fixture: &NexusFixture) -> Metaflow {
@@ -1683,14 +1685,10 @@ fn a_refresh_is_refused_locked_while_another_holds_the_metaflow() {
     );
 }
 
-/// An explicit Refresh with no queue may compose an independently empty
-/// Simplified successor. It opens and confirms that successor dry: no filler
-/// prompt is invented before or after reopening the Nexus.
+/// A Simplified Refresh has one own kept handover, not a filler prompt.
 #[test]
-fn an_explicit_refresh_confirms_an_empty_simplified_successor_dry() {
+fn an_explicit_refresh_gives_a_simplified_successor_its_one_kept_handover() {
     let (mut fixture, world) = super::open_requests::resting_seat();
-    std::fs::remove_file(fixture.directory.path().join("flows/abc123/handover.md"))
-        .expect("the predecessor has no handover input");
     fixture
         .nexus
         .store
@@ -1701,30 +1699,21 @@ fn an_explicit_refresh_confirms_an_empty_simplified_successor_dry() {
             },
         ))
         .unwrap();
-
     let refreshed = fixture
         .nexus
         .dispatch_serially(Input::Refresh(seat_address()), Origin::Unbound);
-    let Output::ReapPending(pending) = refreshed else {
-        panic!("the explicit Refresh confirms its dry successor: {refreshed:?}")
-    };
+    assert!(matches!(refreshed, Output::ReapPending(_)), "{refreshed:?}");
     assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert!(world.user_turns(&fixture).is_empty(), "no filler prompt");
-    assert_eq!(
-        fixture
-            .nexus
-            .store
-            .flow_node(&pending.launched.flow_id.0)
-            .unwrap()
-            .expect("the dry successor is registered")
-            .flow_lifecycle,
-        FlowLifecycle::Active
-    );
-
-    fixture.restarted();
+    let turns = world.user_turns(&fixture);
     assert!(
-        world.user_turns(&fixture).is_empty(),
-        "reopening a dry successor types nothing"
+        matches!(turns.as_slice(), [one] if one.matches("The build-base move is half done.").count() == 1),
+        "{turns:?}"
+    );
+    fixture.restarted();
+    assert_eq!(
+        world.user_turns(&fixture),
+        turns,
+        "opening again does not deliver the body again"
     );
 }
 
@@ -1890,6 +1879,7 @@ fn refreshable_with_queue_and_order(
 ) -> (NexusFixture, signal_flow::LaunchProfile) {
     let fixture = NexusFixture::new();
     claude_seat(&fixture, 40_000);
+    seat_refreshing_at(&fixture, 40_000);
     let mut successor = staged_refresh_successor(&fixture);
     if ordered {
         use crate::generated::memory::{OrderedLaunch, OrderedReplacement, ReplacementOrder};
@@ -2089,7 +2079,7 @@ fn settle_ambiguous_refresh_handover(placement: AmbiguousPlacement) {
             Origin::Unbound,
         )
     };
-    let sections = vec![section("First"), section("Second")];
+    let sections = vec![section("Handover")];
     for section in &sections {
         let answer = keep(section.clone());
         assert!(matches!(answer, Output::Kept(_)), "{answer:?}");
@@ -2183,7 +2173,7 @@ fn settle_ambiguous_refresh_handover(placement: AmbiguousPlacement) {
         carried.handover_generation.0,
         handover.handover_generation.0 + 1
     );
-    assert_eq!(carried.section_vector, sections);
+    assert!(carried.section_vector.is_empty());
     assert_eq!(carried.touch_option, None);
     let [closed] = carried.closed_handover_vector.as_slice() else {
         panic!("one closed handover for the predecessor");
@@ -2205,10 +2195,7 @@ fn settle_ambiguous_refresh_handover(placement: AmbiguousPlacement) {
         Err(signal_flow::HandoverRefusal::NotOwner)
     );
     let kept = store.handover_memory(&address).unwrap().unwrap();
-    assert_eq!(
-        kept.section_vector,
-        [sections, vec![section("Successor")]].concat()
-    );
+    assert_eq!(kept.section_vector, vec![section("Successor")]);
     assert_eq!(kept.closed_handover_vector, carried.closed_handover_vector);
     let again = assign();
     assert!(

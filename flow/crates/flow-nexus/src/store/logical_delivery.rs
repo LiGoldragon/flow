@@ -2768,7 +2768,11 @@ impl RecordsLogicalDeliveries for FlowStore {
         self.accept_logical_delivery_for_with_transition(
             address,
             SentBy::Flow,
-            Delivery::Queue,
+            if *address == reminder.address {
+                Delivery::Queue
+            } else {
+                Delivery::Wake
+            },
             message,
             None,
             LogicalDeliveryTransition {
@@ -2826,39 +2830,71 @@ impl RecordsLogicalDeliveries for FlowStore {
         // logical Notice.
         if let Some(expected) = handover_reminder.as_ref() {
             use super::context_warnings::ReadsContextWarningConfiguration;
-            if self
-                .context_warning_policy(&expected.model_name.0)?
-                .is_some()
-            {
-                return Ok(signal_flow::PrivateSendResponse::Refused(
-                    Refusal::Unresolved,
-                ));
-            }
+            use super::metaflow_declaration::ReadsMetaflowDeclarations;
+            let manual =
+                self.refresh_mode(&expected.address)? == meta_signal_flow::RefreshMode::Manual;
             let stale = || {
                 signal_flow::PrivateSendResponse::Refused(Refusal::Unknown(Unknown_Data::Address(
-                    address.clone(),
+                    expected.address.clone(),
                 )))
             };
             let Some(live) = self.handover_memory(&expected.address)? else {
                 return Ok(stale());
             };
-            if live.handover_generation != expected.handover_generation
-                || live.flow_id_option.is_none()
-            {
+            let Some(owner) = live.flow_id_option.as_ref() else {
+                return Ok(stale());
+            };
+            if live.handover_generation != expected.handover_generation {
                 return Ok(stale());
             }
-            // Revalidate green while holding the same logical write gate as
-            // admission. A Keep/Drop that won the gate before this call
-            // therefore suppresses the stale warning rather than queueing it.
-            if let Some(flow_id) = live.flow_id_option.as_ref().map(|value| value.0.as_str())
-                && let Some(threshold) = self.configured_threshold(&expected.model_name.0)?
-                && self.handover_green(&expected.address, flow_id, threshold.refresh_threshold.0)?
-            {
-                return Ok(stale());
+            if manual {
+                use super::context::RecordsContextSize;
+                let at_threshold = match (
+                    self.configured_threshold(&expected.model_name.0)?,
+                    self.context_size(&owner.0)?,
+                ) {
+                    (Some(threshold), Some(tokens)) => tokens >= threshold.refresh_threshold.0,
+                    _ => false,
+                };
+                if !at_threshold
+                    || !matches!(self.stored_metaflow(&expected.address)?,
+                        Some(row) if row.metaflow.state == flow_ethos::State::Awake(owner.clone()))
+                    || !match expected.sent.0 {
+                        1 => *address == expected.address,
+                        2 => {
+                            *address != expected.address
+                                && self.configured_investigator()?.as_ref() == Some(address)
+                        }
+                        _ => false,
+                    }
+                {
+                    return Ok(stale());
+                }
+            } else {
+                if *address != expected.address
+                    || expected.sent.0 != 1
+                    || self
+                        .context_warning_policy(&expected.model_name.0)?
+                        .is_some()
+                {
+                    return Ok(stale());
+                }
+                // Keep and admission share the handover gate. An Automatic
+                // warning whose Keep won that gate is already superseded.
+                if let Some(threshold) = self.configured_threshold(&expected.model_name.0)?
+                    && self.handover_green(
+                        &expected.address,
+                        &owner.0,
+                        threshold.refresh_threshold.0,
+                    )?
+                {
+                    return Ok(stale());
+                }
             }
-            if let Some(held) =
-                self.handover_reminder(&expected.address, expected.handover_generation.0)?
-                && held.sent >= expected.sent
+            if self
+                .handover_reminder(&expected.address, expected.handover_generation.0)?
+                .map_or(0, |held| held.sent.0)
+                != expected.sent.0 - 1
             {
                 return Ok(stale());
             }

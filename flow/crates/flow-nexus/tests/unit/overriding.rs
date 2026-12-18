@@ -167,6 +167,7 @@ fn set_state_corrects_the_state_held_and_records_its_transition() {
 fn crystallize_now_asks_the_flow_for_its_handover_and_records_crystallizing() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);
+    super::refresh_and_compaction::seat_warned_at(&fixture, 100, "keep the current handover");
     // Held, so the ask stays queued where it can be read.
     assert_eq!(overridden(&fixture, meta::Input::Hold), meta::Output::Held);
 
@@ -181,7 +182,7 @@ fn crystallize_now_asks_the_flow_for_its_handover_and_records_crystallizing() {
             && matches!(
                 &entry.message,
                 Message::MiddleAbrupt(Request::Notice(text))
-                    if text.contains(&format!("flows/{CLAUDE_SEAT}/handover.md\nRefresh.{{ "))
+                    if text == "keep the current handover"
             )),
         "the flow is sent its handover warning: {queued:?}"
     );
@@ -292,6 +293,13 @@ fn renew_interrupts_a_codex_flow_s_running_turn_in_its_app_server_and_closes_its
     use crate::store::RegistersFlowIdentity;
     let mut fixture = NexusFixture::new();
     let world = codex_seat_in_fresh_world(&mut fixture);
+    super::refresh_and_compaction::kept_for_refresh(
+        &fixture,
+        &address(Model::Sol),
+        "abc123",
+        "fixture",
+    );
+
     let seat = fixture
         .nexus
         .store
@@ -2388,6 +2396,8 @@ fn held_refresh_records_the_order_without_replacing_the_resting_flow() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);
     let at = address(Model::Sol);
+    super::refresh_and_compaction::kept_for_refresh(&fixture, &at, CLAUDE_SEAT, "fixture");
+
     overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
     let caller = RefreshCaller::Elsewhere(signal_flow::Origin::Unbound);
     let response = fixture.nexus.refresh(&at, &caller);
@@ -2404,6 +2414,40 @@ fn held_refresh_records_the_order_without_replacing_the_resting_flow() {
     assert_eq!(order.replacement_order, ReplacementOrder::Refresh(caller));
     assert_eq!(stored(&fixture, Model::Sol).state, State::Awake(seat_id()));
     assert!(fixture.typed().is_none());
+}
+
+#[test]
+fn a_held_refresh_cannot_execute_after_its_keep_is_dropped() {
+    use crate::generated::memory::RefreshCaller;
+    use crate::waking::RefreshesMetaflows;
+    let (fixture, world) = super::open_requests::resting_seat();
+    let at = address(Model::Sol);
+    overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
+    let caller = RefreshCaller::Elsewhere(signal_flow::Origin::Unbound);
+    let ordered = fixture.nexus.refresh(&at, &caller);
+    assert!(
+        matches!(ordered, signal_flow::Output::RefreshQueued(_)),
+        "{ordered:?}"
+    );
+    let dropped = crate::Dispatches::dispatch(
+        &fixture.nexus,
+        signal_flow::Input::Drop(signal_flow::Drop_Data {
+            address: at.clone(),
+            title: signal_flow::Title("Handover".into()),
+        }),
+    );
+    assert!(
+        matches!(dropped, signal_flow::Output::Dropped(_)),
+        "{dropped:?}"
+    );
+    overridden(&fixture, meta::Input::ReleasePermaflow(at));
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
+    assert_eq!(
+        stored(&fixture, Model::Sol).state,
+        State::Awake(flow_ethos::FlowId(
+            super::open_requests::RESTING_SEAT.into()
+        ))
+    );
 }
 
 #[test]

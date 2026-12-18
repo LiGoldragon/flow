@@ -166,9 +166,12 @@ pub(super) fn resting_seat() -> (NexusFixture, FreshWorld) {
     let mut fixture = NexusFixture::new();
     let seat = launched_claude_ended_by(&fixture, |_| true);
     rested_at_stop(&fixture, "abc123");
-    let directory = fixture.directory.path().join("flows/abc123");
-    fs::create_dir_all(&directory).unwrap();
-    fs::write(directory.join("handover.md"), HANDOVER).unwrap();
+    super::refresh_and_compaction::kept_for_refresh(
+        &fixture,
+        &address(Model::Sol),
+        RESTING_SEAT,
+        HANDOVER,
+    );
     let world = fixture.fresh_claude_world();
     fixture
         .nexus
@@ -426,9 +429,12 @@ fn a_codex_refresh_carries_its_open_requests_to_its_successor() {
     use crate::waking::AtStop;
     let mut fixture = NexusFixture::new();
     let world = codex_seat_in_fresh_world(&mut fixture);
-    let directory = fixture.directory.path().join("flows/abc123");
-    fs::create_dir_all(&directory).unwrap();
-    fs::write(directory.join("handover.md"), HANDOVER).unwrap();
+    super::refresh_and_compaction::kept_for_refresh(
+        &fixture,
+        &address(Model::Sol),
+        RESTING_SEAT,
+        HANDOVER,
+    );
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: psyche_core(),
         state: State::Asleep,

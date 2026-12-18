@@ -122,7 +122,7 @@ fn authenticated_drop_before_first_keep_is_missing_title_and_stays_absent() {
 }
 
 #[test]
-fn successor_closes_an_immutable_snapshot_and_starts_with_unknown_touch() {
+fn successor_closes_an_immutable_snapshot_and_starts_with_no_sections_or_touch() {
     let fixture = NexusFixture::new();
     let address = address("handoverSuccessor");
     let store = &fixture.nexus.store;
@@ -138,11 +138,11 @@ fn successor_closes_an_immutable_snapshot_and_starts_with_unknown_touch() {
         .close_handover_for_successor(&address, "pred01", "succ01")
         .unwrap();
     let closed = store.handover_memory(&address).unwrap().unwrap();
-    assert_eq!(closed.section_vector, vec![section("one", "d", "before")]);
+    assert!(closed.section_vector.is_empty());
     assert_eq!(closed.touch_option, None);
     assert_eq!(
         closed.closed_handover_vector[0].section_vector,
-        closed.section_vector
+        vec![section("one", "d", "before")]
     );
     store
         .keep_handover(
@@ -178,14 +178,8 @@ fn successor_restart_is_idempotent_and_empty_generation_is_archived() {
         Some("succ01")
     );
     assert_eq!(row.handover_generation, signal_flow::HandoverGeneration(1));
-    assert_eq!(
-        store.handover_for_flow(&address, "pred01").unwrap(),
-        Some(Vec::new())
-    );
-    assert_eq!(
-        store.handover_for_flow(&address, "succ01").unwrap(),
-        Some(Vec::new())
-    );
+    assert_eq!(store.kept_handover_body(&address, "pred01").unwrap(), None);
+    assert_eq!(store.kept_handover_body(&address, "succ01").unwrap(), None);
 }
 
 #[test]
@@ -219,7 +213,11 @@ fn closed_generation_reopens_and_retry_keeps_one_snapshot() {
         Some("succ")
     );
     assert_eq!(row.touch_option, None);
-    assert_eq!(row.section_vector, vec![section("old", "d", "body")]);
+    assert!(row.section_vector.is_empty());
+    assert_eq!(
+        row.closed_handover_vector[0].section_vector,
+        vec![section("old", "d", "body")]
+    );
 }
 
 #[test]
@@ -261,8 +259,8 @@ fn authenticated_unknown_write_sets_live_owner_atomically() {
         .keep_handover_for_flow(&writer, section("one", "d", "b"), Touch::Unknown)
         .unwrap();
     assert_eq!(
-        store.handover_for_flow(&address, "flow01").unwrap(),
-        Some(vec![section("one", "d", "b")])
+        store.kept_handover_body(&address, "flow01").unwrap(),
+        Some("b".into())
     );
     assert_eq!(
         store.keep_handover_for_flow(
@@ -345,7 +343,11 @@ fn exact_retirement_identity_preserves_new_live_and_closed_rows() {
         Output::RetirementChanged(RetirementChange::GenerationRemoved(_))
     ));
     let row = store.handover_memory(&address).unwrap().unwrap();
-    assert_eq!(row.section_vector, vec![section("live", "d", "new")]);
+    assert!(row.section_vector.is_empty());
+    assert_eq!(
+        row.closed_handover_vector[0].section_vector,
+        vec![section("live", "d", "new")]
+    );
     assert_eq!(row.closed_handover_vector.len(), 1);
     assert_eq!(row.closed_handover_vector[0].predecessor.0, "succ");
 }

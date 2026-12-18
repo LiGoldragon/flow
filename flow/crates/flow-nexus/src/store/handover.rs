@@ -92,11 +92,13 @@ pub trait HoldsHandovers {
         flow_id: &str,
     ) -> Result<HandoverMemory, StoreError>;
     fn handover(&self, address: &Address) -> Result<Vec<Section>, StoreError>;
-    fn handover_for_flow(
+    /// Only the named flow's live generation can furnish a new launch.
+    /// Closed generations remain available to retirement, not composition.
+    fn kept_handover_body(
         &self,
         address: &Address,
         flow_id: &str,
-    ) -> Result<Option<Vec<Section>>, StoreError>;
+    ) -> Result<Option<String>, StoreError>;
     fn closed_handovers(
         &self,
         address: &Address,
@@ -242,36 +244,14 @@ impl HoldsHandovers for FlowStore {
             .map_or_else(Vec::new, |row| row.section_vector))
     }
 
-    fn handover_for_flow(
+    fn kept_handover_body(
         &self,
         address: &Address,
         flow_id: &str,
-    ) -> Result<Option<Vec<Section>>, StoreError> {
-        let Some(row) = self.handover_row(address)? else {
-            return Ok(None);
-        };
-        if row.flow_id_option.as_ref().map(|value| value.0.as_str()) == Some(flow_id) {
-            return Ok(Some(row.section_vector));
-        }
-        if let Some(closed) = row
-            .closed_handover_vector
-            .iter()
-            .rev()
-            .find(|closed| closed.predecessor.0 == flow_id)
-        {
-            return Ok(Some(closed.section_vector.clone()));
-        }
-        // The live sections still belong to this Address. Read them for
-        // its current flow if the previous writer's record is truly gone.
-        if let Some(owner) = &row.flow_id_option
-            && self
-                .current_handover_flow(address)?
-                .is_some_and(|current| current.0 == flow_id)
-            && self.can_inherit_orphaned_handover(owner, flow_id)?
-        {
-            return Ok(Some(row.section_vector));
-        }
-        Ok(None)
+    ) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .handover_row(address)?
+            .and_then(|row| row.kept_body(flow_id).map(str::to_owned)))
     }
 
     fn closed_handovers(
@@ -482,6 +462,9 @@ impl HoldsHandovers for FlowStore {
         let Some(row) = self.handover_row(address)? else {
             return Ok(false);
         };
+        if row.kept_body(flow_id).is_none() {
+            return Ok(false);
+        }
         let Some(signal_flow::Touch::Known(touch)) = row.touch_option else {
             return Ok(false);
         };
@@ -568,6 +551,9 @@ impl HoldsHandovers for FlowStore {
                 flow_id_option: Some(flow_ethos::FlowId(writer.flow_id.clone())),
                 closed_handover_vector: Vec::new(),
             });
+        if row.flow_id_option.is_none() && !row.section_vector.is_empty() {
+            return Err(HandoverRefusal::NotOwner);
+        }
         if let Some(existing) = row
             .section_vector
             .iter_mut()
@@ -637,6 +623,13 @@ impl HoldsHandovers for FlowStore {
             .handover_row(&writer.address)
             .map_err(StoreError::handover_refusal)?
             .ok_or(HandoverRefusal::MissingTitle)?;
+        if row
+            .flow_id_option
+            .as_ref()
+            .is_none_or(|owner| owner.0 != writer.flow_id)
+        {
+            return Err(HandoverRefusal::MissingTitle);
+        }
         if !row
             .section_vector
             .iter()
@@ -646,7 +639,11 @@ impl HoldsHandovers for FlowStore {
         }
         row.section_vector.retain(|section| section.title != title);
         row.flow_id_option = Some(flow_ethos::FlowId(writer.flow_id.clone()));
-        row.touch_option = Some(touch.clone());
+        // Dropping a title is not a fresh Keep and cannot turn a warning
+        // green. Leave the last Keep's observation only while a body remains.
+        if row.section_vector.is_empty() {
+            row.touch_option = None;
+        }
         self.write_handover(row)
             .map_err(StoreError::handover_refusal)?;
         Ok(touch)
@@ -669,6 +666,20 @@ impl HoldsHandovers for FlowStore {
         self.engine.commit_atomic(commit)?;
         closing.announce(self);
         Ok(())
+    }
+}
+
+trait SuppliesKeptBody {
+    fn kept_body(&self, flow_id: &str) -> Option<&str>;
+}
+
+impl SuppliesKeptBody for HandoverMemory {
+    fn kept_body(&self, flow_id: &str) -> Option<&str> {
+        use crate::handover::SuppliesHandoverBody;
+        if self.flow_id_option.as_ref()?.0 != flow_id || self.touch_option.is_none() {
+            return None;
+        }
+        self.section_vector.handover_body()
     }
 }
 
@@ -740,13 +751,6 @@ trait ChecksLiveHandoverWriter {
         &self,
         address: &Address,
     ) -> Result<Option<flow_ethos::FlowId>, StoreError>;
-    /// Called only for the current flow of this Address; an unread old
-    /// record is not evidence of its absence.
-    fn can_inherit_orphaned_handover(
-        &self,
-        owner: &flow_ethos::FlowId,
-        current: &str,
-    ) -> Result<bool, StoreError>;
     fn ensure_live_writer(&self, address: &Address, flow_id: &str) -> Result<(), HandoverRefusal>;
 }
 
@@ -767,18 +771,6 @@ impl ChecksLiveHandoverWriter for FlowStore {
             }))
     }
 
-    fn can_inherit_orphaned_handover(
-        &self,
-        owner: &flow_ethos::FlowId,
-        current: &str,
-    ) -> Result<bool, StoreError> {
-        use super::NamesLiveFlow;
-        Ok(self.judged_flow(&owner.0)?.is_none()
-            && self
-                .judged_flow(current)?
-                .is_some_and(|flow| flow.flow_lifecycle.is_live()))
-    }
-
     fn ensure_live_writer(&self, address: &Address, flow_id: &str) -> Result<(), HandoverRefusal> {
         if self
             .current_handover_flow(address)
@@ -792,9 +784,6 @@ impl ChecksLiveHandoverWriter for FlowStore {
             .map_err(StoreError::handover_refusal)?
             && let Some(owner) = &row.flow_id_option
             && owner.0 != flow_id
-            && !self
-                .can_inherit_orphaned_handover(owner, flow_id)
-                .map_err(StoreError::handover_refusal)?
         {
             return Err(HandoverRefusal::NotOwner);
         }
@@ -1058,7 +1047,7 @@ impl<'gate> MovesCurrentHandover<'gate> for HandoverClosing<'gate> {
             handover_generation: row.handover_generation,
             predecessor: crate::generated::memory::Predecessor(owner),
             successor: signal_flow::Successor(successor.clone()),
-            section_vector: row.section_vector.clone(),
+            section_vector: std::mem::take(&mut row.section_vector),
             touch_option: row.touch_option.take(),
         };
         row.closed_handover_vector.push(closed.clone());

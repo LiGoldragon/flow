@@ -4,7 +4,7 @@
 //!
 //! The composition asks one source, [`YieldsHandover`], for the text of a
 //! predecessor and places whatever it yields; where the text lives is the
-//! source's alone. Runtime launches use the live Memory source, while
+//! source's alone. Runtime launches use only the live Memory source, while
 //! [`HandoverFile`] remains the file-backed capability for callers that choose
 //! it. A source is selected through
 //! [`crate::composition::OpensLaunchComposer::with_handover_source`]; the order
@@ -35,23 +35,40 @@ impl ReadsHandoverFile for HandoverPath {
     }
 }
 
-/// Renders the kept sections, in stored order, without shortening their
-/// descriptions or bodies. No file or other handover source is consulted.
-pub(crate) trait RendersCrystals {
-    fn rendered_crystals(&self) -> String;
+/// Only one complete section is a startup handover. Title and description
+/// belong to the handover's read APIs, not to the successor's prompt.
+pub(crate) trait SuppliesHandoverBody {
+    fn handover_body(&self) -> Option<&str>;
 }
 
-impl RendersCrystals for [signal_flow::Section] {
-    fn rendered_crystals(&self) -> String {
-        self.iter()
-            .map(|section| {
-                format!(
-                    "## {}\n{}\n{}",
-                    section.title.0, section.description.0, section.body.0
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n")
+impl SuppliesHandoverBody for [signal_flow::Section] {
+    fn handover_body(&self) -> Option<&str> {
+        match self {
+            [section] if !section.body.0.trim().is_empty() => Some(&section.body.0),
+            _ => None,
+        }
+    }
+}
+
+/// An existing typed Refresh refusal, without changing the public wire.
+pub(crate) trait RequiresKeptHandover {
+    fn missing_handover_rejection(&self) -> signal_flow::RefreshRejection;
+    fn missing_handover_context(&self) -> signal_flow::ContextRefusal;
+}
+
+impl RequiresKeptHandover for FlowId {
+    fn missing_handover_rejection(&self) -> signal_flow::RefreshRejection {
+        use signal_flow::{RefreshRejection, ReplaceRejection, StartRejection};
+        RefreshRejection::SuccessorRefused(ReplaceRejection::LaunchRefused(
+            StartRejection::ContextRefused(self.missing_handover_context()),
+        ))
+    }
+
+    fn missing_handover_context(&self) -> signal_flow::ContextRefusal {
+        signal_flow::ContextRefusal::ComposerRejected(format!(
+            "flow {} has no current kept handover with exactly one nonempty section",
+            self.0
+        ))
     }
 }
 

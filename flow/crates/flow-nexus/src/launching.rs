@@ -621,7 +621,10 @@ impl StartsWithAuthority for RunningNexus {
                     match self.store.successor_intent(&profile.address) {
                         Ok(Some(intent)) if intent.launch_request_id == launch_request_id => {
                             if intent.succession_cause.is_automatic_refresh() {
-                                match self.automatic_successor_allowed(&profile.address) {
+                                match self.automatic_successor_allowed(
+                                    &profile.address,
+                                    &intent.predecessor.0,
+                                ) {
                                     Ok(true) => {}
                                     Ok(false) => {
                                         return Output::StartRejected(

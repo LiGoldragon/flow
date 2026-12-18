@@ -2597,7 +2597,10 @@ fn a_pending_handover_is_taken_up_by_the_started_flows_own_handover_write() {
     let world = HandoverWorld::at(Owner::Live);
     world.launched("drop", N1, None);
     assert!(world.fixture.nexus.store.record_stopped(OWNER).unwrap());
-    assert!(matches!(world.drop_section("owned"), Output::Dropped(_)));
+    assert!(matches!(
+        world.drop_section("owned"),
+        Output::DropRefused(signal_flow::HandoverRefusal::MissingTitle)
+    ));
     assert!(world.pending().is_none());
     assert_eq!(world.generations(), vec![(OWNER.into(), N1.into())]);
     // The derived handover: C2 refused, no row; the write runs C1 first.
@@ -3014,7 +3017,7 @@ fn exact_missing_handover_settlement_transfers_evidence_and_only_that_launch() {
         .unwrap()
         .unwrap();
     assert_eq!(after.flow_id_option, Some(exact.successor.0.clone()));
-    assert_eq!(after.section_vector, before.section_vector);
+    assert!(after.section_vector.is_empty());
     assert_eq!(
         after.handover_generation.0,
         before.handover_generation.0 + 1
@@ -3039,7 +3042,7 @@ fn exact_missing_handover_settlement_transfers_evidence_and_only_that_launch() {
 }
 
 #[test]
-fn missing_handover_settlement_refuses_after_the_owner_or_live_row_changes() {
+fn missing_handover_settlement_refuses_a_returned_owner_or_a_stale_generation() {
     use crate::DispatchesSerially;
     use meta_signal_flow::{Input as Meta, MissingHandoverRefusal as Refusal, Output as Reply};
     for owner_returns in [true, false] {
@@ -3056,12 +3059,26 @@ fn missing_handover_settlement_refuses_after_the_owner_or_live_row_changes() {
             panic!("the exact handover must be inspectable");
         };
         let (pending, outcome) = (world.pending(), world.outcome("missing-changed"));
-        let refusal = if owner_returns {
+        let (exact, refusal) = if owner_returns {
             world.fixture.register_predecessor(OWNER);
-            Refusal::OwnerPresent
+            (exact, Refusal::OwnerPresent)
         } else {
-            assert!(matches!(world.keep("new section"), Output::Kept(_)));
-            Refusal::Stale
+            let answer = world.keep("new section");
+            assert!(
+                matches!(
+                    answer,
+                    Output::KeepRefused(signal_flow::HandoverRefusal::NotOwner)
+                ),
+                "{answer:?}"
+            );
+            let newer = signal_flow::HandoverGeneration(exact.handover_generation.0 + 1);
+            (
+                meta_signal_flow::MissingHandover {
+                    handover_generation: newer,
+                    ..exact
+                },
+                Refusal::Stale,
+            )
         };
         assert_eq!(
             call(Meta::SettleMissingHandover(exact)),
@@ -3075,9 +3092,8 @@ fn missing_handover_settlement_refuses_after_the_owner_or_live_row_changes() {
 
 /// M1 ([PSYCHE-2]): a missing owner persists typed, and no event retries
 /// closing it. A later launch supersedes the obligation and records
-/// Missing again. The receiving flow's own writes change only the live
-/// generation; they neither close the missing owner's generation nor
-/// settle the outstanding obligation.
+/// Missing again. A receiving flow may not overwrite the missing owner's
+/// live generation or settle the outstanding obligation.
 #[test]
 fn a_missing_owner_persists_typed_and_no_event_retries_it() {
     let mut world = HandoverWorld::at(Owner::Missing);
@@ -3120,9 +3136,15 @@ fn a_missing_owner_persists_typed_and_no_event_retries_it() {
     let pending = world.pending().unwrap();
     assert_eq!(pending.successor.0.0, N2);
     let attempts = world.fixture.nexus.store.faults.attempts().len();
-    assert!(matches!(world.keep("mine"), Output::Kept(_)));
-    assert!(matches!(world.drop_section("owned"), Output::Dropped(_)));
-    assert_eq!(world.owner_now().as_deref(), Some(N2));
+    assert!(matches!(
+        world.keep("mine"),
+        Output::KeepRefused(signal_flow::HandoverRefusal::NotOwner)
+    ));
+    assert!(matches!(
+        world.drop_section("owned"),
+        Output::DropRefused(signal_flow::HandoverRefusal::NotOwner)
+    ));
+    assert_eq!(world.owner_now().as_deref(), Some(OWNER));
     assert!(world.generations().is_empty());
     assert_eq!(world.pending(), Some(pending));
     assert!(matches!(

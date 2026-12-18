@@ -1,3 +1,9 @@
+# Flow 0.98.6: pin the qualified storage dependency pair
+
+Memory 0.1.5 and Memory Engine 0.19.5 expose the first-commit primitive.
+Flow does not call it in this revision. This does not change Flow's Matrix
+format, wire contracts, or Curriculum peer.
+
 # Flow 0.98.5: a Claude Stop that beats launch confirmation still leaves Idle
 
 An attributed Stop of the registered Claude session establishes its resting

@@ -985,7 +985,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.98.5";
+        version = "0.98.6";
         edition = "2024";
         crateBin = [
           {
@@ -1065,7 +1065,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.98.5";
+        version = "0.98.6";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1145,7 +1145,7 @@ rec {
       };
       "flow-mcp" = rec {
         crateName = "flow-mcp";
-        version = "0.98.5";
+        version = "0.98.6";
         edition = "2024";
         crateBin = [
           {
@@ -1267,7 +1267,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.98.5";
+        version = "0.98.6";
         edition = "2024";
         crateBin = [
           {
@@ -1343,7 +1343,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.98.5";
+        version = "0.98.6";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-native; };
         libName = "flow_native";
@@ -1357,7 +1357,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.98.5";
+        version = "0.98.6";
         edition = "2024";
         crateBin = [
           {
@@ -1538,7 +1538,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.98.5";
+        version = "0.98.6";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-place; };
         libName = "flow_place";
@@ -3108,13 +3108,13 @@ rec {
       };
       "sema" = rec {
         crateName = "sema";
-        version = "0.1.4";
+        version = "0.1.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/memory.git";
-          rev = "a63c381d3f400d06d9f3ed6908c33497a1161cfe";
-          sha256 = "00qfzk89x864v61795fhqzjn0y74hhbi17zg9m80gk260z5cp008";
+          rev = "e6999cbc1911f0d4c03d070099367f620dfa42a1";
+          sha256 = "1wwawczic15fp83mi28vihb6y3c1mn0bpkkw1aigh9vlcwaiwili";
         };
         dependencies = [
           {
@@ -3136,13 +3136,13 @@ rec {
       };
       "sema-engine" = rec {
         crateName = "sema-engine";
-        version = "0.19.4";
+        version = "0.19.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/memory-engine.git";
-          rev = "cd99d38717fc4e7a0e48744766cec2b7f031a709";
-          sha256 = "1cybl4fxf3d7yvlwm5inz8i0lwyyy6zsx380dqdgisqnlksdk4w1";
+          rev = "745e9df16f1ec7de9510c7bf27cd9dbd0965628d";
+          sha256 = "1awx13n0yw3lc5fzpb9y3fl37jpbh49lwl2371pc0lbvvpckmjvp";
         };
         libName = "sema_engine";
         dependencies = [

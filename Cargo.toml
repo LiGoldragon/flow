@@ -3,7 +3,7 @@ members = ["flow/crates/*", "signal-flow", "meta-signal-flow"]
 resolver = "3"
 
 [workspace.package]
-version = "0.104.4"
+version = "0.104.5"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -31,5 +31,5 @@ ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "689ad75
 translator = { git = "https://github.com/LiGoldragon/translator", rev = "86999b77d274d47d26775b1cc7ebfcffa5a3ac73" }
 # The same strings memory-engine's own manifest writes for its sema, so cargo
 # tells one source.
-sema = { git = "https://github.com/LiGoldragon/memory.git", rev = "a63c381d3f400d06d9f3ed6908c33497a1161cfe" }
-sema-engine = { git = "https://github.com/LiGoldragon/memory-engine.git", rev = "cd99d38717fc4e7a0e48744766cec2b7f031a709" }
+sema = { git = "https://github.com/LiGoldragon/memory.git", rev = "e6999cbc1911f0d4c03d070099367f620dfa42a1" }
+sema-engine = { git = "https://github.com/LiGoldragon/memory-engine.git", rev = "745e9df16f1ec7de9510c7bf27cd9dbd0965628d" }

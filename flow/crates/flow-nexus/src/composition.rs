@@ -717,21 +717,14 @@ impl ComposesVerifiedContext for LaunchComposer {
     fn verified_context<N: Profiled>(&self, input: N) -> Result<VerifiedContext, CompositionError> {
         let profile = input.profile();
         profile.validate()?;
-        // A module is placed by its kind: spirit and intent in the system
-        // prompt, every other kind in the first message, whichever list of
-        // the launch names it; each keeps its order.
-        let (system_modules, prompt_modules): (Vec<_>, Vec<_>) = profile
-            .system_modules
-            .0
-            .iter()
-            .chain(profile.prompt_modules.0.iter())
-            .cloned()
-            .partition(|identity| identity.0.as_str().placed_in_system_prompt());
+        // Curriculum's configured kind table decides System versus User.
+        // Preserve the launch's authored lists and let its matched response
+        // verify both placement and the exact admitted kind spelling.
         let request = ContextRequest {
             address: profile.address.clone(),
             harness_kind: input.harness_kind(),
-            system_modules: signal_flow::SystemModules(system_modules),
-            prompt_modules: signal_flow::PromptModules(prompt_modules),
+            system_modules: profile.system_modules.clone(),
+            prompt_modules: profile.prompt_modules.clone(),
             remembered_flows: input.remembered_flows(),
         };
         let verified = self.context.0.verified(&request)?;
@@ -1020,7 +1013,7 @@ impl ComposesInRoot for LaunchComposer {
                 &leave_outs,
             ));
         }
-        // The system prompt holds spirit and intent alone. The rest of the
+        // The system context is the part Curriculum placed in System. User
         // context and the brief are the first message, split into as many
         // prompts as it takes when it does not fit one, sent one right after
         // another, so the start is one model call.
@@ -1124,8 +1117,8 @@ pub struct FreshSeat {
     pub prompt: String,
 }
 
-/// Check the same kind, subject and version selector the Curriculum edge
-/// will resolve. A major, prefix or exact point keeps its original spelling.
+/// Check selector syntax before the Curriculum edge resolves its kind from
+/// the greeted catalog. A major, prefix or exact point keeps its spelling.
 pub(crate) trait NamesVersionedModule {
     fn is_versioned_module_identity(&self) -> bool;
 }
@@ -1133,20 +1126,7 @@ pub(crate) trait NamesVersionedModule {
 impl NamesVersionedModule for str {
     fn is_versioned_module_identity(&self) -> bool {
         use crate::context::pair::SelectsModule as _;
-        self.reference().is_some()
-    }
-}
-
-/// Where a context module goes, by the kind of its explicit
-/// `kind:topic:number` identity. Spirit and intent sit in the system prompt;
-/// every other kind goes to the first message with the remembered raw records.
-pub(crate) trait PlacesModuleByKind {
-    fn placed_in_system_prompt(&self) -> bool;
-}
-
-impl PlacesModuleByKind for str {
-    fn placed_in_system_prompt(&self) -> bool {
-        matches!(self.split(':').next(), Some("spirit" | "intent"))
+        self.well_formed()
     }
 }
 
@@ -2008,12 +1988,10 @@ pub(crate) mod tests {
         );
     }
 
-    /// Spirit and intent modules go to the system prompt and every other
-    /// kind to the first message, whichever list a declaration names them
-    /// in: a fresh flow's first prompt carries the context modules relevant
-    /// to it of any kind except spirit and intent.
+    /// Configured Curriculum placement is preserved even when a kind would
+    /// have been routed differently by the old Spirit/Intent rule.
     #[test]
-    fn modules_are_placed_by_kind_spirit_and_intent_in_the_system_prompt() {
+    fn configured_module_placement_is_not_reclassified_by_kind() {
         let context = FixtureComposer::from(
             &[
                 ("spirit:core:0", "Spirit body."),
@@ -2055,12 +2033,12 @@ pub(crate) mod tests {
             .unwrap();
         let system = &composed.system_prompt.system_prompt_text;
         let first = &composed.first_prompt_payload.first_prompt_body;
-        for body in ["Spirit body.", "Intent body.", "Legacy spirit body."] {
+        for body in ["Spirit body.", "Vision body.", "Legacy spirit body."] {
             assert!(system.0.contains(body), "{body} in the system prompt");
             assert!(!first.0.contains(body), "{body} not in the first message");
         }
         for body in [
-            "Vision body.",
+            "Intent body.",
             "Knowledge body.",
             "Compensation body.",
             "Inquiry body.",

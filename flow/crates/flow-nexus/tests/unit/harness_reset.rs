@@ -4914,7 +4914,7 @@ fn harness_reset_not_composed_owner_stop() {
 #[test]
 #[ignore = "needs a real Curriculum Nexus socket; run by hand"]
 fn harness_reset_composition_against_curriculum_socket() {
-    use crate::composition::{OpensLaunchComposer, PlacesModuleByKind};
+    use crate::composition::OpensLaunchComposer;
     use crate::context::{ContextRequest, OpensCurriculumComposer, SelectsStartup};
     use crate::generated::operation::Failed_Data;
     use signal_curriculum_nexus::{Input as CurriculumQuery, Output as CurriculumOutcome};
@@ -4976,18 +4976,11 @@ fn harness_reset_composition_against_curriculum_socket() {
         };
         let outcome = fixture.nexus.perform(Operation::Compose(profile.clone()));
         // The same selection, sent raw: the frame Curriculum answers.
-        let (system_modules, prompt_modules): (Vec<_>, Vec<_>) = profile
-            .system_modules
-            .0
-            .iter()
-            .chain(profile.prompt_modules.0.iter())
-            .cloned()
-            .partition(|identity| identity.0.as_str().placed_in_system_prompt());
         let selection = ContextRequest {
             address: address.clone(),
             harness_kind: signal_flow::HarnessKind::Claude,
-            system_modules: signal_flow::SystemModules(system_modules),
-            prompt_modules: signal_flow::PromptModules(prompt_modules),
+            system_modules: profile.system_modules.clone(),
+            prompt_modules: profile.prompt_modules.clone(),
             remembered_flows: crate::generated::starter::RememberedFlows(vec![]),
         }
         .startup_selection()

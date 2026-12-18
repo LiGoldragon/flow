@@ -1,4 +1,4 @@
-//! The greeted Curriculum 0.15.2 edge. Production uses one contract;
+//! The greeted Curriculum 0.16.0 edge. Production uses one contract;
 //! the legacy context fixtures do not decide the greeting or selector meaning.
 use crate::context::{
     ComposesContext, ContextRequest, CurriculumComposer, ModuleStanding, OpensCurriculumComposer,
@@ -14,7 +14,7 @@ use signal::{
 };
 use signal_curriculum_pair as wire;
 use signal_flow::{ContextRefusal, HarnessKind};
-use std::{collections::HashSet, os::unix::net::UnixStream, sync::Arc};
+use std::{borrow::Cow, collections::HashSet, os::unix::net::UnixStream, sync::Arc};
 
 /// The current Faculty directory, not the historical Address words, names
 /// the caller on every composition. An absent row is not a name.
@@ -105,26 +105,72 @@ impl ExchangesCurriculum for wire::Input {
     }
 }
 
+/// Resolve the user's lowercase selector word against the ordinary contract's
+/// admitted module catalog. `Modules` is the only kind inventory on this
+/// ordinary edge, so don't infer a spelling from a known list or capitalization.
+trait SelectsModuleKind {
+    fn exact_kind(&self, selector_kind: &str) -> Option<wire::ModuleKind>;
+}
+impl SelectsModuleKind for [wire::Module] {
+    fn exact_kind(&self, selector_kind: &str) -> Option<wire::ModuleKind> {
+        let mut found: Option<&str> = None;
+        for module in self {
+            let spelling = module.module_identity.module_kind.0.as_str();
+            if spelling.to_ascii_lowercase() != selector_kind {
+                continue;
+            }
+            // Repeated catalog rows of one kind are ordinary. Two distinct
+            // spellings with the same lowercase selector are not resolvable.
+            if found.is_some_and(|prior| prior != spelling) {
+                return None;
+            }
+            found = Some(spelling);
+        }
+        found.map(|spelling| wire::ModuleKind(spelling.to_owned()))
+    }
+}
+
 pub(crate) trait SelectsModule {
-    fn reference(&self) -> Option<wire::ModuleReference>;
+    fn reference(&self, catalog: &[wire::Module]) -> Option<wire::ModuleReference>;
+    fn well_formed(&self) -> bool;
 }
 impl SelectsModule for str {
-    fn reference(&self) -> Option<wire::ModuleReference> {
-        let mut fields = self.split(':');
-        let kind = match fields.next()? {
-            "spirit" => wire::ModuleKind::Spirit,
-            "intent" => wire::ModuleKind::Intent,
-            "vision" => wire::ModuleKind::Vision,
-            "knowledge" => wire::ModuleKind::Knowledge,
-            "inquiry" => wire::ModuleKind::Inquiry,
-            "compensation" => wire::ModuleKind::Compensation,
-            "role" => wire::ModuleKind::Role,
-            "raw" => wire::ModuleKind::Raw,
-            "notion" => wire::ModuleKind::Notion,
-            "state" => wire::ModuleKind::State,
-            "rationale" => wire::ModuleKind::Rationale,
-            _ => return None,
-        };
+    fn reference(&self, catalog: &[wire::Module]) -> Option<wire::ModuleReference> {
+        let selector = ParsedSelector::from_text(self)?;
+        Some(wire::ModuleReference {
+            module_kind: catalog.exact_kind(selector.kind)?,
+            module_subject: wire::ModuleSubject(selector.subject.into()),
+            reference_version: selector.version,
+        })
+    }
+
+    fn well_formed(&self) -> bool {
+        ParsedSelector::from_text(self).is_some()
+    }
+}
+
+/// The selector's syntax, before the catalog gives its kind a wire spelling.
+struct ParsedSelector<'a> {
+    kind: &'a str,
+    subject: &'a str,
+    version: wire::ReferenceVersion,
+}
+
+trait ParsesSelector<'a>: Sized {
+    fn from_text(selector: &'a str) -> Option<Self>;
+}
+
+impl<'a> ParsesSelector<'a> for ParsedSelector<'a> {
+    fn from_text(selector: &'a str) -> Option<Self> {
+        let mut fields = selector.split(':');
+        let selector_kind = fields.next()?;
+        if selector_kind.is_empty()
+            || !selector_kind
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return None;
+        }
         let subject = fields.next()?;
         if subject.is_empty()
             || !subject
@@ -170,10 +216,10 @@ impl SelectsModule for str {
                 }
             }
         };
-        Some(wire::ModuleReference {
-            module_kind: kind,
-            module_subject: wire::ModuleSubject(subject.into()),
-            reference_version,
+        Some(Self {
+            kind: selector_kind,
+            subject,
+            version: reference_version,
         })
     }
 }
@@ -201,7 +247,11 @@ impl MatchesPoint for wire::ModuleReference {
 
 impl ResolvesModule for PairedCurriculum {
     fn resolve_module(&self, identity: &signal_flow::ModuleIdentity) -> ModuleStanding {
-        let Some(reference) = identity.0.reference() else {
+        let Ok(wire::Output::Modules(catalog)) = wire::Input::Modules.exchange(&self.transport)
+        else {
+            return ModuleStanding::Unreachable;
+        };
+        let Some(reference) = identity.0.reference(&catalog) else {
             return ModuleStanding::Unknown;
         };
         match wire::Input::ResolveSources(vec![reference.clone()]).exchange(&self.transport) {
@@ -225,6 +275,7 @@ trait SelectsMatchedStartup {
     fn matched_startup(
         &self,
         faculty: flow_ethos::Faculty,
+        catalog: &[wire::Module],
     ) -> Result<wire::MatchedStartupSelection, ContextRefusal>;
 }
 
@@ -232,6 +283,7 @@ impl SelectsMatchedStartup for ContextRequest {
     fn matched_startup(
         &self,
         faculty: flow_ethos::Faculty,
+        catalog: &[wire::Module],
     ) -> Result<wire::MatchedStartupSelection, ContextRefusal> {
         use flow_ethos::faculty::OpenEnum as _;
         let mut declared_selector_vector = Vec::new();
@@ -242,7 +294,7 @@ impl SelectsMatchedStartup for ContextRequest {
             for identity in identities {
                 identity
                     .0
-                    .reference()
+                    .reference(catalog)
                     .ok_or_else(|| ContextRefusal::ModuleMissing(Some(identity.clone())))?;
                 declared_selector_vector.push(wire::DeclaredSelector {
                     module_selector: wire::ModuleSelector(identity.0.clone()),
@@ -277,9 +329,22 @@ impl ComposesContext for PairedCurriculum {
             .faculty_name(&request.address)
             .map_err(|_| ContextRefusal::ComposerUnavailable)?
             .ok_or(ContextRefusal::MetaflowMismatch)?;
-        let asked = request.matched_startup(faculty)?;
+        let catalog = match wire::Input::Modules.exchange(&self.transport) {
+            Ok(wire::Output::Modules(modules)) => modules,
+            Ok(wire::Output::Rejected(reason)) => {
+                return Err(ContextRefusal::ComposerRejected(format!("{reason:?}")));
+            }
+            Ok(_) => return Err(ContextRefusal::PayloadMismatch),
+            Err(error) => {
+                eprintln!("flow-nexus: Curriculum exchange: {error}");
+                return Err(ContextRefusal::ComposerUnavailable);
+            }
+        };
+        let asked = request.matched_startup(faculty, &catalog)?;
         match wire::Input::ComposeMatchedStartup(asked.clone()).exchange(&self.transport) {
-            Ok(wire::Output::MatchedStartupComposed(answer)) => answer.verified(request, &asked),
+            Ok(wire::Output::MatchedStartupComposed(answer)) => {
+                answer.verified(request, &asked, &catalog)
+            }
             Ok(wire::Output::Rejected(wire::Refusal::RecordMissing(_))) => {
                 Err(ContextRefusal::RecordMissing)
             }
@@ -303,11 +368,49 @@ impl ComposesContext for PairedCurriculum {
     }
 }
 
+trait NamesAuthoredSource {
+    fn naming_source<'a>(
+        &self,
+        source: &'a wire::SourceRelativePath,
+    ) -> Cow<'a, wire::SourceRelativePath>;
+}
+
+impl NamesAuthoredSource for wire::ModuleIdentity {
+    fn naming_source<'a>(
+        &self,
+        source: &'a wire::SourceRelativePath,
+    ) -> Cow<'a, wire::SourceRelativePath> {
+        // Preserve provenance verbatim. Only the name renderer sees the
+        // version basename of an exact kind/subject_version.md source.
+        let grouped_version = || {
+            let (kind, file) = source.0.split_once('/')?;
+            if kind != self.module_kind.0.to_ascii_lowercase()
+                || source.0.chars().any(char::is_control)
+            {
+                return None;
+            }
+            let version_file = file
+                .strip_prefix(self.module_subject.0.as_str())?
+                .strip_prefix('_')?;
+            version_file
+                .strip_suffix(".md")?
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'.')
+                .then_some(version_file)
+        };
+        match grouped_version() {
+            Some(version_file) => Cow::Owned(wire::SourceRelativePath(version_file.into())),
+            None => Cow::Borrowed(source),
+        }
+    }
+}
+
 trait VerifiesMatchedStartup {
     fn verified(
         self,
         request: &ContextRequest,
         asked: &wire::MatchedStartupSelection,
+        catalog: &[wire::Module],
     ) -> Result<VerifiedContext, ContextRefusal>;
 }
 
@@ -351,6 +454,7 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
         self,
         request: &ContextRequest,
         asked: &wire::MatchedStartupSelection,
+        catalog: &[wire::Module],
     ) -> Result<VerifiedContext, ContextRefusal> {
         let digest = |text: &str| format!("{:x}", Sha256::digest(text.as_bytes()));
         let system = &self.system_parts.0;
@@ -359,9 +463,6 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
             || digest(&self.records_text.0) != self.records_payload_sha256.0
             || (asked.flow_id_vector.is_empty() && !self.records_text.0.is_empty())
             || self.selector_mapping_vector.len() != asked.declared_selector_vector.len()
-            || !system.iter().any(|part| {
-                part.context_provenance.module_identity.module_kind == wire::ModuleKind::Intent
-            })
         {
             return Err(ContextRefusal::PayloadMismatch);
         }
@@ -372,11 +473,21 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
                          payload: &str|
          -> Option<Vec<String>> {
             use wire::markdown::{AuthoredModuleName, SEGMENT_SEPARATOR};
-            let names: Vec<_> = parts
+            let naming_sources: Vec<_> = parts
                 .iter()
                 .map(|part| {
                     let row = &part.context_provenance;
-                    AuthoredModuleName::from_source(&row.module_identity, &row.source_relative_path)
+                    row.module_identity.naming_source(&row.source_relative_path)
+                })
+                .collect();
+            let names: Vec<_> = parts
+                .iter()
+                .zip(&naming_sources)
+                .map(|(part, source)| {
+                    AuthoredModuleName::from_source(
+                        &part.context_provenance.module_identity,
+                        source,
+                    )
                 })
                 .collect::<Option<_>>()?;
             let opening = match parts.first() {
@@ -396,13 +507,8 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
             for (index, (part, name)) in parts.iter().zip(names).enumerate() {
                 let row = &part.context_provenance;
                 let ordinal = usize::try_from(part.composition_ordinal.0).ok()?;
-                let system_kind = matches!(
-                    row.module_identity.module_kind,
-                    wire::ModuleKind::Spirit | wire::ModuleKind::Intent
-                );
                 if row.integer != i64::try_from(index).ok()?
                     || row.startup_placement != place
-                    || system_kind != (place == wire::StartupPlacement::System)
                     || !identities.insert(row.module_identity.clone())
                     || ordinal >= system.len().checked_add(user.len())?
                     || !order.insert(ordinal)
@@ -469,7 +575,7 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
             if !selector
                 .module_selector
                 .0
-                .reference()
+                .reference(catalog)
                 .is_some_and(|reference| {
                     reference.matches(&part.context_provenance.module_identity)
                 })
@@ -494,12 +600,81 @@ mod tests {
     use signal::ContractDigest;
     use std::os::unix::net::UnixListener;
 
+    fn catalog_module(kind: &str, subject: &str) -> wire::Module {
+        wire::Module {
+            module_identity: wire::ModuleIdentity {
+                module_kind: wire::ModuleKind(kind.into()),
+                module_subject: wire::ModuleSubject(subject.into()),
+                number: wire::Number {
+                    version: wire::Version(0),
+                    subversion: wire::Subversion(0),
+                    revision: wire::Revision(0),
+                },
+            },
+            module_file: wire::ModuleFile(format!("{kind}:{subject}:0.0.0.md")),
+        }
+    }
+
+    #[test]
+    fn grouped_source_spelling_is_checked_before_rendering() {
+        use wire::markdown::AuthoredModuleName;
+
+        let mut point = catalog_module("Vision", "field-notes").module_identity;
+        point.number.subversion.0 = 1;
+        point.number.revision.0 = 2;
+        for path in [
+            "vision/field-notes_0.1.2.md",
+            "vision:field-notes:0.1.2.md",
+            "vision/field-notes/0.1.2.md",
+        ] {
+            let source = wire::SourceRelativePath(path.into());
+            let naming = point.naming_source(&source);
+            let name = AuthoredModuleName::from_source(&point, &naming).unwrap();
+            assert_eq!(name.id(), "vision:field-notes:0.1.2");
+            assert!(name.opening(None).unwrap().starts_with("# { Vision "));
+            assert_eq!(source.0, path);
+        }
+        for path in [
+            "Vision/field-notes_0.1.2.md",
+            "intent/field-notes_0.1.2.md",
+            "vision/field_0.1.2.md",
+            "vision/field-notes-extra_0.1.2.md",
+            "vision/field-notes_0.1.3.md",
+            "vision/field-notes_0.01.2.md",
+            "vision/field-notes_0.md",
+            "vision/field-notes_vision:field-notes:0.1.2.md",
+            "vision/field-notes/nested_0.1.2.md",
+            "vision/../field-notes_0.1.2.md",
+            "vision//field-notes_0.1.2.md",
+            "/vision/field-notes_0.1.2.md",
+            "field-notes_0.1.2.md",
+        ] {
+            let source = wire::SourceRelativePath(path.into());
+            let naming = point.naming_source(&source);
+            assert!(
+                AuthoredModuleName::from_source(&point, &naming).is_none(),
+                "{path}"
+            );
+        }
+
+        let singleton = catalog_module("Vision", "field-notes").module_identity;
+        let path = wire::SourceRelativePath("vision/field-notes_0.md".into());
+        let naming = singleton.naming_source(&path);
+        let name = AuthoredModuleName::from_source(&singleton, &naming).unwrap();
+        assert_eq!(name.id(), "vision:field-notes:0");
+        assert!(
+            name.opening(None)
+                .unwrap()
+                .starts_with("# { Vision field-notes 0.0.0 }")
+        );
+    }
+
     #[test]
     fn matched_prelude_accepts_the_singleton_label_of_a_flat_source() {
         use wire::markdown::{AuthoredModuleName, SEGMENT_SEPARATOR, prelude};
 
         let module = |subject: &str, subversion, revision| wire::ModuleIdentity {
-            module_kind: wire::ModuleKind::Knowledge,
+            module_kind: wire::ModuleKind("Knowledge".into()),
             module_subject: wire::ModuleSubject(subject.into()),
             number: wire::Number {
                 version: wire::Version(0),
@@ -564,8 +739,9 @@ mod tests {
 
     #[test]
     fn selectors_match_major_prefix_and_exact_point_without_aliasing_bad_numbers() {
+        let catalog = [catalog_module("Rationale", "known")];
         let point = wire::ModuleIdentity {
-            module_kind: wire::ModuleKind::Rationale,
+            module_kind: wire::ModuleKind("Rationale".into()),
             module_subject: wire::ModuleSubject("decision".into()),
             number: wire::Number {
                 version: wire::Version(0),
@@ -576,7 +752,7 @@ mod tests {
         for selected in ["0", "0.1", "0.1.2"] {
             assert!(
                 format!("rationale:decision:{selected}")
-                    .reference()
+                    .reference(&catalog)
                     .unwrap()
                     .matches(&point)
             );
@@ -584,7 +760,7 @@ mod tests {
         for selected in ["1", "0.2", "0.1.0"] {
             assert!(
                 !format!("rationale:decision:{selected}")
-                    .reference()
+                    .reference(&catalog)
                     .unwrap()
                     .matches(&point)
             );
@@ -592,10 +768,48 @@ mod tests {
         for invalid in ["00", "0.01", "0.1.02", "0.1.2.3", "0:", "-1"] {
             assert!(
                 format!("rationale:decision:{invalid}")
-                    .reference()
+                    .reference(&catalog)
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn selector_kinds_use_one_exact_admitted_spelling_without_guessing_or_false_ambiguity() {
+        let admitted = [
+            catalog_module("Vision", "north"),
+            catalog_module("Vision", "south"),
+            catalog_module("Skill", "tooling"),
+        ];
+        let vision = "vision:flow:0".reference(&admitted).unwrap();
+        assert_eq!(vision.module_kind, wire::ModuleKind("Vision".into()));
+        assert!("skill:tool:0".reference(&admitted).is_some());
+        assert!("unknown:flow:0".reference(&admitted).is_none());
+
+        let point = wire::ModuleIdentity {
+            module_kind: wire::ModuleKind("Vision".into()),
+            module_subject: wire::ModuleSubject("flow".into()),
+            number: wire::Number {
+                version: wire::Version(0),
+                subversion: wire::Subversion(0),
+                revision: wire::Revision(0),
+            },
+        };
+        assert!(vision.matches(&point));
+        let wrong_case = wire::ModuleIdentity {
+            module_kind: wire::ModuleKind("vision".into()),
+            ..point.clone()
+        };
+        assert!(
+            !vision.matches(&wrong_case),
+            "wire kinds are exact, not folded"
+        );
+
+        let ambiguous = [
+            catalog_module("Vision", "north"),
+            catalog_module("VISION", "south"),
+        ];
+        assert!("vision:flow:0".reference(&ambiguous).is_none());
     }
 
     #[test]

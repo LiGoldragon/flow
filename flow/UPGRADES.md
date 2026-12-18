@@ -1,3 +1,16 @@
+# Flow 0.104.5: verify matched Curriculum startup receipts
+
+Flow uses Curriculum's greeted ordinary 0.16.0 edge for launch context. The
+qualified peer is Curriculum 0.4.13. Lowercase selectors are preserved and
+matched against the catalog's exact Kind. Grouped module paths are checked
+against the declared kind, subject and version before rendering their names;
+the receipt continues to carry the actual path. Historical paths still work.
+
+The storage dependency pins include the first-commit primitive; Flow does
+not yet implement Seal, Take or native receipt custody. There is no Flow
+Matrix format change in this revision. The older Curriculum capsule still
+needs a matched launch path and does not qualify this edge.
+
 # Flow 0.104.3: ForceAssign carries the handover to the successor
 
 When ForceAssign seats a successor to a writer in that address's lineage,

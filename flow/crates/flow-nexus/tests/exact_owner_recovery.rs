@@ -263,19 +263,49 @@ fn serve_curriculum(socket: PathBuf, state: PathBuf) -> std::thread::JoinHandle<
             if !accepted {
                 continue;
             }
-            let Some(Dispatch::Query(wire::Input::ComposeMatchedStartup(_))) =
-                received(&mut stream)
-            else {
+            let Some(Dispatch::Query(query)) = received(&mut stream) else {
                 continue;
             };
-            assert!(
-                state.join("refuse-curriculum").exists(),
-                "composition crossed the pre-native test boundary"
-            );
-            let rejected = wire::Output::Rejected(wire::Refusal::InvalidRequest(
-                wire::RequestFault::NoSpiritOrIntent,
-            ));
-            let answer = Delivery::Answer(rejected).signalize().unwrap();
+            let response = match query {
+                wire::Input::Modules => wire::Output::Modules(
+                    [("Spirit", "core"), ("Intent", "energy")]
+                        .into_iter()
+                        .map(|(kind, subject)| wire::Module {
+                            module_identity: wire::ModuleIdentity {
+                                module_kind: wire::ModuleKind(kind.into()),
+                                module_subject: wire::ModuleSubject(subject.into()),
+                                number: wire::Number {
+                                    version: wire::Version(0),
+                                    subversion: wire::Subversion(0),
+                                    revision: wire::Revision(0),
+                                },
+                            },
+                            module_file: wire::ModuleFile(format!(
+                                "{kind}:{subject}:0.0.0.md"
+                            )),
+                        })
+                        .collect(),
+                ),
+                wire::Input::ComposeMatchedStartup(selection) => {
+                    assert!(
+                        state.join("refuse-curriculum").exists(),
+                        "composition crossed the pre-native test boundary"
+                    );
+                    assert_eq!(
+                        selection
+                            .declared_selector_vector
+                            .iter()
+                            .map(|row| row.module_selector.0.as_str())
+                            .collect::<Vec<_>>(),
+                        ["spirit:core:0", "intent:energy:0"]
+                    );
+                    wire::Output::Rejected(wire::Refusal::InvalidRequest(
+                        wire::RequestFault::NoSystemModule,
+                    ))
+                }
+                other => panic!("unexpected Curriculum request: {other:?}"),
+            };
+            let answer = Delivery::Answer(response).signalize().unwrap();
             FrameWriting::write_frame(&mut stream, &answer, capacity).unwrap();
         }
     })

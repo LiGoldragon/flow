@@ -280,9 +280,7 @@ fn serve_curriculum(socket: PathBuf, state: PathBuf) -> std::thread::JoinHandle<
                                     revision: wire::Revision(0),
                                 },
                             },
-                            module_file: wire::ModuleFile(format!(
-                                "{kind}:{subject}:0.0.0.md"
-                            )),
+                            module_file: wire::ModuleFile(format!("{kind}:{subject}:0.0.0.md")),
                         })
                         .collect(),
                 ),

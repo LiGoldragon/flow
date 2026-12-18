@@ -67,13 +67,7 @@ impl ObservesLogicalSends for RunningNexus {
             if self.stopping.requested() {
                 return Err("the Nexus is stopping".into());
             }
-            let observation = match selection {
-                SendSelection::Every => self.store.read_every_delivery_snapshot(cursor),
-                SendSelection::Sent(sender) => {
-                    self.store.read_logical_delivery_snapshots(sender, cursor)
-                }
-                SendSelection::Message => self.store.read_message_delivery_snapshots(cursor),
-            };
+            let observation = self.store.read_delivery_snapshots_of(selection, cursor);
             let observation = match observation {
                 Ok(observation) => observation,
                 Err(error) => return send(&Output::Refused(Refusal::Store(error.to_string()))),

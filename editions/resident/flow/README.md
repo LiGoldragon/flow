@@ -8,7 +8,7 @@ hook Claude Code runs in every Claude flow. The Nexus persists Flow identity
 and policy in one Sema store, and its sockets carry only length-prefixed rkyv
 Signal archives.
 
-The wire contracts are independent repositories:
+The wire contracts are separately versioned members of this workspace:
 
 - `signal-flow` defines `Start`, `Refresh`, `Stop`,
   `List`, `ResolveRecipient` for Message Nexus routing, `ResolveCaller`,
@@ -627,10 +627,14 @@ predecessor-writer check opens a store the real accepted 0.53.2 Flow wrote
 and must see each open refuse it as another Matrix format before any write;
 this Flow converts no earlier store. The six stores the historical
 archive-producer helpers wrote are a separate grade, an ordinary test of
-their own. The repository root holds the one Cargo workspace, `Cargo.lock`,
-`Cargo.nix` and `flake.nix`: `flow/crates/*`, `signal-flow` and
-`meta-signal-flow` are its members. After editing a `Cargo.toml` or `Cargo.lock`,
-regenerate the root `Cargo.nix` with
+their own.
+
+The resident workspace root is `editions/resident`, **not** the Git root.
+It has its own `Cargo.lock`, `Cargo.nix` and `flake.nix`; its members are
+`flow/crates/*`, `signal-flow` and `meta-signal-flow`. Set the release once
+in `[workspace.package]` of this workspace's `Cargo.toml`. The daemon, clients
+and Nix package names use that version; the wire contracts keep their own.
+Update the lockfile and regenerate `Cargo.nix` from this directory with
 `nix run github:LiGoldragon/build-base#crate2nix -- generate`.
 
 ## Taking an address down and starting it again

@@ -49,7 +49,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.104.5";
+      version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working

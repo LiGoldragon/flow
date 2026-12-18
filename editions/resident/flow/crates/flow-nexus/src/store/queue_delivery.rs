@@ -214,6 +214,22 @@ pub(crate) struct RetainedLogicalRequest {
     pub(crate) entry: flow_ethos::QueueEntry,
 }
 
+trait RetainsLogicalRequest {
+    fn retained(&self) -> Option<RetainedLogicalRequest>;
+}
+
+impl RetainsLogicalRequest for StoredDeliveryRequest {
+    fn retained(&self) -> Option<RetainedLogicalRequest> {
+        match &self.queue_evidence {
+            QueueEvidence::Logical(entry) => Some(RetainedLogicalRequest {
+                address: self.address.clone(),
+                entry: entry.clone(),
+            }),
+            QueueEvidence::Legacy(_) => None,
+        }
+    }
+}
+
 pub trait AccountsQueueDelivery {
     /// The private delivery state carried by the retained queue record.
     fn queue_request_state(&self, id: &str) -> Result<Option<RequestState>, StoreError>;
@@ -242,6 +258,27 @@ pub trait AccountsQueueDelivery {
         &self,
         delivery_id: &DeliveryId,
     ) -> Result<Vec<QueueDeliveryAttempt>, StoreError>;
+    /// Resolve the exact delivery, not a request id that may have been reused.
+    fn retained_logical_request(
+        &self,
+        id: &DeliveryId,
+    ) -> Result<Option<RetainedLogicalRequest>, StoreError>;
+
+    /// Silence and the reminder clock must agree on what is a Task.
+    fn retained_task_id(
+        &self,
+        id: &DeliveryId,
+    ) -> Result<Option<flow_ethos::RequestId>, StoreError> {
+        use crate::message_projection::CarriesRequest;
+        Ok(self.retained_logical_request(id)?.and_then(|request| {
+            matches!(
+                request.entry.message.request(),
+                signal_flow::Request::Task(_)
+            )
+            .then_some(request.entry.request_id)
+        }))
+    }
+
     /// Every admission whose complete typed logical request is retained.
     /// Legacy evidence is intentionally absent: it has no authoritative
     /// logical identity or chronology for answer correlation.
@@ -471,19 +508,34 @@ impl AccountsQueueDelivery for FlowStore {
     ) -> Result<Vec<QueueDeliveryAttempt>, StoreError> {
         self.member_attempts(MembershipOwner::LogicalDelivery(delivery_id))
     }
+    fn retained_logical_request(
+        &self,
+        id: &DeliveryId,
+    ) -> Result<Option<RetainedLogicalRequest>, StoreError> {
+        let rows = self.engine.match_records(QueryPlan::key(
+            self.queue_delivery.requests,
+            RecordKey::new(id.record_key()),
+        ))?;
+        let retained = rows
+            .records()
+            .first()
+            .and_then(RetainsLogicalRequest::retained);
+        if retained
+            .as_ref()
+            .is_some_and(|request| request.entry.delivery_id != *id)
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        Ok(retained)
+    }
+
     fn retained_logical_requests(&self) -> Result<Vec<RetainedLogicalRequest>, StoreError> {
         Ok(self
             .engine
             .match_records(QueryPlan::all(self.queue_delivery.requests))?
             .records()
             .iter()
-            .filter_map(|request| match &request.queue_evidence {
-                QueueEvidence::Logical(entry) => Some(RetainedLogicalRequest {
-                    address: request.address.clone(),
-                    entry: entry.clone(),
-                }),
-                QueueEvidence::Legacy(_) => None,
-            })
+            .filter_map(RetainsLogicalRequest::retained)
             .collect())
     }
 

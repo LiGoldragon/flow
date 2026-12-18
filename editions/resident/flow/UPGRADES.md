@@ -1,3 +1,13 @@
+# Flow 0.104.6: resume send observations at the requested cursor
+
+Direct ObserveSender and ObserveDeliveries reads now respect the cursor,
+as their socket streams already did. Observers read one committed view
+without holding up delivery writers. Resuming seeks to the new events;
+looking up one retained request uses its delivery key.
+
+No Matrix format, wire contract or configuration change. The resident
+workspace version also supplies the daemon, MCP and Nix package labels.
+
 # Flow 0.104.5: verify matched Curriculum startup receipts
 
 Flow uses Curriculum's greeted ordinary 0.16.0 edge for launch context. The

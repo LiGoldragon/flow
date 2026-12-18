@@ -2,6 +2,8 @@
 //! hand-over attempts. The event table is append-only; the current table is
 //! a materialized view used for sender-filtered reconnect snapshots.
 
+mod observation;
+use self::observation::ReadsObservations;
 use super::ManagesMetaflowState;
 use super::delivery::RecordsDeliveries;
 use super::delivery_record_key::KeysDeliveryRecord;
@@ -23,6 +25,8 @@ use crate::generated::send_tool::{
     Accepted_Data, SendCall, SendOutcome as ToolSendOutcome, SendRefusal as ToolSendRefusal,
     Target, ToolCallKey,
 };
+use crate::message_projection::CarriesRequest;
+use crate::observe_sends::SendSelection;
 use datom_codec::Datomizable;
 use flow_ethos::{Delivery, Message, QueueEntry};
 use protos::{Compactable, Protosizable};
@@ -828,7 +832,7 @@ impl MemoryDefinition for CurrentLogicalDelivery {
 
 impl EngineRecord for LogicalDeliveryEvent {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(format!("{:020}", self.delivery_snapshot.delivery_cursor.0))
+        RecordKey::new(self.delivery_snapshot.delivery_cursor.record_key())
     }
 }
 
@@ -1184,19 +1188,10 @@ impl MintsRequestIds for FlowStore {
         let Some(delivery_id) = binding.delivered() else {
             return Ok(Err(Refusal::Unresolved));
         };
-        let Some(retained) = self
-            .retained_logical_requests()?
-            .into_iter()
-            .find(|value| value.entry.delivery_id == *delivery_id)
-        else {
+        let Some(retained) = self.retained_logical_request(delivery_id)? else {
             return Ok(Err(Refusal::Unresolved));
         };
-        let request = match &retained.entry.message {
-            Message::HardAbrupt(value) | Message::MiddleAbrupt(value) | Message::Soft(value) => {
-                value
-            }
-        };
-        let kind = match request {
+        let kind = match retained.entry.message.request() {
             Request::Order(_) => RequestKind::Order,
             Request::Question(_) => RequestKind::Question,
             Request::Living(_) => RequestKind::Living,
@@ -1274,10 +1269,7 @@ pub(crate) trait TakesAnswer {
 
 impl TakesAnswer for Message {
     fn takes_answer(&self) -> bool {
-        let (Message::HardAbrupt(request)
-        | Message::MiddleAbrupt(request)
-        | Message::Soft(request)) = self;
-        match request {
+        match self.request() {
             Request::Question(_) | Request::Task(_) => true,
             Request::Order(_)
             | Request::Living(_)
@@ -1505,25 +1497,27 @@ pub(crate) trait RecordsLogicalDeliveries {
         sender: &impl crate::sending::SendsAs,
         after_cursor: Option<i64>,
     ) -> Result<SendObservation, StoreError> {
-        self.read_delivery_snapshots_of(Some(&sender.sent_by()), after_cursor)
+        self.read_delivery_snapshots_of(&SendSelection::Sent(sender.sent_by()), after_cursor)
     }
     /// The deliveries of every sender.
     fn read_every_delivery_snapshot(
         &self,
         after_cursor: Option<i64>,
     ) -> Result<SendObservation, StoreError> {
-        self.read_delivery_snapshots_of(None, after_cursor)
+        self.read_delivery_snapshots_of(&SendSelection::Every, after_cursor)
     }
-    /// The deliveries of one sender, or of every sender with None.
+    /// The same selection and cursor semantics for streaming and direct reads.
     fn read_delivery_snapshots_of(
         &self,
-        sender: Option<&SentBy>,
+        selection: &SendSelection,
         after_cursor: Option<i64>,
     ) -> Result<SendObservation, StoreError>;
     fn read_message_delivery_snapshots(
         &self,
         after_cursor: Option<i64>,
-    ) -> Result<SendObservation, StoreError>;
+    ) -> Result<SendObservation, StoreError> {
+        self.read_delivery_snapshots_of(&SendSelection::Message, after_cursor)
+    }
     fn debug_snapshot(
         &self,
         address: &Address,
@@ -1698,11 +1692,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         let RequestBinding::Delivered(delivery_id) = binding.request_binding.clone() else {
             return Err(StoreError::StateInvariant);
         };
-        let Some(retained) = self
-            .retained_logical_requests()?
-            .into_iter()
-            .find(|value| value.entry.delivery_id == delivery_id)
-        else {
+        let Some(retained) = self.retained_logical_request(&delivery_id)? else {
             return Err(StoreError::StateInvariant);
         };
         if self.admission_answer_is_pending(&binding.request_id) {
@@ -2219,16 +2209,9 @@ impl RecordsLogicalDeliveries for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
             let retained = self
-                .retained_logical_requests()?
-                .into_iter()
-                .find(|retained| retained.entry.delivery_id == *input_delivery_id)
+                .retained_logical_request(input_delivery_id)?
                 .ok_or(StoreError::StateInvariant)?;
-            let original = match retained.entry.message {
-                Message::HardAbrupt(request)
-                | Message::MiddleAbrupt(request)
-                | Message::Soft(request) => request,
-            };
-            let answer = Message::Soft(match original {
+            let answer = Message::Soft(match retained.entry.message.request() {
                 Request::Task(_) => Request::Done(flow_ethos::DonePayload::Answered(
                     flow_ethos::DonePayload_Answered_Data {
                         request_id: snapshot.request_id.clone(),
@@ -3374,113 +3357,24 @@ impl RecordsLogicalDeliveries for FlowStore {
     }
     fn read_delivery_snapshots_of(
         &self,
-        sender: Option<&SentBy>,
+        selection: &SendSelection,
         after_cursor: Option<i64>,
     ) -> Result<SendObservation, StoreError> {
-        let _guard = self
-            .logical_deliveries
-            .write_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let current = self
+        // The identity is immutable and seeded on open. No mutable part of
+        // the observation is read outside the transaction.
+        let store_identity = self.store_identity()?;
+        let (delivery_cursor, delivery_snapshot_vector) = self
             .engine
-            .match_records(QueryPlan::all(self.logical_deliveries.current))?;
-        let events = self
-            .engine
-            .match_records(QueryPlan::all(self.logical_deliveries.events))?;
-        let counters = self.engine.match_records(QueryPlan::key(
-            self.logical_deliveries.counter,
-            RecordKey::new(COUNTER_KEY),
-        ))?;
-        let highwater = counters
-            .records()
-            .first()
-            .map(|counter| counter.next_cursor.0.saturating_sub(1))
-            .unwrap_or(0);
-        let mut snapshots: Vec<DeliverySnapshot> = if let Some(cursor) = after_cursor {
-            events
-                .records()
-                .iter()
-                .filter(|r| {
-                    r.delivery_snapshot.delivery_cursor > signal_flow::DeliveryCursor(cursor)
-                        && sender.is_none_or(|sender| &r.delivery_snapshot.sent_by == sender)
-                })
-                .map(|r| r.delivery_snapshot.clone())
-                .collect()
-        } else {
-            current
-                .records()
-                .iter()
-                .filter(|r| {
-                    r.archived_cursor.0.is_none()
-                        && sender.is_none_or(|sender| &r.delivery_snapshot.sent_by == sender)
-                })
-                .map(|r| r.delivery_snapshot.clone())
-                .collect()
-        };
-        snapshots.sort_by_key(|snapshot| snapshot.delivery_cursor);
+            .storage_reader()
+            .read(|read| {
+                self.logical_deliveries
+                    .observe(read, selection, after_cursor)
+            })
+            .map_err(sema_engine::Error::from)?;
         Ok(SendObservation {
-            store_identity: self.store_identity()?,
-            delivery_cursor: signal_flow::DeliveryCursor(highwater),
-            delivery_snapshot_vector: snapshots,
-        })
-    }
-    fn read_message_delivery_snapshots(
-        &self,
-        after_cursor: Option<i64>,
-    ) -> Result<SendObservation, StoreError> {
-        let _guard = self
-            .logical_deliveries
-            .write_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let current = self
-            .engine
-            .match_records(QueryPlan::all(self.logical_deliveries.current))?;
-        let events = self
-            .engine
-            .match_records(QueryPlan::all(self.logical_deliveries.events))?;
-        let counters = self.engine.match_records(QueryPlan::key(
-            self.logical_deliveries.counter,
-            RecordKey::new(COUNTER_KEY),
-        ))?;
-        let highwater = counters
-            .records()
-            .first()
-            .map(|counter| counter.next_cursor.0.saturating_sub(1))
-            .unwrap_or(0);
-        let admitted: std::collections::HashSet<_> = current
-            .records()
-            .iter()
-            .filter(|row| row.delivery_admission == DeliveryAdmission::Message)
-            .map(|row| row.delivery_snapshot.delivery_id)
-            .collect();
-        let mut snapshots: Vec<DeliverySnapshot> = if let Some(cursor) = after_cursor {
-            events
-                .records()
-                .iter()
-                .filter(|row| {
-                    row.delivery_snapshot.delivery_cursor > signal_flow::DeliveryCursor(cursor)
-                        && admitted.contains(&row.delivery_snapshot.delivery_id)
-                })
-                .map(|row| row.delivery_snapshot.clone())
-                .collect()
-        } else {
-            current
-                .records()
-                .iter()
-                .filter(|row| {
-                    row.archived_cursor.0.is_none()
-                        && row.delivery_admission == DeliveryAdmission::Message
-                })
-                .map(|row| row.delivery_snapshot.clone())
-                .collect()
-        };
-        snapshots.sort_by_key(|snapshot| snapshot.delivery_cursor);
-        Ok(SendObservation {
-            store_identity: self.store_identity()?,
-            delivery_cursor: signal_flow::DeliveryCursor(highwater),
-            delivery_snapshot_vector: snapshots,
+            store_identity,
+            delivery_cursor,
+            delivery_snapshot_vector,
         })
     }
 }

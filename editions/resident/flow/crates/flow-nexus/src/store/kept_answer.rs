@@ -115,10 +115,11 @@ impl RoutesAnswers for FlowStore {
         if self.pull_only_return(answered)?.is_some() {
             return Ok(AnswerRoute::PullOnly(binding));
         }
+        let Some(id) = binding.delivered() else {
+            return Ok(AnswerRoute::Unanswering);
+        };
         let sender = self
-            .retained_logical_requests()?
-            .into_iter()
-            .find(|retained| binding.delivered() == Some(&retained.entry.delivery_id))
+            .retained_logical_request(id)?
             .map(|retained| retained.entry.sent_by);
         Ok(match sender {
             Some(SentBy::Sender(address)) => AnswerRoute::To(address),

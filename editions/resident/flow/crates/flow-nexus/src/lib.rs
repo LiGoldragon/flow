@@ -1236,7 +1236,10 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         let observed = nexus.observation_sender(observe_sender).and_then(|sender| {
             nexus
                 .store
-                .read_logical_delivery_snapshots(&sender, None)
+                .read_logical_delivery_snapshots(
+                    &sender,
+                    observe_sender.delivery_cursor_option.map(|cursor| cursor.0),
+                )
                 .map_err(|error| {
                     Box::new(Output::Refused(signal_flow::Refusal::Store(
                         error.to_string(),
@@ -1257,12 +1260,12 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     // its opening frame once, as a read.
     fn observe_deliveries(
         &self,
-        _delivery_cursor_option: &Option<signal_flow::DeliveryCursor>,
+        delivery_cursor_option: &Option<signal_flow::DeliveryCursor>,
     ) -> Result<signal_flow::VisibleSendObservation, Output> {
         use crate::store::logical_delivery::RecordsLogicalDeliveries;
         self.nexus
             .store
-            .read_message_delivery_snapshots(None)
+            .read_message_delivery_snapshots(delivery_cursor_option.map(|cursor| cursor.0))
             .map(|observation| {
                 crate::message_projection::ProjectsSendObservation::visible_send_observation(
                     &observation,

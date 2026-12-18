@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.104.5"
+version.workspace = true
 build = "build.rs"
 edition.workspace = true
 [[bin]]

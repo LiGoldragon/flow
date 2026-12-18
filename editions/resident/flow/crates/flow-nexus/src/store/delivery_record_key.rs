@@ -13,6 +13,14 @@ impl KeysDeliveryRecord for flow_ethos::DeliveryId {
     }
 }
 
+// The event writer and the exclusive lower bound of a replay must use
+// exactly the same padding.
+impl KeysDeliveryRecord for signal_flow::DeliveryCursor {
+    fn record_key(&self) -> String {
+        format!("{:020}", self.0)
+    }
+}
+
 /// What a closed request's row is keyed by: the delivery it was bound to,
 /// by its record key; a reminder not yet sent, which has no delivery, by
 /// its request id under its own prefix. The key is only ever a key, never

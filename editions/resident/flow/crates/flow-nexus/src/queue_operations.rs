@@ -24,8 +24,8 @@ use crate::waking::{
     DrainsHeldSeats, HoldsWakingMetaflows, PushesAtPriority, RestsEndedAwake, SleepsAndWakesSeats,
 };
 use signal_flow::{
-    Address, AnswerRejection, ArchiveRejection, Message, Origin, Output, Priority, Process, Queue,
-    Refusal, Remind_Data, Request, RequestId, RequestRejection, SentBy, Unknown_Data, Warmth,
+    Address, AnswerRejection, ArchiveRejection, Origin, Output, Priority, Process, Queue, Refusal,
+    Remind_Data, RequestId, RequestRejection, SentBy, Unknown_Data, Warmth,
 };
 
 pub trait OperatesOnRequestsAndQueues {
@@ -175,15 +175,11 @@ impl EndsRequests for RunningNexus {
         let Some(delivery_id) = binding.delivered() else {
             return Err(RequestRejection::UnknownRequest);
         };
-        let retained = match self.store.retained_logical_requests() {
-            Ok(retained) => retained
-                .into_iter()
-                .find(|request| request.entry.delivery_id == *delivery_id),
-            Err(_) => return Err(RequestRejection::StoreRefused),
-        };
-        let Some(retained) = retained else {
-            return Err(RequestRejection::UnknownRequest);
-        };
+        let retained = self
+            .store
+            .retained_logical_request(delivery_id)
+            .map_err(|_| RequestRejection::StoreRefused)?
+            .ok_or(RequestRejection::UnknownRequest)?;
         use crate::store::unregistration::ParksUnregisteredSeats;
         let parked = self
             .store
@@ -278,24 +274,14 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         if binding.request_closure != RequestClosure::Open {
             return refused(RequestRejection::Closed);
         }
-        let task = match self.store.retained_logical_requests() {
-            Ok(retained) => retained.into_iter().any(|request| {
-                binding.delivered() == Some(&request.entry.delivery_id)
-                    && matches!(
-                        &request.entry.message,
-                        Message::HardAbrupt(Request::Task(_))
-                            | Message::MiddleAbrupt(Request::Task(_))
-                            | Message::Soft(Request::Task(_))
-                    )
-            }),
-            Err(_) => return refused(RequestRejection::StoreRefused),
-        };
-        if !task {
-            return refused(RequestRejection::NotTask);
-        }
         let Some(delivery_id) = binding.delivered() else {
             return refused(RequestRejection::NotTask);
         };
+        match self.store.retained_task_id(delivery_id) {
+            Ok(Some(_)) => {}
+            Ok(None) => return refused(RequestRejection::NotTask),
+            Err(_) => return refused(RequestRejection::StoreRefused),
+        }
         match self.store.close_reminder(&delivery_id.record_key()) {
             Ok(_) => Output::Silenced(request_id.clone()),
             Err(_) => refused(RequestRejection::StoreRefused),

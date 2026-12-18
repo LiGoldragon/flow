@@ -69,25 +69,17 @@ impl RemindsCallers for RunningNexus {
                     return;
                 }
             };
-            let retained = match self.store.retained_logical_requests() {
-                Ok(retained) => retained,
-                Err(error) => {
-                    eprintln!("flow-nexus: retained tasks unreadable: {error}");
-                    return;
-                }
-            };
             for reminder in due {
-                let Some(task) = retained.iter().find_map(|request| {
-                    if request.entry.delivery_id != reminder.delivery_id {
-                        return None;
+                let task = match self.store.retained_task_id(&reminder.delivery_id) {
+                    Ok(Some(task)) => task,
+                    Ok(None) => {
+                        eprintln!("flow-nexus: a reminder's retained task was unreadable");
+                        continue;
                     }
-                    let (Message::HardAbrupt(kind)
-                    | Message::MiddleAbrupt(kind)
-                    | Message::Soft(kind)) = &request.entry.message;
-                    matches!(kind, Request::Task(_)).then_some(&request.entry.request_id)
-                }) else {
-                    eprintln!("flow-nexus: a reminder's retained task was unreadable");
-                    continue;
+                    Err(error) => {
+                        eprintln!("flow-nexus: retained tasks unreadable: {error}");
+                        continue;
+                    }
                 };
                 // The text is read for each reminder, so a Configure that
                 // lands is used by the next one.
@@ -99,7 +91,7 @@ impl RemindsCallers for RunningNexus {
                     }
                 };
                 let recipient = self.store.recipient_name(&reminder.recipient.0);
-                let (sent, next) = reminder.advanced(task, now, &text, &recipient);
+                let (sent, next) = reminder.advanced(&task, now, &text, &recipient);
                 if let Some(sent) = sent {
                     let address = sent.address;
                     let message = Message::Soft(Request::Reminder(sent.reminder));

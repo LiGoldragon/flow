@@ -964,7 +964,7 @@ pub(crate) struct LogicalDeliveryDescriptors {
 pub(crate) trait DeclaresLogicalDeliveryTables {
     fn descriptors() -> LogicalDeliveryDescriptors;
     fn register(
-        engine: &mut Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
         descriptors: LogicalDeliveryDescriptors,
     ) -> Result<LogicalDeliveryTables, StoreError>;
 }
@@ -1023,7 +1023,7 @@ impl DeclaresLogicalDeliveryTables for LogicalDeliveryTables {
         }
     }
     fn register(
-        engine: &mut Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
         descriptors: LogicalDeliveryDescriptors,
     ) -> Result<LogicalDeliveryTables, StoreError> {
         Ok(LogicalDeliveryTables {

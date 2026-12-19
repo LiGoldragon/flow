@@ -6,6 +6,7 @@
 //! `metaflow_changes`. Nothing re-reads on a timer.
 
 use super::metaflow_declaration::{ReadsMetaflowDeclarations, StoredMetaMetaflowConfiguration};
+use super::writer_version::GatesDurableWriterOperations as _;
 use super::{
     AnnouncesLaunchChanges, FlowStore, LaunchChanges, ManagesMetaflowState, StoreError,
     StoredMetaflow,
@@ -66,13 +67,13 @@ impl WatchesMetaflows for FlowStore {
         });
         let rows: Arc<dyn SubscriptionSink<StoredMetaflow>> = sink.clone();
         self.engine
-            .subscribe(QueryPlan::all(self.metaflows), rows)?;
+            .subscribe_durably(QueryPlan::all(self.metaflows), rows)?;
         let declarations: Arc<dyn SubscriptionSink<StoredMetaMetaflowConfiguration>> = sink;
-        self.engine.subscribe(
+        self.engine.subscribe_durably(
             QueryPlan::all(self.meta_configuration_tables.metaflows),
             declarations,
         )?;
-        self.engine.subscribe(
+        self.engine.subscribe_durably(
             QueryPlan::all(self.current_seats),
             Arc::new(MetaflowChangeSink {
                 changes: self.launch_changes.clone(),
@@ -85,33 +86,33 @@ impl WatchesMetaflows for FlowStore {
     fn watch_native_rests(&self, changes: LaunchChanges) -> Result<(), StoreError> {
         let sink = Arc::new(MetaflowChangeSink { changes });
         self.engine
-            .subscribe(QueryPlan::all(self.flows), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.flows), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.metaflows), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.metaflows), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.current_seats), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.current_seats), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.metaflow_processes), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.metaflow_processes), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.seat_births), sink)?;
+            .subscribe_durably(QueryPlan::all(self.seat_births), sink)?;
         Ok(())
     }
 
     fn watch_codex_observations(&self, changes: LaunchChanges) -> Result<(), StoreError> {
         let sink = Arc::new(MetaflowChangeSink { changes });
         self.engine
-            .subscribe(QueryPlan::all(self.flows), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.flows), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.herdr_routes), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.herdr_routes), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.metaflows), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.metaflows), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.roles), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.roles), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.native_owner_proofs), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.native_owner_proofs), sink.clone())?;
         self.engine
-            .subscribe(QueryPlan::all(self.codex_responder_authority), sink.clone())?;
-        self.engine.subscribe(
+            .subscribe_durably(QueryPlan::all(self.codex_responder_authority), sink.clone())?;
+        self.engine.subscribe_durably(
             QueryPlan::all(self.meta_configuration_tables.socket_links),
             sink,
         )?;

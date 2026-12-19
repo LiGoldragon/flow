@@ -1364,7 +1364,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.104.5";
+        version = "0.105.0";
         edition = "2024";
         crateBin = [
           {
@@ -1454,7 +1454,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.104.5";
+        version = "0.105.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1633,7 +1633,7 @@ rec {
       };
       "flow-mcp" = rec {
         crateName = "flow-mcp";
-        version = "0.104.5";
+        version = "0.105.0";
         edition = "2024";
         crateBin = [
           {
@@ -1705,7 +1705,7 @@ rec {
       };
       "flow-mcp-signal" = rec {
         crateName = "flow-mcp-signal";
-        version = "0.12.0";
+        version = "0.13.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-mcp-signal; };
         libName = "flow_mcp_signal";
@@ -1784,7 +1784,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.104.5";
+        version = "0.105.0";
         edition = "2024";
         crateBin = [
           {
@@ -1865,7 +1865,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.104.5";
+        version = "0.105.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-native; };
         libName = "flow_native";
@@ -1879,7 +1879,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.104.5";
+        version = "0.105.0";
         edition = "2024";
         crateBin = [
           {
@@ -2153,7 +2153,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.104.5";
+        version = "0.105.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-place; };
         libName = "flow_place";
@@ -2702,7 +2702,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "0.154.0";
+        version = "0.155.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./meta-signal-flow; };
         libName = "meta_signal_flow";
@@ -4504,7 +4504,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "0.91.0";
+        version = "0.92.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./signal-flow; };
         libName = "signal_flow";

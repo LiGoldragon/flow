@@ -63,7 +63,7 @@ pub(crate) struct SendOutcomeDescriptors {
 pub(crate) trait DeclaresSendOutcomeTables {
     fn descriptors() -> SendOutcomeDescriptors;
     fn register(
-        engine: &mut Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
         descriptors: SendOutcomeDescriptors,
     ) -> Result<SendOutcomeTables, StoreError>;
 }
@@ -87,7 +87,7 @@ impl DeclaresSendOutcomeTables for SendOutcomeTables {
     }
 
     fn register(
-        engine: &mut Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
         descriptors: SendOutcomeDescriptors,
     ) -> Result<SendOutcomeTables, StoreError> {
         Ok(SendOutcomeTables {

@@ -168,7 +168,7 @@ pub(crate) type QueueDeliveryDescriptors = (
 pub(crate) trait DeclaresQueueDeliveryTables: Sized {
     fn descriptors() -> QueueDeliveryDescriptors;
     fn register(
-        engine: &mut Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
         descriptors: QueueDeliveryDescriptors,
     ) -> Result<Self, StoreError>;
 }
@@ -195,7 +195,7 @@ impl DeclaresQueueDeliveryTables for QueueDeliveryTables {
     }
 
     fn register(
-        engine: &mut Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
         descriptors: QueueDeliveryDescriptors,
     ) -> Result<Self, StoreError> {
         Ok(Self {

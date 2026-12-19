@@ -19,7 +19,7 @@ pub(crate) use crate::generated::memory::{
 };
 use meta_signal_flow::QueueEvidence;
 use sema_engine::{
-    AtomicCommit, Engine, EngineRecord, FamilyName, KeyRange, KeyRangeLimit, MemoryDefinition,
+    AtomicCommit, EngineRecord, FamilyName, KeyRange, KeyRangeLimit, MemoryDefinition,
     MemoryVersion, QueryPlan, RecordKey, SchemaHash, TableDescriptor, TableName, TableReference,
 };
 use signal_flow::{Address, DeliveryId};
@@ -180,11 +180,15 @@ pub(crate) struct AttemptMembershipTables {
 }
 
 pub(crate) trait DeclaresAttemptMembershipTables: Sized {
-    fn register(engine: &mut Engine) -> Result<Self, StoreError>;
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError>;
 }
 
 impl DeclaresAttemptMembershipTables for AttemptMembershipTables {
-    fn register(engine: &mut Engine) -> Result<Self, StoreError> {
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError> {
         Ok(Self {
             memberships: engine.register_table(TableDescriptor::new(
                 TableName::new(ATTEMPT_MEMBERSHIP_TABLE),

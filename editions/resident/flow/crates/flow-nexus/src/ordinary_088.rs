@@ -95,7 +95,7 @@ impl ProjectsOutput088 for current::Output {
                     HandoverPending, HandoverSuperseded, Down, TakenDown, TakeDownRejected,
                     StartedDry, SentSeveral, HandoverFileRefused,
                 ];
-                absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
+                absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused, Moved];
             ),
         )
     }

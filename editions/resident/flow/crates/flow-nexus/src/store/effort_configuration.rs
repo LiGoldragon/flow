@@ -11,8 +11,8 @@ use meta_signal_flow::{
     ModelEffortRange, OpusEffort, SolEffort, SonnetEffort, TerraEffort,
 };
 use sema_engine::{
-    Assertion, Engine, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan,
-    RecordKey, SchemaHash, TableDescriptor, TableName, TableReference,
+    Assertion, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
+    SchemaHash, TableDescriptor, TableName, TableReference,
 };
 use signal_flow::{Address, Model};
 
@@ -34,15 +34,22 @@ impl MemoryDefinition for StoredModelEffort {
     }
 }
 pub(crate) trait RegistersModelEfforts {
-    fn register(engine: &mut Engine) -> Result<TableReference<StoredModelEffort>, StoreError>;
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<TableReference<StoredModelEffort>, StoreError>;
 }
 impl RegistersModelEfforts for StoredModelEffort {
-    fn register(engine: &mut Engine) -> Result<TableReference<Self>, StoreError> {
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<TableReference<Self>, StoreError> {
         let table = engine.register_table(TableDescriptor::new(
             TableName::new(TABLE),
             FamilyName::new(FAMILY),
             Self::schema_hash(),
         ))?;
+        let Some(engine) = engine.initialization_engine() else {
+            return Ok(table);
+        };
         // Complete missing rows individually, so an interrupted initial upgrade
         // can resume without replacing any value already configured.
         for model in [
@@ -248,17 +255,22 @@ impl MemoryDefinition for StoredModelEffortChoices {
 
 pub(super) trait RegistersModelEffortChoices {
     fn register(
-        engine: &mut Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
     ) -> Result<TableReference<StoredModelEffortChoices>, StoreError>;
 }
 
 impl RegistersModelEffortChoices for StoredModelEffortChoices {
-    fn register(engine: &mut Engine) -> Result<TableReference<Self>, StoreError> {
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<TableReference<Self>, StoreError> {
         let table = engine.register_table(TableDescriptor::<Self>::new(
             TableName::new(CHOICES_TABLE),
             FamilyName::new(CHOICES_FAMILY),
             Self::schema_hash(),
         ))?;
+        let Some(engine) = engine.initialization_engine() else {
+            return Ok(table);
+        };
         let rows = engine.match_records(QueryPlan::all(table))?;
         // The seed is data built from Datom, not a fallback at readback.
         // It adds only missing choices and does not declare native models.

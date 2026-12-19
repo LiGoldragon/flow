@@ -239,6 +239,53 @@ impl WritesTestPlaceFile for PlaceName {
     }
 }
 
+/// The switch successor mode, declared beside this place's normal file.
+/// Its positional fields are the exact Matrix path and B's Curriculum socket.
+pub const SWITCH_SUCCESSOR_FILE: &str = "flow-nexus-switch-successor.datom";
+
+pub trait ReadsSuccessorPlace {
+    fn switch_successor(&self) -> Result<Option<crate::switch_process::SuccessorPlace>, String>;
+}
+
+impl ReadsSuccessorPlace for PlaceName {
+    fn switch_successor(&self) -> Result<Option<crate::switch_process::SuccessorPlace>, String> {
+        use crate::switch_process::{SuccessorPlace, ValidatesSuccessorPlace};
+        use datom_codec::{Actualizing, Budget, Potential};
+        use protos::ReaderBudget;
+        use translator::place_file::{
+            ConfigurationHome, LocatesConfigurationHome, LocatesPlaceFile,
+        };
+
+        let home = ConfigurationHome::of_process().map_err(|refusal| refusal.report())?;
+        let path = home
+            .place_file(&Self::nexus_name(), self)
+            .map_err(|refusal| refusal.report())?
+            .path
+            .with_file_name(SWITCH_SUCCESSOR_FILE);
+        let source = match std::fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        };
+        let mut budget = Budget {
+            remaining: 65_536,
+            reader: ReaderBudget::try_from(65_536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1_024,
+        };
+        let successor = Potential::<SuccessorPlace>::from(source)
+            .actualize(&mut budget)
+            .map_err(|error| format!("{}: invalid switch successor: {error:?}", path.display()))?;
+        if !successor.valid() {
+            return Err(format!(
+                "{}: expected an absolute Matrix path and an absolute Curriculum socket",
+                path.display()
+            ));
+        }
+        Ok(Some(successor))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

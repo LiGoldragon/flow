@@ -3,6 +3,7 @@
 //! snapshot nor a general store notification is a reason to retry an Address.
 use super::current_seat::{RecordsCurrentSeats, SeatDecision};
 use super::metaflow::SleepsMetaflows;
+use super::writer_version::GatesDurableWriterOperations as _;
 use super::{
     AnnouncesLaunchChanges, FlowStore, LaunchChanges, ManagesMetaflowState, ReadsFlowMemory,
     StoreError, StoredMetaflowLock,
@@ -195,10 +196,10 @@ impl RetriesRecipients for RunningNexus {
         });
         self.store
             .engine
-            .subscribe(QueryPlan::all(self.store.metaflow_locks), locks)?;
+            .subscribe_durably(QueryPlan::all(self.store.metaflow_locks), locks)?;
         self.store
             .engine
-            .subscribe(QueryPlan::all(self.store.current_seats), sink.clone())?;
+            .subscribe_durably(QueryPlan::all(self.store.current_seats), sink.clone())?;
         Ok(())
     }
     fn serve_recipient_retries(&self) {
@@ -270,7 +271,7 @@ mod tests {
         let store = FlowStore::open(&directory.path().join("flow.sema")).unwrap();
         store
             .engine
-            .subscribe(
+            .subscribe_durably(
                 QueryPlan::all(store.current_seats),
                 store.recipient_retries.clone(),
             )

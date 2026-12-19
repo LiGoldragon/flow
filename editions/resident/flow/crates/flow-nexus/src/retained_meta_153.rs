@@ -81,7 +81,7 @@ impl ProjectsMeta153Output for current::Output {
                         MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner,
                         RetiredClaudeStartSettled, RetiredClaudeStartRefused,
                     ];
-                    absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
+                    absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused, Sealed, Unsealed, Taken, Moved, SwitchRefused];
             ),
         )
     }

@@ -1,8 +1,8 @@
 //! Attribution for sessions owned by another Nexus; neither registration nor
 //! the return record is a local seat, lifecycle, or delivery destination.
 use super::{
-    Engine, EngineRecord, FamilyName, FlowStore, MemoryDefinition, MemoryVersion, QueryPlan,
-    RecordKey, SchemaHash, StoreError, TableDescriptor, TableName, TableReference,
+    EngineRecord, FamilyName, FlowStore, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
+    SchemaHash, StoreError, TableDescriptor, TableName, TableReference,
     writer_version::StampsWrites,
 };
 use crate::generated::memory::{CallerOnlyRegistration, CallerOnlyStanding, PullOnlyReturn};
@@ -50,11 +50,15 @@ pub(super) struct CallerOnlyTables {
 }
 
 pub(super) trait DeclaresCallerOnlyTables: Sized {
-    fn register(engine: &mut Engine) -> Result<Self, StoreError>;
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError>;
 }
 
 impl DeclaresCallerOnlyTables for CallerOnlyTables {
-    fn register(engine: &mut Engine) -> Result<Self, StoreError> {
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError> {
         Ok(Self {
             registrations: engine.register_table(TableDescriptor::new(
                 TableName::new(REGISTRATION_TABLE),

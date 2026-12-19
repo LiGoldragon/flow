@@ -649,6 +649,39 @@ reconciliation; it does not authorize a new start at an absent, Asleep, or
 explicitly Down address. Capsule admits its brief separately, only after it
 has confirmed the exact seat that Start names.
 
+### Switch two Seal-capable places
+
+The successor needs a separate Runtime and a place declaration. Beside its
+`flow-nexus.signal`, set `flow-nexus-switch-successor.datom` to the Datom
+`{ /path/to/incumbent-state/flow.sema /path/to/new-curriculum/curriculum.sock }`.
+Start the successor daemon at that place. It binds both sockets and does
+not acquire a writer or release a call unless its own Take is recorded.
+The second path is the successor's effective Curriculum peer, not the
+incumbent's route stored in its Matrix.
+
+1. On A's current meta socket, send `Seal./path/to/B/flow.sock`. Flow
+   closes admission, joins admitted operations and native producers, and
+   records Seal as its last Matrix write. The marker names the exact
+   SocketLinks to move. A retargets them while still holding its writer.
+   Require `Sealed.MatrixPath`; stragglers on A's current signals get
+   `Moved.SocketPath` without dispatch.
+2. On B's current meta socket, send `Take.MatrixPath`. B checks the
+   declared path and links. Its first write is Take on the same finalized
+   image. It keeps that writer, establishes its own observations and then
+   releases waiting calls. Absence of a native receipt is not permission
+   to send the submission again.
+3. If link movement was interrupted, repeat `Seal` for the same route
+   on A to finish it. Before sending Take, `Unseal` on A instead restores
+   the recorded links and resumes A. Once **any** Take has been sent,
+   never send Unseal; a lost reply does not prove a failed take. Settle
+   custody before retiring either place.
+
+Only an exact sealed incumbent may recover redb's allocator after an
+unclean death. Recovery proves the same audited Seal before and after
+the repair. A successor never repairs or uses a second Matrix. This
+switch does not cover a stock incumbent or clients speaking an
+unqualified earlier greeting.
+
 ### Offline cut preflight
 
 Do not boot the serving daemon on populated incumbent Memory merely to check

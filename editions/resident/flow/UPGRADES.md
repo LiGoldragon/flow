@@ -1,3 +1,18 @@
+# Flow 0.105.0: transfer a running Matrix from Seal to Take
+
+Adds one custody family to the resident Matrix and current ordinary 0.92.0,
+meta 0.155.0 and tagged 0.13.0 signals. A closes admission and joins its
+producers before the final Seal, moves the recorded SocketLinks, and
+continues answering stragglers with Moved. A declared B starts passively;
+its first write on that exact image is Take, and it retains the writer.
+Only B with its own durable Take can resume as successor. No native
+session is reopened for the switch and unseen deliveries are not resent.
+
+An unmarked 0.104 Matrix still enters the usual backed-up upgrade; a
+marked Matrix can only be served by its authenticated place. No stock
+switch is provided. See **Switch two Seal-capable places** for the
+procedure and the pre-Take Unseal boundary.
+
 # Flow 0.104.5: verify matched Curriculum startup receipts
 
 Flow uses Curriculum's greeted ordinary 0.16.0 edge for launch context. The

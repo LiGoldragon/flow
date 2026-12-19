@@ -1,27 +1,14 @@
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
 use flow_nexus::place::{
     FindsFlowPlace, LaysOutPlace, PlaceName, ReadsFixedMcpPair, ReadsNativePromptReceiptWait,
-    ReadsStoreBackupDirectory, ReportsPlaceRefusal,
+    ReadsStoreBackupDirectory, ReadsSuccessorPlace, ReportsPlaceRefusal,
 };
-use flow_nexus::placed_socket::{PlacedSocket, PlacesSocket};
-use flow_nexus::store::recipient_retries::RetriesRecipients;
-use flow_nexus::store_backup::{BacksUpStore, BuildsStoreBackup, StoreBackup, StoreBackupRefusal};
-use flow_nexus::{
-    AnnouncesReadiness, OpensRunningNexus, Readiness, ReportsDisputedClaims, RunningNexus,
-    ServesMeta, ServesOrdinary, StopsNexus, TerminationSignals, WatchesTerminationSignals,
-    launching::{ReconcilesInterruptedLaunches, ReportsIgnoredFlowTool, SweepsLaunchLeftovers},
-    send_tool::ServesSendTool,
-    store::StoreError,
-    store::delivery_retirement::SettlesRetiredDeliveries,
-    waking::SleepsAndWakesSeats,
-};
+use flow_nexus::store::StoreError;
+use flow_nexus::store_backup::{BuildsStoreBackup, StoreBackup};
+use flow_nexus::switch_process::{FlowProcess, ProcessFailure, ServesFlowProcess};
+use flow_nexus::{TerminationSignals, WatchesTerminationSignals};
 use protos::{Compactable, Protosizable, ReaderBudget};
-use std::{
-    fs,
-    path::Path,
-    process::ExitCode,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::{path::Path, process::ExitCode};
 
 /// `--version` is the only command that runs without a place name.
 trait AnswersVersion {
@@ -129,159 +116,46 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The store is copied before any open that could upgrade it in place.
-    let store_backup = match (
-        place_name.store_backup_directory(),
-        place_name.store_backup_directory_file(),
-    ) {
-        (Ok(directory), Ok(declaration)) => StoreBackup::new(place.store(), directory, declaration),
-        (Err(error), _) | (_, Err(error)) => {
+    let successor = match place_name.switch_successor() {
+        Ok(successor) => successor,
+        Err(error) => {
             eprintln!("flow-nexus: {error}");
             return ExitCode::FAILURE;
         }
     };
-    match store_backup.back_up_before_upgrade() {
-        Ok(()) => {}
-        Err(StoreBackupRefusal::Unread(StoreError::UnrecognizedMemory { path, reason })) => {
-            StartupRefusal::report_unrecognized_store(&path, &reason);
-            return ExitCode::FAILURE;
+    let backup = if successor.is_some() {
+        None
+    } else {
+        match (
+            place_name.store_backup_directory(),
+            place_name.store_backup_directory_file(),
+        ) {
+            (Ok(directory), Ok(declaration)) => {
+                Some(StoreBackup::new(place.store(), directory, declaration))
+            }
+            (Err(error), _) | (_, Err(error)) => {
+                eprintln!("flow-nexus: {error}");
+                return ExitCode::FAILURE;
+            }
         }
-        Err(refusal) => {
-            eprintln!("flow-nexus: {refusal}");
-            return ExitCode::FAILURE;
-        }
-    }
-    let nexus = match RunningNexus::open_serving(&place, receipt_wait, fixed_mcp_pair) {
-        Ok(nexus) => nexus,
-        Err(StoreError::UnrecognizedMemory { path, reason }) => {
+    };
+    match FlowProcess::run(
+        place,
+        receipt_wait,
+        fixed_mcp_pair,
+        successor,
+        backup,
+        &signals,
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(ProcessFailure::Store(StoreError::UnrecognizedMemory { path, reason })) => {
             StartupRefusal::report_unrecognized_store(&path, &reason);
-            return ExitCode::FAILURE;
+            ExitCode::FAILURE
         }
         Err(error) => {
-            eprintln!("flow-nexus: store {}: {error}", place.store().display());
-            return ExitCode::FAILURE;
+            eprintln!("flow-nexus: {error}");
+            ExitCode::FAILURE
         }
-    };
-    let ordinary = place.ordinary_socket();
-    let meta = place.meta_socket();
-    let ordinary = ordinary.as_path();
-    let meta = meta.as_path();
-    let sockets = [ordinary, meta];
-    let failed = AtomicBool::new(false);
-    let serve = |surface: &str, socket: &Path, served: Result<(), String>| {
-        if let Err(error) = served {
-            eprintln!("flow-nexus: {surface} socket {}: {error}", socket.display());
-            failed.store(true, Ordering::SeqCst);
-            nexus.stop(&sockets);
-        }
-    };
-    // Both sockets are placed, each at its name only once it listens,
-    // before anything is served, and readiness is announced only once they
-    // are: a unit ordered after this one, or a peer that saw a name moved
-    // in, finds both listening.
-    if let Err(error) = nexus.watch_recipient_retries() {
-        eprintln!("flow-nexus: could not observe recipient retry events: {error}");
-        return ExitCode::FAILURE;
-    }
-    if let Err(error) = nexus.watch_delivery_retirements() {
-        eprintln!("flow-nexus: could not observe retired delivery seats: {error}");
-        return ExitCode::FAILURE;
-    }
-    let bound = |socket: &Path| {
-        PlacedSocket::at(socket)
-            .and_then(|placed| placed.claim())
-            .inspect_err(|error| eprintln!("flow-nexus: {error}"))
-    };
-    let Ok(ordinary_listener) = bound(ordinary) else {
-        return ExitCode::FAILURE;
-    };
-    let Ok(meta_listener) = bound(meta) else {
-        drop(ordinary_listener);
-        let _ = fs::remove_file(ordinary);
-        return ExitCode::FAILURE;
-    };
-    // A Codex launch the last Nexus left mid-way, its first turn perhaps
-    // pending on a send call, is refused and settled before anything is
-    // served.
-    if let Err(error) = flow_nexus::seat_observation::ObservesCurrentSeats::observe_takeover(&nexus)
-    {
-        eprintln!("flow-nexus: takeover observation was not committed: {error}");
-        return ExitCode::FAILURE;
-    }
-    nexus.reconcile_interrupted_launches();
-    nexus.sweep_launch_leftovers();
-    nexus.report_ignored_flow_tool();
-    if let Err(error) = Readiness::announce_ready() {
-        eprintln!("flow-nexus: readiness not announced: {error}");
-    }
-    // Every thread borrows the Nexus inside this scope, so when a stop has
-    // ended them all the Nexus drops here and its store closes cleanly.
-    std::thread::scope(|scope| {
-        scope.spawn(|| nexus.report_disputed_claims());
-        let retries = &nexus;
-        scope.spawn(move || retries.serve_recipient_retries());
-        let routes = &nexus;
-        scope.spawn(move || flow_nexus::seat_routes::ServesBoundRoutes::serve_bound_routes(routes));
-        // One connection per live Codex thread answers its send-tool calls.
-        let send_tool_nexus = &nexus;
-        scope.spawn(move || send_tool_nexus.serve_send_tool(scope));
-        // A different connection observes attached threads without enrolling
-        // them as send-tool responders or resuming them.
-        let observing_nexus = &nexus;
-        scope.spawn(move || {
-            use flow_nexus::codex_observation::ServesCodexObservations;
-            observing_nexus.serve_codex_observations(scope);
-        });
-        // One reap worker per pending reap whose pane step is owed takes the
-        // reap's Herdr steps outside the dispatch gate.
-        let reap_nexus = &nexus;
-        scope.spawn(move || {
-            use flow_nexus::reaping::ServesReapedPaneWatches;
-            reap_nexus.serve_reaped_pane_watches(scope)
-        });
-        let rest_nexus = &nexus;
-        scope.spawn(move || {
-            use flow_nexus::rest_watching::ServesRestObservations;
-            rest_nexus.serve_rest_observations(scope);
-        });
-        // Work the last Nexus owed is taken up while the sockets serve:
-        // queued deliveries are reconciled, every successor owed is started
-        // or resumed, and every metaflow due a wake is woken.
-        scope.spawn(|| {
-            if let Err(error) = nexus.settle_stranded_deliveries() {
-                eprintln!("flow-nexus: startup retired delivery settlement failed: {error}");
-            }
-            nexus.recover_wakes();
-            nexus.settle_delivery_retirements();
-        });
-        // Reminders held in Memory are sent as they fall due.
-        scope.spawn(|| {
-            use flow_nexus::reminding::RemindsCallers;
-            nexus.keep_reminding()
-        });
-        scope.spawn(|| {
-            use flow_nexus::heartbeat::RunsHeartbeat;
-            nexus.keep_heartbeating()
-        });
-        scope.spawn(|| {
-            if signals.watch(&nexus.stopping) {
-                nexus.stop(&sockets);
-            }
-        });
-        scope.spawn(|| {
-            serve(
-                "ordinary",
-                ordinary,
-                nexus.serve_ordinary_on(ordinary_listener, ordinary),
-            )
-        });
-        serve("meta", meta, nexus.serve_meta_on(meta_listener, meta));
-    });
-    drop(nexus);
-    if failed.load(Ordering::SeqCst) {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
     }
 }
 

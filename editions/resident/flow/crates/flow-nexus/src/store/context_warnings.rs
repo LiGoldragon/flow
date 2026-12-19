@@ -29,7 +29,10 @@ pub(crate) struct ContextWarningConfigurationTables {
 }
 
 pub(crate) trait RegistersContextWarningConfiguration: Sized {
-    fn register(engine: &mut Engine, origin: HookConfigurationOrigin) -> Result<Self, StoreError>;
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+        origin: HookConfigurationOrigin,
+    ) -> Result<Self, StoreError>;
 }
 
 pub(crate) trait ReadsContextWarningConfiguration {
@@ -143,9 +146,15 @@ impl DescribesWarningRecord for ContextWarningProgress {
 }
 
 impl RegistersContextWarningConfiguration for ContextWarningConfigurationTables {
-    fn register(engine: &mut Engine, origin: HookConfigurationOrigin) -> Result<Self, StoreError> {
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+        origin: HookConfigurationOrigin,
+    ) -> Result<Self, StoreError> {
         let policies = engine.register_table(StoredContextWarningPolicy::descriptor())?;
         let hooks = engine.register_table(StoredHarnessHookEvents::descriptor())?;
+        let Some(engine) = engine.initialization_engine() else {
+            return Ok(Self { policies, hooks });
+        };
         if engine
             .match_records(QueryPlan::all(hooks))?
             .records()

@@ -12,6 +12,14 @@ extern crate alloc;
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Session(pub alloc::string::String);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct SocketPath(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct MatrixPath(pub alloc::string::String);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct MissingHandover {
@@ -1970,6 +1978,9 @@ pub enum Input {
     InspectMissingHandover(flow_ethos::Address),
     SettleMissingHandover(MissingHandover),
     SettleRetiredClaudeStart(RetiredClaudeStart),
+    Seal(SocketPath),
+    Unseal,
+    Take(MatrixPath),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2152,6 +2163,15 @@ pub struct Readdressed_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum SwitchRefused_Data {
+    NotSealed,
+    TakenAlready,
+    TakeUncertain,
+    LinksUnmoved,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Output {
     Configuration(ConfigurationSnapshot),
     ModelEffortInspected(ModelEffortRange),
@@ -2237,6 +2257,11 @@ pub enum Output {
     ForgetHandoverOwner(signal_flow::FlowId),
     RetiredClaudeStartSettled(RetiredClaudeStart),
     RetiredClaudeStartRefused(RetiredClaudeStartRefusal),
+    Sealed(MatrixPath),
+    Unsealed,
+    Taken,
+    Moved(SocketPath),
+    SwitchRefused(SwitchRefused_Data),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2424,6 +2449,15 @@ pub trait Answering {
         &self,
         retired_claude_start: &RetiredClaudeStart,
     ) -> core::result::Result<ReadEventsRejected_Data, Output>;
+    fn seal(
+        &self,
+        socket_path: &SocketPath,
+    ) -> core::result::Result<ReadQueueDeliveriesRejected_Data, Output>;
+    fn unseal(&self) -> core::result::Result<(), Output>;
+    fn take(
+        &self,
+        matrix_path: &MatrixPath,
+    ) -> core::result::Result<StoreFailure, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -2672,6 +2706,24 @@ impl Answerable for Input {
                 nexus
                     .settle_retired_claude_start(carried)
                     .map_or_else(|refusal| refusal, Output::ReadEventsRejected)
+            }
+            Input::Seal(carried) => {
+                nexus
+                    .seal(carried)
+                    .map_or_else(|refusal| refusal, Output::ReadQueueDeliveriesRejected)
+            }
+            Input::Unseal => {
+                nexus
+                    .unseal()
+                    .map_or_else(
+                        |refusal| refusal,
+                        |()| Output::ReadSendOutcomesRejected,
+                    )
+            }
+            Input::Take(carried) => {
+                nexus
+                    .take(carried)
+                    .map_or_else(|refusal| refusal, Output::ObserveLegacyArchiveRejected)
             }
         }
     }

@@ -180,7 +180,7 @@ impl StampsWriterForTest for FlowStore {
 pub(crate) struct WritingEngine {
     engine: Engine,
     identity: Option<TableReference<FlowStoreState>>,
-    writes: Mutex<()>,
+    writes: Mutex<WriterGate>,
 }
 
 impl std::ops::Deref for WritingEngine {
@@ -233,7 +233,7 @@ impl StampsWrites for WritingEngine {
         Self {
             engine,
             identity,
-            writes: Mutex::new(()),
+            writes: Mutex::new(WriterGate::Open),
         }
     }
 
@@ -268,7 +268,7 @@ impl StampsWrites for WritingEngine {
         &self,
         commit: sema_engine::AtomicCommit,
     ) -> sema_engine::Result<sema_engine::AtomicCommitReceipt> {
-        let _write = self.writes.lock().unwrap_or_else(|p| p.into_inner());
+        let _write = self.write_gate()?;
         let commit = match (commit.operation_count(), self.pending_stamp()?) {
             (0, _) | (_, None) => commit,
             (_, Some((table, state))) => commit.mutate(table, state),
@@ -283,7 +283,7 @@ impl StampsWrites for WritingEngine {
         // This commit already carries its counter and package writer as one
         // record. The pending FlowId assertion protects the counter against
         // another reservation that read the same number.
-        let _write = self.writes.lock().unwrap_or_else(|p| p.into_inner());
+        let _write = self.write_gate()?;
         self.engine.commit_atomic(commit)
     }
 
@@ -293,7 +293,7 @@ impl StampsWrites for WritingEngine {
         T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
             + for<'a> rkyv::bytecheck::CheckBytes<ArchivedCheck<'a>>,
     {
-        let _write = self.writes.lock().unwrap_or_else(|p| p.into_inner());
+        let _write = self.write_gate()?;
         if let Some((state, writer)) = self.pending_stamp()? {
             self.engine.commit_atomic(
                 self.engine
@@ -313,7 +313,7 @@ impl StampsWrites for WritingEngine {
         T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
             + for<'a> rkyv::bytecheck::CheckBytes<ArchivedCheck<'a>>,
     {
-        let _write = self.writes.lock().unwrap_or_else(|p| p.into_inner());
+        let _write = self.write_gate()?;
         if let Some((state, writer)) = self.pending_stamp()? {
             if &mutation.record().record_key() != mutation.key() {
                 return Err(sema_engine::Error::RecordNotFound {
@@ -339,7 +339,7 @@ impl StampsWrites for WritingEngine {
         T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
             + for<'a> rkyv::bytecheck::CheckBytes<ArchivedCheck<'a>>,
     {
-        let _write = self.writes.lock().unwrap_or_else(|p| p.into_inner());
+        let _write = self.write_gate()?;
         if let Some((state, writer)) = self.pending_stamp()? {
             self.engine.commit_atomic(
                 self.engine
@@ -351,5 +351,77 @@ impl StampsWrites for WritingEngine {
             self.engine.retract(retraction)?;
         }
         Ok(())
+    }
+}
+
+enum WriterGate {
+    Open,
+    Sealed,
+}
+
+trait OpensWriterGate {
+    fn write_gate(&self) -> sema_engine::Result<std::sync::MutexGuard<'_, WriterGate>>;
+}
+
+impl OpensWriterGate for WritingEngine {
+    fn write_gate(&self) -> sema_engine::Result<std::sync::MutexGuard<'_, WriterGate>> {
+        let gate = self
+            .writes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match *gate {
+            WriterGate::Open => Ok(gate),
+            WriterGate::Sealed => Err(sema_engine::Error::Sema(sema::Error::Io(
+                std::io::Error::other(StoreError::SwitchWriterFenced),
+            ))),
+        }
+    }
+}
+
+pub(super) trait GatesDurableWriterOperations {
+    fn commit_final<Proof>(
+        &self,
+        prepare: impl FnOnce(&Engine) -> Result<(Proof, sema_engine::AtomicCommit), StoreError>,
+    ) -> Result<(Proof, sema_engine::AtomicCommitReceipt), StoreError>;
+
+    fn subscribe_durably<T>(
+        &self,
+        plan: QueryPlan<T>,
+        sink: Arc<dyn sema_engine::SubscriptionSink<T>>,
+    ) -> sema_engine::Result<sema_engine::SubscriptionReceipt<T>>
+    where
+        T: sema_engine::EngineStoredRecord + Send + Sync + 'static,
+        T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+            + for<'a> rkyv::bytecheck::CheckBytes<ArchivedCheck<'a>>;
+}
+
+impl GatesDurableWriterOperations for WritingEngine {
+    fn commit_final<Proof>(
+        &self,
+        prepare: impl FnOnce(&Engine) -> Result<(Proof, sema_engine::AtomicCommit), StoreError>,
+    ) -> Result<(Proof, sema_engine::AtomicCommitReceipt), StoreError> {
+        let mut gate = self.write_gate()?;
+        let (proof, commit) = prepare(&self.engine)?;
+        let commit = match self.pending_stamp()? {
+            None => commit,
+            Some((table, state)) => commit.mutate(table, state),
+        };
+        // Even an ambiguous commit must not be followed by another A write.
+        *gate = WriterGate::Sealed;
+        Ok((proof, self.engine.commit_atomic(commit)?))
+    }
+
+    fn subscribe_durably<T>(
+        &self,
+        plan: QueryPlan<T>,
+        sink: Arc<dyn sema_engine::SubscriptionSink<T>>,
+    ) -> sema_engine::Result<sema_engine::SubscriptionReceipt<T>>
+    where
+        T: sema_engine::EngineStoredRecord + Send + Sync + 'static,
+        T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+            + for<'a> rkyv::bytecheck::CheckBytes<ArchivedCheck<'a>>,
+    {
+        let _write = self.write_gate()?;
+        self.engine.subscribe(plan, sink)
     }
 }

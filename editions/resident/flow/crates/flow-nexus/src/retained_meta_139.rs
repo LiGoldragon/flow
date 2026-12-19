@@ -133,7 +133,7 @@ impl ProjectsMeta139Output for current::Output {
                     DeliveryFacultyUnknown, CallerOnlyAdmitted, CallerOnlyRemoved,
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered,
                 ];
-                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused, HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
+                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner, RetiredClaudeStartSettled, RetiredClaudeStartRefused, HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused, Sealed, Unsealed, Taken, Moved, SwitchRefused];
             ),
         )
     }

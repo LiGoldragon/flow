@@ -1,5 +1,5 @@
-//! A new launch publishes the stable path. Register alone can retarget an
-//! existing link, and neither operation changes the running harness.
+//! A launch publishes the stable path. Register and an owner switch can
+//! retarget it without changing the running harness.
 use crate::generated::{emission::FixedMcpPair, memory::VisitorRegistration};
 use flow_ethos::{FlowId, socket_link::NamesSocketLink};
 use std::{
@@ -690,6 +690,108 @@ impl NamesFixtureFixedMcpPair for Path {
             current: Current(at("flow", "current.sock")),
             next: Next(at("flow-next", "next.sock")),
         }
+    }
+}
+
+pub(crate) trait FindsSwitchLinks {
+    fn switch_link_paths(&self, incumbent: &Path) -> io::Result<Vec<String>>;
+}
+
+impl FindsSwitchLinks for LaunchSockets {
+    fn switch_link_paths(&self, incumbent: &Path) -> io::Result<Vec<String>> {
+        let Some(directory) = &self.directory else {
+            return Ok(Vec::new());
+        };
+        let entries = match fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let mut paths = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".sock")) else {
+                continue;
+            };
+            if !entry.file_type()?.is_symlink()
+                || FlowId(id.to_owned()).socket_link_in(directory).as_ref() != Some(&path)
+                || fs::read_link(&path)? != incumbent
+            {
+                continue;
+            }
+            paths.push(path.into_os_string().into_string().map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "SocketLink path is not UTF-8")
+            })?);
+        }
+        paths.sort();
+        Ok(paths)
+    }
+}
+
+pub(crate) trait MovesSwitchLinks {
+    fn to_successor(&self) -> io::Result<()>;
+    fn to_incumbent(&self) -> io::Result<()>;
+    fn all_at_successor(&self) -> io::Result<bool>;
+}
+
+trait MovesExactLinks {
+    fn move_between(&self, other: &Path, receiving: &Path) -> io::Result<()>;
+}
+
+impl MovesExactLinks for [String] {
+    fn move_between(&self, other: &Path, receiving: &Path) -> io::Result<()> {
+        for path in self.iter().map(PathBuf::from) {
+            let target = fs::read_link(&path)?;
+            if target == other {
+                ExistingSocketLink { path, target }.retarget(receiving)?;
+            } else if target != receiving {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "SocketLink {} no longer names either switch place",
+                        path.display()
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl MovesSwitchLinks for crate::store::switch::SealedHandoff {
+    fn to_successor(&self) -> io::Result<()> {
+        self.link_paths.move_between(
+            Path::new(&self.incumbent_socket),
+            Path::new(&self.successor_socket),
+        )
+    }
+
+    fn to_incumbent(&self) -> io::Result<()> {
+        self.link_paths.move_between(
+            Path::new(&self.successor_socket),
+            Path::new(&self.incumbent_socket),
+        )
+    }
+
+    fn all_at_successor(&self) -> io::Result<bool> {
+        for path in &self.link_paths {
+            match fs::read_link(path) {
+                Ok(target) if target == Path::new(&self.successor_socket) => (),
+                Ok(_) => return Ok(false),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
+                    ) =>
+                {
+                    return Ok(false);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(true)
     }
 }
 

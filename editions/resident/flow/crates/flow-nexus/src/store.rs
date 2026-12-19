@@ -120,7 +120,14 @@ pub(crate) mod writer_version;
 use writer_version::{
     CURRENT_STATE, NamesMatrixFormat, OLD_STATE, StampsWrites, VersionsState, WritingEngine,
 };
+mod running_tables;
 mod staged_open;
+pub mod switch;
+pub use running_tables::RegistersStoreTables;
+use switch::{
+    DescribesCustodyRecord, FinishesRunningTables, MatrixFile, OpenInitialization, OpenedMatrix,
+    PinsMatrixFile, ReadsSwitchRecords, RunningOpen, RunningTables, SwitchRecord,
+};
 pub(crate) mod successor;
 pub(crate) mod successor_upgrade;
 pub(crate) mod transitions;
@@ -403,6 +410,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
+    switch::TABLE,
     "flow_nexus_flows",
     "flow_nexus_state",
     "flow_nexus_metaflows",
@@ -1936,6 +1944,22 @@ impl AnnouncesLaunchChanges for LaunchChanges {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("use the recorded Switch owner to open this Matrix")]
+    SwitchAuthorityRequired,
+    #[error("this Matrix handoff is not sealed")]
+    SwitchNotSealed,
+    #[error("the successor has already Taken this sealed Matrix")]
+    SwitchTakenAlready,
+    #[error("the Matrix does not prove whether Take committed")]
+    SwitchTakeUncertain,
+    #[error("the Matrix or local socket differs from the recorded Switch place")]
+    SwitchPlaceMismatch,
+    #[error("the Matrix writer is fenced by Seal")]
+    SwitchWriterFenced,
+    #[error("Switch Matrix image: {0}")]
+    SwitchImage(String),
+    #[error("the recorded Switch links have not all moved to the successor")]
+    SwitchLinksUnmoved,
     #[error("sema-engine operation failed: {0}")]
     Engine(#[from] sema_engine::Error),
     #[error("Codex binding view: {0}")]
@@ -2083,11 +2107,17 @@ pub(crate) struct MetaConfigurationTables {
 }
 
 trait RegistersMetaConfigurationTables: Sized {
-    fn register(engine: &mut Engine, origin: HookConfigurationOrigin) -> Result<Self, StoreError>;
+    fn register(
+        engine: &mut impl RegistersStoreTables,
+        origin: HookConfigurationOrigin,
+    ) -> Result<Self, StoreError>;
 }
 
 impl RegistersMetaConfigurationTables for MetaConfigurationTables {
-    fn register(engine: &mut Engine, origin: HookConfigurationOrigin) -> Result<Self, StoreError> {
+    fn register(
+        engine: &mut impl RegistersStoreTables,
+        origin: HookConfigurationOrigin,
+    ) -> Result<Self, StoreError> {
         let nexus = engine.register_table(StoredMetaNexusConfiguration::descriptor())?;
         Ok(Self {
             context_warnings: ContextWarningConfigurationTables::register(engine, origin)?,
@@ -2144,6 +2174,8 @@ pub struct FlowStore {
     codex_bindings: Option<Mutex<codex_bindings::CodexBindingView>>,
     disputed_claims: std::collections::BTreeMap<String, Vec<Address>>,
     engine: WritingEngine,
+    matrix_file: Option<Arc<MatrixFile>>,
+    switch_custody: TableReference<SwitchRecord>,
     native_owner_environment_reader: Arc<dyn ReadsNativeOwnerEnvironment>,
     request_id_drawer: Arc<dyn logical_delivery::DrawsRequestId>,
     flows: TableReference<FlowRecord>,
@@ -2679,6 +2711,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
+        engine.reject_marked()?;
         // A running store 0.78 or 0.79 wrote is upgraded here as it is on the
         // running open: stamped 0.80, it would otherwise be refused at its old
         // identities.
@@ -3159,8 +3192,30 @@ impl OpensFlowStore for FlowStore {
     }
 
     fn open_configured_in_place(path: &Path) -> Result<Self, StoreError> {
+        if !path.is_absolute() || path.file_name().is_none() {
+            return Err(StoreError::InvalidStorePath);
+        }
+        if !path.exists() {
+            return Err(StoreError::NotConfigured);
+        }
+        let file = MatrixFile::open(path)?;
         FlowStore::recognize_flow_memory_era(path)?.ok_or(StoreError::NotConfigured)?;
+        file.verify_at(path)?;
+        Self::open_running(RunningOpen::Normal(file))
+    }
 
+    fn open_seeded(path: &Path, defaults: &DefaultConfiguration) -> Result<Self, StoreError> {
+        Self::open_seeded_store(path, defaults)
+    }
+}
+
+trait OpensRunningMatrix: Sized {
+    fn open_running(open: RunningOpen) -> Result<Self, StoreError>;
+    fn open_seeded_store(path: &Path, defaults: &DefaultConfiguration) -> Result<Self, StoreError>;
+}
+
+impl OpensRunningMatrix for FlowStore {
+    fn open_running(open: RunningOpen) -> Result<Self, StoreError> {
         let flows_descriptor = TableDescriptor::<FlowRecord>::new(
             FLOW_TABLE_NAME,
             FamilyName::new("flow-nexus-flow"),
@@ -3267,7 +3322,9 @@ impl OpensFlowStore for FlowStore {
             <FlowStore as harness_reset::DescribesHarnessResetTables>::harness_reset_descriptor();
         let seat_birth_descriptor =
             <FlowStore as harness_reset::DescribesHarnessResetTables>::seat_birth_descriptor();
-        let mut engine_open = EngineOpen::new(path, SchemaVersion::new(FLOW_SCHEMA_VERSION))
+        let mut tables = match open {
+            RunningOpen::Normal(file) => {
+                let mut engine_open = EngineOpen::new(file.pinned_path(), SchemaVersion::new(FLOW_SCHEMA_VERSION))
                 .with_family(&state_descriptor)
                 .with_family(&flows_descriptor)
                 .with_family(&native_owner_proofs_descriptor)
@@ -3325,139 +3382,155 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&harness_reset_descriptor)
                 .with_family(&seat_birth_descriptor)
                 .with_family(&<handover::HandoverMemory as handover::DescribesHandoverTable>::descriptor());
-        engine_open = engine_open
-            .with_family(&logical_delivery_descriptors.request_ids)
-            .with_family(&logical_delivery_descriptors.deliver_calls)
-            .with_family(&logical_delivery_descriptors.store_identity)
-            .with_family(&request_policy_descriptor);
-        let mut engine = Engine::open(engine_open)?;
-        // What 0.78 and 0.79 stored is upgraded before anything is registered.
-        <FlowStore as feature_name_upgrade::UpgradesBeforeFeatureNames>::upgrade_before_feature_names(
+                engine_open = engine_open
+                    .with_family(&logical_delivery_descriptors.request_ids)
+                    .with_family(&logical_delivery_descriptors.deliver_calls)
+                    .with_family(&logical_delivery_descriptors.store_identity)
+                    .with_family(&request_policy_descriptor);
+                let mut engine = Engine::open(engine_open)?;
+                engine.reject_marked()?;
+                // What 0.78 and 0.79 stored is upgraded before anything is registered.
+                <FlowStore as feature_name_upgrade::UpgradesBeforeFeatureNames>::upgrade_before_feature_names(
             &mut engine,
         )?;
-        <FlowStore as registration_role_upgrade::UpgradesBeforeRegistrationRole>::upgrade_before_registration_role(
+                <FlowStore as registration_role_upgrade::UpgradesBeforeRegistrationRole>::upgrade_before_registration_role(
             &mut engine,
         )?;
-        <FlowStore as refusal_shape_upgrade::UpgradesBeforeRefusalShape>::upgrade_before_refusal_shape(
+                <FlowStore as refusal_shape_upgrade::UpgradesBeforeRefusalShape>::upgrade_before_refusal_shape(
             &mut engine,
         )?;
-        <FlowStore as faculty_struct_upgrade::UpgradesBeforeFacultyStruct>::upgrade_before_faculty_struct(
+                <FlowStore as faculty_struct_upgrade::UpgradesBeforeFacultyStruct>::upgrade_before_faculty_struct(
             &mut engine,
         )?;
-        let flows = engine.register_table(flows_descriptor)?;
-        let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
-        let codex_responder_authority = engine.register_table(responder_authority_descriptor)?;
-        let codex_server_pins = engine.register_table(codex_server_pin_descriptor)?;
-        let codex_endpoint_pins = engine.register_table(codex_endpoint_pin_descriptor)?;
+                RunningTables::Normal {
+                    engine: Box::new(engine),
+                    file: Arc::new(file),
+                }
+            }
+            RunningOpen::Finalized(finalized) => RunningTables::Finalized(finalized),
+        };
+        let switch_custody = tables.register_table(SwitchRecord::descriptor())?;
+        let flows = tables.register_table(flows_descriptor)?;
+        let native_owner_proofs = tables.register_table(native_owner_proofs_descriptor)?;
+        let codex_responder_authority = tables.register_table(responder_authority_descriptor)?;
+        let codex_server_pins = tables.register_table(codex_server_pin_descriptor)?;
+        let codex_endpoint_pins = tables.register_table(codex_endpoint_pin_descriptor)?;
         let codex_thread_configurations =
-            engine.register_table(codex_thread_configuration_descriptor)?;
-        let state = engine.register_table(state_descriptor)?;
-        let metaflows = engine.register_table(metaflows_descriptor)?;
-        let metaflow_processes = engine.register_table(metaflow_processes_descriptor)?;
-        let metaflow_locks = engine.register_table(metaflow_locks_descriptor)?;
-        let configuration = engine.register_table(configuration_descriptor)?;
-        let runtime_configuration = engine.register_table(runtime_configuration_descriptor)?;
-        let herdr_routes = engine.register_table(herdr_routes_descriptor)?;
-        let launch_attempts = engine.register_table(launch_attempts_descriptor)?;
-        let launch_panes = engine.register_table(launch_panes_descriptor)?;
-        let launch_outcomes = engine.register_table(launch_outcomes_descriptor)?;
-        let pending_reaps = engine.register_table(pending_reaps_descriptor)?;
-        let pending_handovers = engine.register_table(pending_handovers_descriptor)?;
-        let replacements = engine.register_table(replacements_descriptor)?;
-        let roles = engine.register_table(roles_descriptor)?;
-        let delivery_tables = DeliveryTables::register(&mut engine)?;
+            tables.register_table(codex_thread_configuration_descriptor)?;
+        let state = tables.register_table(state_descriptor)?;
+        let metaflows = tables.register_table(metaflows_descriptor)?;
+        let metaflow_processes = tables.register_table(metaflow_processes_descriptor)?;
+        let metaflow_locks = tables.register_table(metaflow_locks_descriptor)?;
+        let configuration = tables.register_table(configuration_descriptor)?;
+        let runtime_configuration = tables.register_table(runtime_configuration_descriptor)?;
+        let herdr_routes = tables.register_table(herdr_routes_descriptor)?;
+        let launch_attempts = tables.register_table(launch_attempts_descriptor)?;
+        let launch_panes = tables.register_table(launch_panes_descriptor)?;
+        let launch_outcomes = tables.register_table(launch_outcomes_descriptor)?;
+        let pending_reaps = tables.register_table(pending_reaps_descriptor)?;
+        let pending_handovers = tables.register_table(pending_handovers_descriptor)?;
+        let replacements = tables.register_table(replacements_descriptor)?;
+        let roles = tables.register_table(roles_descriptor)?;
+        let delivery_tables = DeliveryTables::register(&mut tables)?;
         let meta_configuration_tables =
-            MetaConfigurationTables::register(&mut engine, HookConfigurationOrigin::ExistingStore)?;
+            MetaConfigurationTables::register(&mut tables, HookConfigurationOrigin::ExistingStore)?;
         let event_tables =
-            <events::EventTables as events::RegistersEventTables>::register(&mut engine)?;
+            <events::EventTables as events::RegistersEventTables>::register(&mut tables)?;
         let warning_progress =
-            engine.register_table(context_warnings::ContextWarningProgress::descriptor())?;
-        let context_sizes = engine.register_table(context_sizes_descriptor)?;
-        let address_holds = engine.register_table(address_holds_descriptor)?;
-        let opened_threads = engine.register_table(opened_threads_descriptor)?;
-        let send_calls = engine.register_table(send_calls_descriptor)?;
-        let launch_cleanups = engine.register_table(launch_cleanups_descriptor)?;
+            tables.register_table(context_warnings::ContextWarningProgress::descriptor())?;
+        let context_sizes = tables.register_table(context_sizes_descriptor)?;
+        let address_holds = tables.register_table(address_holds_descriptor)?;
+        let opened_threads = tables.register_table(opened_threads_descriptor)?;
+        let send_calls = tables.register_table(send_calls_descriptor)?;
+        let launch_cleanups = tables.register_table(launch_cleanups_descriptor)?;
         let native_absences =
-            engine.register_table(native_absence::NativeAbsenceRecord::descriptor())?;
+            tables.register_table(native_absence::NativeAbsenceRecord::descriptor())?;
         let launches_without_panes =
-            engine.register_table(launch_no_pane::LaunchNoPaneRecord::descriptor())?;
-        let launch_reservation_owners = engine
+            tables.register_table(launch_no_pane::LaunchNoPaneRecord::descriptor())?;
+        let launch_reservation_owners = tables
             .register_table(launch_reservation_owner::LaunchReservationOwner::descriptor())?;
         let launch_claim_attempts =
-            engine.register_table(launch_reservation_owner::LaunchClaimAttempt::descriptor())?;
-        let unbegun_launches = engine.register_table(unbegun_launch::UnbegunLaunch::descriptor())?;
-        let compactions = engine.register_table(compactions_descriptor)?;
-        let reminders = engine.register_table(reminders_descriptor)?;
-        let successor_intents = engine.register_table(successor_intents_descriptor)?;
+            tables.register_table(launch_reservation_owner::LaunchClaimAttempt::descriptor())?;
+        let unbegun_launches = tables.register_table(unbegun_launch::UnbegunLaunch::descriptor())?;
+        let compactions = tables.register_table(compactions_descriptor)?;
+        let reminders = tables.register_table(reminders_descriptor)?;
+        let successor_intents = tables.register_table(successor_intents_descriptor)?;
         let queue_delivery =
-            QueueDeliveryTables::register(&mut engine, queue_delivery_descriptors)?;
-        let send_outcomes = SendOutcomeTables::register(&mut engine, send_outcome_descriptors)?;
+            QueueDeliveryTables::register(&mut tables, queue_delivery_descriptors)?;
+        let send_outcomes = SendOutcomeTables::register(&mut tables, send_outcome_descriptors)?;
         let logical_deliveries =
-            LogicalDeliveryTables::register(&mut engine, logical_delivery_descriptors)?;
-        let heartbeat_standings = engine.register_table(heartbeat_standing_descriptor)?;
-        let harness_resets = engine.register_table(harness_reset_descriptor)?;
-        let seat_births = engine.register_table(seat_birth_descriptor)?;
+            LogicalDeliveryTables::register(&mut tables, logical_delivery_descriptors)?;
+        let heartbeat_standings = tables.register_table(heartbeat_standing_descriptor)?;
+        let harness_resets = tables.register_table(harness_reset_descriptor)?;
+        let seat_births = tables.register_table(seat_birth_descriptor)?;
         let handovers =
-            <FlowStore as handover::RegistersHandoverTable>::register_handover_table(&mut engine)?;
-        let handover_reminders = engine.register_table(
+            <FlowStore as handover::RegistersHandoverTable>::register_handover_table(&mut tables)?;
+        let handover_reminders = tables.register_table(
             <handover_reminders::HandoverReminder as handover_reminders::DescribesHandoverReminderTable>::descriptor(),
         )?;
-        let ordered_replacements = engine.register_table(
+        let ordered_replacements = tables.register_table(
             <ordered_replacement::OrderedReplacement as ordered_replacement::DescribesOrderedReplacementTable>::descriptor(),
         )?;
-        let undecodable_frames = engine.register_table(
+        let undecodable_frames = tables.register_table(
             <undecodable_frame::UndecodableRecord as undecodable_frame::DescribesUndecodableFrameTable>::descriptor(),
         )?;
-        let turn_ends = engine.register_table(
+        let turn_ends = tables.register_table(
             <turn_end::TurnEndRecord as turn_end::DescribesTurnEndTable>::descriptor(),
         )?;
         use caller_only::DeclaresCallerOnlyTables;
-        let caller_only = caller_only::CallerOnlyTables::register(&mut engine)?;
+        let caller_only = caller_only::CallerOnlyTables::register(&mut tables)?;
         use unregistration::DescribesUnregisteredSeats;
         let unregistered_seats =
-            engine.register_table(unregistration::UnregisteredSeat::descriptor())?;
-        let kept_answers = engine.register_table(
+            tables.register_table(unregistration::UnregisteredSeat::descriptor())?;
+        let kept_answers = tables.register_table(
             <kept_answer::KeptAnswer as kept_answer::DescribesKeptAnswerTable>::descriptor(),
         )?;
-        let scheduled_reminders = engine.register_table(
+        let scheduled_reminders = tables.register_table(
             <scheduled_reminder::ScheduledReminder as scheduled_reminder::DescribesScheduledReminderTable>::descriptor(),
         )?;
-        let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
-        let launch_effect_pins = engine.register_table(<harness_features::StoredLaunchEffectsPin as harness_features::DescribesHarnessFeatureTables>::descriptor())?;
-        let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
-        let forced_seats = engine.register_table(force_assign::ForcedSeat::descriptor())?;
-        let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
+        let fresh_launch_cohorts = tables.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
+        let launch_effect_pins = tables.register_table(<harness_features::StoredLaunchEffectsPin as harness_features::DescribesHarnessFeatureTables>::descriptor())?;
+        let current_seats = tables.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
+        let forced_seats = tables.register_table(force_assign::ForcedSeat::descriptor())?;
+        let revoked_launches = tables.register_table(force_assign::RevokedLaunch::descriptor())?;
         let down_permaflows =
-            engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
-        let exact_owner_recoveries = engine.register_table(
+            tables.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
+        let exact_owner_recoveries = tables.register_table(
             <down::ExactOwnerRecovery as down::DescribesExactOwnerRecovery>::descriptor(),
         )?;
-        let implicit_down_starts = engine.register_table(
+        let implicit_down_starts = tables.register_table(
             <down::ImplicitDownStart as down::DescribesImplicitDownStartTable>::descriptor(),
         )?;
-        let flow_transitions = engine.register_table(
+        let flow_transitions = tables.register_table(
             <crate::generated::memory::Flow as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
-        let hold = engine.register_table(
+        let hold = tables.register_table(
             <crate::generated::memory::StoredHold as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
-        let permaflow_holds = engine.register_table(
+        let permaflow_holds = tables.register_table(
             <crate::generated::memory::StoredPermaflowHold as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
-        let launch_start_permits = engine.register_table(
+        let launch_start_permits = tables.register_table(
             <crate::generated::memory::StoredLaunchStartPermit as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
-        let held_launches = engine.register_table(
+        let held_launches = tables.register_table(
             <crate::generated::memory::StoredHeldLaunch as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
-        let closed_requests = engine.register_table(
+        let closed_requests = tables.register_table(
             <closed_request::ClosedRequest as closed_request::DescribesClosedRequestTable>::descriptor(),
         )?;
-        let attempt_memberships = <attempt_membership::AttemptMembershipTables as attempt_membership::DeclaresAttemptMembershipTables>::register(&mut engine)?;
+        let attempt_memberships = <attempt_membership::AttemptMembershipTables as attempt_membership::DeclaresAttemptMembershipTables>::register(&mut tables)?;
+        let OpenedMatrix {
+            engine,
+            file,
+            initialization,
+        } = tables.finish()?;
         let mut store = Self {
             codex_bindings: None,
             disputed_claims: Default::default(),
             engine: WritingEngine::new(engine, Some(state)),
+            matrix_file: Some(file),
+            switch_custody,
             native_owner_environment_reader: Arc::new(SystemNativeOwnerEnvironment),
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
             flows,
@@ -3555,6 +3628,9 @@ impl OpensFlowStore for FlowStore {
         // socket, and each use that needs it is refused until then.
         store.state()?;
         store.validate_startup()?;
+        if matches!(initialization, OpenInitialization::ExistingCustody) {
+            return Ok(store);
+        }
         store.seed_request_policy()?;
         store.seed_launch_configuration()?;
         faculties::SeedsFaculties::seed_faculties(&store)?;
@@ -3578,13 +3654,18 @@ impl OpensFlowStore for FlowStore {
         Ok(store)
     }
 
-    fn open_seeded(path: &Path, defaults: &DefaultConfiguration) -> Result<Self, StoreError> {
+    fn open_seeded_store(path: &Path, defaults: &DefaultConfiguration) -> Result<Self, StoreError> {
+        if path.exists() {
+            path.reject_marked()?;
+        }
         let origin = if path.exists() {
             HookConfigurationOrigin::ExistingStore
         } else {
             HookConfigurationOrigin::NewStore
         };
         let mut engine = Engine::open(EngineOpen::new(path, SchemaVersion::new(1)))?;
+        engine.reject_marked()?;
+        let switch_custody = TableReference::new(TableName::new(switch::TABLE));
         let flows = engine.register_table(TableDescriptor::new(
             FLOW_TABLE_NAME,
             FamilyName::new("flow-nexus-flow"),
@@ -3775,6 +3856,8 @@ impl OpensFlowStore for FlowStore {
             codex_bindings: None,
             disputed_claims: Default::default(),
             engine: WritingEngine::new(engine, None),
+            matrix_file: None,
+            switch_custody,
             native_owner_environment_reader: Arc::new(SystemNativeOwnerEnvironment),
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
             flows,
@@ -6790,6 +6873,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
 
     fn current_flow_family_identity(table_name: &str) -> Option<(&'static str, SchemaHash)> {
         let (family, version) = match table_name {
+            switch::TABLE => (switch::FAMILY, switch::SCHEMA),
             effort_configuration::TABLE => {
                 (effort_configuration::FAMILY, effort_configuration::SCHEMA)
             }
@@ -7447,6 +7531,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let is = |tables: &[&str]| {
             actual.iter().all(|name| {
                 name == effort_configuration::TABLE
+                    || name == switch::TABLE
                     || tables.contains(&name.as_str())
                     || name == context_warnings::POLICY_TABLE
                     || name == context_warnings::HOOK_TABLE
@@ -7461,6 +7546,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_REQUEST_POLICY_TABLE
             }) && tables.iter().all(|name| {
                 actual.contains(*name)
+                    || name == &switch::TABLE
                     || ADDED_IN_0531.contains(name)
                     || *name == OPTIONAL_HANDOVER_TABLE
                     || *name == OPTIONAL_HANDOVER_RUNTIME_TABLE
@@ -7643,6 +7729,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let read = database
             .begin_read()
             .map_err(|error| reject(error.to_string()))?;
+        read.reject_marked()?;
         let version = {
             let table = read
                 .open_table(SEMA_META_TABLE)
@@ -7920,7 +8007,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_before_codex_reset_endpoint = writer
             .as_ref()
             .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 103));
-        if !wrote_before_codex_reset_endpoint
+        let wrote_before_switch = writer
+            .as_ref()
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 104));
+        if !wrote_before_switch
+            && !wrote_before_codex_reset_endpoint
             && !wrote_before_model_effort_choices
             && !wrote_before_codex_endpoints
             && !wrote_before_registration_role

@@ -1238,3 +1238,194 @@ fn exact_recovery_format_and_stock_wire_allow_a_pre_fence_rollback() {
 
 #[path = "fixtures/exact_owner_recovery_codex_daemon.rs"]
 mod exact_owner_recovery_codex_daemon;
+
+struct SwitchPlaces {
+    home: tempfile::TempDir,
+    incumbent: Place,
+    successor: Place,
+    link: std::path::PathBuf,
+}
+
+impl SwitchPlaces {
+    fn new() -> Self {
+        let home = tempfile::tempdir().expect("private switch home");
+        let place = |name: &str| {
+            let place = Place {
+                place_name: PlaceName(name.to_owned()),
+                runtime: flow_nexus::place::Runtime(home.path().join(name).display().to_string()),
+                state: flow_nexus::place::State(
+                    home.path()
+                        .join(format!("{name}-state"))
+                        .display()
+                        .to_string(),
+                ),
+            };
+            for path in [place.runtime_directory(), place.state_directory()] {
+                std::fs::create_dir(path).unwrap();
+            }
+            place
+        };
+        let incumbent = place("a");
+        let successor = place("b");
+        configured(&incumbent, home.path());
+        let declaration = place_file(home.path(), "b")
+            .path
+            .with_file_name(flow_nexus::place::SWITCH_SUCCESSOR_FILE);
+        std::fs::create_dir_all(declaration.parent().unwrap()).unwrap();
+        std::fs::write(
+            declaration,
+            format!(
+                "{{ {} {} }}",
+                incumbent.store().display(),
+                home.path().join("curriculum-b.sock").display()
+            ),
+        )
+        .unwrap();
+        let directory = home.path().join("links");
+        std::fs::create_dir(&directory).unwrap();
+        let link = directory.join("a3b4c5.sock");
+        std::os::unix::fs::symlink(incumbent.ordinary_socket(), &link).unwrap();
+        Self {
+            home,
+            incumbent,
+            successor,
+            link,
+        }
+    }
+
+    fn a(&self) -> StartedNexus {
+        let a = start_ready(self.home.path(), &self.incumbent, &[]);
+        use meta_signal_flow::{Input, Output, SocketLinkChange, SocketLinkDirectory};
+        assert!(matches!(
+            meta_call(
+                &self.incumbent,
+                &Input::ConfigureSocketLink(SocketLinkChange::Directory(Some(
+                    SocketLinkDirectory(self.link.parent().unwrap().display().to_string())
+                ))),
+            ),
+            Output::SocketLinkConfigured(_)
+        ));
+        a
+    }
+
+    fn b(&self) -> StartedNexus {
+        start_ready(self.home.path(), &self.successor, &[])
+    }
+
+    fn seal(&self) {
+        use meta_signal_flow::{Input, MatrixPath, Output, SocketPath};
+        assert_eq!(
+            meta_call(
+                &self.incumbent,
+                &Input::Seal(SocketPath(
+                    self.successor.ordinary_socket().display().to_string()
+                ))
+            ),
+            Output::Sealed(MatrixPath(self.incumbent.store().display().to_string()))
+        );
+        assert_eq!(
+            std::fs::read_link(&self.link).unwrap(),
+            self.successor.ordinary_socket()
+        );
+    }
+
+    fn ordinary(&self, path: &Path) -> UnixStream {
+        use signal_flow::Contracted;
+        let mut peer = UnixStream::connect(path).unwrap();
+        peer.set_read_timeout(Some(EVENT_WAIT)).unwrap();
+        peer.write_frame(
+            &rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Input::greeting()).unwrap(),
+        )
+        .unwrap();
+        let greeting = rkyv::from_bytes::<signal::HandshakeReceipt, rkyv::rancor::Error>(
+            &peer.read_frame().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            greeting,
+            signal::HandshakeReceipt::Greeted(signal_flow::Input::contract_digest())
+        );
+        peer
+    }
+}
+
+#[test]
+fn seal_moves_a_link_and_take_releases_the_waiting_call_on_the_same_image() {
+    use meta_signal_flow::{Input, MatrixPath, Output, SocketPath};
+    use std::os::unix::fs::MetadataExt;
+    let test = SwitchPlaces::new();
+    // Bootstrap normally, without the leftover sweep seeing the synthetic
+    // link. Configure its directory only once this epoch already serves.
+    let _a = test.a();
+    let b = test.b();
+    assert!(!test.successor.store().exists());
+    let before = test.incumbent.store().metadata().unwrap();
+    test.seal();
+    test.seal(); // Finishing the same seal is not a second Matrix write.
+    assert_eq!(
+        meta_call(&test.incumbent, &Input::Configuration),
+        Output::Moved(SocketPath(
+            test.successor.ordinary_socket().display().to_string()
+        ))
+    );
+    let mut straggler = test.ordinary(&test.incumbent.ordinary_socket());
+    straggler
+        .write_query(&signal_flow::Input::Metaflows)
+        .unwrap();
+    assert_eq!(
+        straggler.read_response().unwrap(),
+        signal_flow::Output::Moved(signal_flow::SocketPath(
+            test.successor.ordinary_socket().display().to_string()
+        ))
+    );
+    let mut waiting = test.ordinary(&test.link);
+    waiting.write_query(&signal_flow::Input::Metaflows).unwrap();
+    {
+        use flow_nexus::event_wait::AwaitsDescriptors;
+        use std::{os::fd::AsFd, time::Instant};
+        assert_eq!(
+            [waiting.as_fd()].ready(Some(Instant::now())).unwrap(),
+            [false]
+        );
+    }
+    assert!(matches!(
+        meta_call(
+            &test.successor,
+            &Input::Take(MatrixPath(test.successor.store().display().to_string()))
+        ),
+        Output::Refused(_)
+    ));
+    assert_eq!(
+        meta_call(
+            &test.successor,
+            &Input::Take(MatrixPath(test.incumbent.store().display().to_string()))
+        ),
+        Output::Taken
+    );
+    assert!(matches!(
+        waiting.read_response().unwrap(),
+        signal_flow::Output::Listed(_)
+    ));
+    let after = test.incumbent.store().metadata().unwrap();
+    assert_eq!((after.dev(), after.ino()), (before.dev(), before.ino()));
+    assert!(!test.successor.store().exists());
+    assert!(b.terminate().success());
+    let _new_b = test.b();
+    assert!(metaflows_listed(&test.successor));
+}
+
+#[test]
+fn unseal_moves_the_same_links_back_without_a_take() {
+    use meta_signal_flow::{Input, Output};
+    let test = SwitchPlaces::new();
+    let _a = test.a();
+    let _b = test.b();
+    test.seal();
+    assert_eq!(meta_call(&test.incumbent, &Input::Unseal), Output::Unsealed);
+    assert_eq!(
+        std::fs::read_link(&test.link).unwrap(),
+        test.incumbent.ordinary_socket()
+    );
+    assert!(metaflows_listed(&test.incumbent));
+    assert!(!test.successor.store().exists());
+}

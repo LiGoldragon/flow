@@ -73,7 +73,7 @@ impl ProjectsOutput090 for current::Output {
                         SentSeveral, UnknownFaculty, ListedWithIds, Queues, SendsObserved,
                         SendChanged, DeliveriesObserved, SendsSnapshotted, HandoverFileRefused,
                     ];
-                    absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
+                    absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused, Moved];
             ),
         )
     }

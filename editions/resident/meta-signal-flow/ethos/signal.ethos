@@ -440,7 +440,11 @@ Signal
   Readdress.{ Target Address }
   InspectMissingHandover.Address
   SettleMissingHandover.MissingHandover
-  SettleRetiredClaudeStart.RetiredClaudeStart ]
+  SettleRetiredClaudeStart.RetiredClaudeStart
+  ; Only the owner switches Nexuses. Seal names the new ordinary socket.
+  Seal.SocketPath
+  Unseal
+  Take.MatrixPath ]
 [ Configuration.ConfigurationSnapshot
   ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
@@ -535,8 +539,16 @@ Signal
   MissingHandoverRefused.MissingHandoverRefusal
   ForgetHandoverOwner.FlowId
   RetiredClaudeStartSettled.RetiredClaudeStart
-  RetiredClaudeStartRefused.RetiredClaudeStartRefusal ]
+  RetiredClaudeStartRefused.RetiredClaudeStartRefusal
+  ; The switch answers explicitly, keeping all earlier output ordinals.
+  Sealed.MatrixPath
+  Unsealed
+  Taken
+  Moved.SocketPath
+  SwitchRefused.[ NotSealed TakenAlready TakeUncertain LinksUnmoved ] ]
 [ Session.String
+  SocketPath.String
+  MatrixPath.String
   ; The current generation and the exact launch owed its sections.
   MissingHandover.{ Address HandoverGeneration HandoverOwner Successor LaunchRequestId }
   MissingHandoverRefusal.[ NotMissing Stale OwnerPresent SuccessorChanged OutcomeChanged StoreRefused ]

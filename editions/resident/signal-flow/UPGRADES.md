@@ -1,3 +1,9 @@
+# 0.92.0
+
+The current ordinary wire appends `Moved.SocketPath`: a sealed Nexus names
+the new ordinary socket instead of serving the call. Earlier ordinals are
+unchanged; the current greeting changes.
+
 # 0.91.0
 
 HarnessReset names a faculty. The replies are HarnessResetCompleted,

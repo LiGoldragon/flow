@@ -14,6 +14,73 @@ fn budget() -> Budget {
 }
 
 #[test]
+fn nexus_switch_round_trips_over_datom_and_signal() {
+    use meta_signal_flow::{MatrixPath, SocketPath, SwitchRefused_Data};
+
+    for (text, expected) in [
+        (
+            "Seal./run/flow-b/ordinary.sock",
+            Input::Seal(SocketPath("/run/flow-b/ordinary.sock".into())),
+        ),
+        ("Unseal", Input::Unseal),
+        (
+            "Take./var/lib/flow-a/matrix",
+            Input::Take(MatrixPath("/var/lib/flow-a/matrix".into())),
+        ),
+    ] {
+        let input = Potential::<Input>::from(text)
+            .actualize(&mut budget())
+            .unwrap();
+        assert_eq!(input, expected);
+        assert_eq!(input.datomize(vec![]).protosize().compact(), text);
+        let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&input).unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<Input, rkyv::rancor::Error>(&archive).unwrap(),
+            input
+        );
+    }
+    for (text, expected) in [
+        (
+            "Sealed./var/lib/flow-a/matrix",
+            Output::Sealed(MatrixPath("/var/lib/flow-a/matrix".into())),
+        ),
+        ("Unsealed", Output::Unsealed),
+        ("Taken", Output::Taken),
+        (
+            "Moved./run/flow-b/ordinary.sock",
+            Output::Moved(SocketPath("/run/flow-b/ordinary.sock".into())),
+        ),
+        (
+            "SwitchRefused.NotSealed",
+            Output::SwitchRefused(SwitchRefused_Data::NotSealed),
+        ),
+        (
+            "SwitchRefused.TakenAlready",
+            Output::SwitchRefused(SwitchRefused_Data::TakenAlready),
+        ),
+        (
+            "SwitchRefused.TakeUncertain",
+            Output::SwitchRefused(SwitchRefused_Data::TakeUncertain),
+        ),
+        (
+            "SwitchRefused.LinksUnmoved",
+            Output::SwitchRefused(SwitchRefused_Data::LinksUnmoved),
+        ),
+    ] {
+        let reply = Potential::<Output>::from(text)
+            .actualize(&mut budget())
+            .unwrap();
+        assert_eq!(reply, expected);
+        assert_eq!(reply.datomize(vec![]).protosize().compact(), text);
+        let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&reply).unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
+            reply
+        );
+    }
+}
+
+#[test]
 fn database_export_wire_round_trips() {
     let request = Input::ExportDatabase(meta_signal_flow::generated::signal::Path(
         "/var/tmp/flow-export.sema".to_owned(),

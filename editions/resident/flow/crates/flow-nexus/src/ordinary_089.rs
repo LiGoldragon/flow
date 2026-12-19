@@ -89,7 +89,7 @@ impl ProjectsOutput089 for current::Output {
                     TakeDownRejected, StartedDry, UnknownFaculty, ListedWithIds, Queues,
                     HandoverFileRefused,
                 ];
-                absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused];
+                absent: [HarnessResetCompleted, HarnessResetQueued, HarnessResetRefused, Moved];
             ),
         )
     }

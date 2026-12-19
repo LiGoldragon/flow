@@ -149,11 +149,15 @@ pub struct DeliveryTables {
 }
 
 pub trait RegistersDeliveryTables: Sized {
-    fn register(engine: &mut sema_engine::Engine) -> Result<Self, StoreError>;
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError>;
 }
 
 impl RegistersDeliveryTables for DeliveryTables {
-    fn register(engine: &mut sema_engine::Engine) -> Result<Self, StoreError> {
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError> {
         Ok(Self {
             deliveries: engine.register_table(TableDescriptor::new(
                 DELIVERY_TABLE_NAME,

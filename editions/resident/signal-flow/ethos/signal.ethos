@@ -593,8 +593,11 @@ Signal
   DeliveriesObserved.FacultySendObservation
   SendsSnapshotted.FacultySendObservation
   ; StartWithHandover's file was refused; nothing was started.
-  HandoverFileRefused.{ HandoverPath HandoverFileRefusal } ]
+  HandoverFileRefused.{ HandoverPath HandoverFileRefusal }
+  ; A sealed Nexus names the new ordinary socket instead of serving the call.
+  Moved.SocketPath ]
 [
+  SocketPath.String
   ; A faculty, and the flow it is Awake as or Asleep.
   Metaflow.{ Faculty State }
   TakeDownRejection.[ UnknownAddress Locked CustodyUnresolved NativeCloseRefused PersistenceRefused ]

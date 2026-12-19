@@ -172,15 +172,15 @@ pub trait HoldsHandovers {
 
 pub(crate) trait RegistersHandoverTable {
     fn register_handover_table(
-        engine: &mut sema_engine::Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
     ) -> Result<TableReference<HandoverMemory>, StoreError>;
 }
 
 impl RegistersHandoverTable for FlowStore {
     fn register_handover_table(
-        engine: &mut sema_engine::Engine,
+        engine: &mut impl super::running_tables::RegistersStoreTables,
     ) -> Result<TableReference<HandoverMemory>, StoreError> {
-        Ok(engine.register_table(HandoverMemory::descriptor())?)
+        engine.register_table(HandoverMemory::descriptor())
     }
 }
 

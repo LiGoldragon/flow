@@ -1,3 +1,12 @@
+# 0.155.0
+
+The current privileged wire appends the owner inputs `Seal.SocketPath`,
+`Unseal` and `Take.MatrixPath`, and the outputs `Sealed.MatrixPath`,
+`Unsealed`, `Taken`, `Moved.SocketPath` and
+`SwitchRefused.[ NotSealed TakenAlready TakeUncertain LinksUnmoved ]`. The socket path
+names the new ordinary socket, and the Matrix path names the sealed Matrix.
+Earlier ordinals are unchanged; the current greeting changes.
+
 # 0.154.0
 
 The privileged surface names the same faculty and uses the same HarnessReset

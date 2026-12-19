@@ -7,6 +7,7 @@ use crate::store::queue_delivery::{
     AccountsQueueDelivery, EndsQueueDeliveryPhase, QueueDeliveryAttempt, QueueDeliveryPhase,
     RequestState,
 };
+use crate::store::writer_version::GatesDurableWriterOperations as _;
 use crate::store::{AnnouncesLaunchChanges, FlowStore, LaunchChanges, StoreError, StoredMetaflow};
 use crate::{HoldsStopRequest, RunningNexus};
 use flow_ethos::{Address, FlowId, State};
@@ -107,7 +108,7 @@ impl ReadsRetirements for FlowStore {
     fn watch_retirements(&self) -> Result<(), StoreError> {
         let sink: Arc<dyn SubscriptionSink<StoredMetaflow>> = self.delivery_retirements.clone();
         self.engine
-            .subscribe(QueryPlan::all(self.metaflows), sink)?;
+            .subscribe_durably(QueryPlan::all(self.metaflows), sink)?;
         Ok(())
     }
 

@@ -138,11 +138,15 @@ pub struct EventTables {
 }
 
 pub trait RegistersEventTables: Sized {
-    fn register(engine: &mut sema_engine::Engine) -> Result<Self, StoreError>;
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError>;
 }
 
 impl RegistersEventTables for EventTables {
-    fn register(engine: &mut sema_engine::Engine) -> Result<Self, StoreError> {
+    fn register(
+        engine: &mut impl super::running_tables::RegistersStoreTables,
+    ) -> Result<Self, StoreError> {
         let events = engine.register_table(<FlowEvents as DescribesEventTable>::descriptor())?;
         Ok(Self {
             events,

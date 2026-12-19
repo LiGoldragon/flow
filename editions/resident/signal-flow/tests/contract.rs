@@ -14,6 +14,35 @@ fn budget() -> Budget {
 }
 
 #[test]
+fn movement_names_the_new_ordinary_socket_but_switch_inputs_are_not_ordinary() {
+    let text = "Moved./run/flow-b/ordinary.sock";
+    let reply = Potential::<Output>::from(text)
+        .actualize(&mut budget())
+        .unwrap();
+    assert_eq!(
+        reply,
+        Output::Moved(signal_flow::SocketPath("/run/flow-b/ordinary.sock".into()))
+    );
+    assert_eq!(reply.datomize(vec![]).protosize().compact(), text);
+    let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&reply).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
+        reply
+    );
+    for input in [
+        "Seal./run/flow-b/ordinary.sock",
+        "Unseal",
+        "Take./var/lib/flow-a/matrix",
+    ] {
+        assert!(
+            Potential::<Input>::from(input)
+                .actualize(&mut budget())
+                .is_err()
+        );
+    }
+}
+
+#[test]
 fn missing_module_refusal_carries_known_or_historical_identity() {
     for (text, expected) in [
         (

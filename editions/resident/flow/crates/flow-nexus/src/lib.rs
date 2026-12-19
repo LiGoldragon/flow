@@ -127,6 +127,9 @@ pub mod store;
 pub mod store_backup;
 pub mod store_check;
 pub mod submission;
+mod switch_connection;
+mod switch_epoch;
+pub mod switch_process;
 mod tagged_entrance;
 mod taking_down;
 #[cfg(test)]
@@ -181,10 +184,10 @@ use store::{
     AppliesFlowQuery, FlowStore, NamesLiveFlow, OpensFlowStore, ReadsFlowRows,
     RegistersExistingFlow, RegistersFlowIdentity,
 };
-use tagged_entrance::{
-    AlternativeEntrance, CarriesEntranceReplies, OffersAlternativeEntrance, ServeRequest,
-    ServesTaggedEntrance, SignalEntrance,
+pub(crate) use switch_connection::{
+    PreparedConnection, PreparesConnection, ServesPreparedConnection,
 };
+use tagged_entrance::{CarriesEntranceReplies, SignalEntrance};
 use waking::SettlesStopsAtConfirmation;
 use waking::SleepsAndWakesSeats;
 
@@ -200,6 +203,7 @@ pub struct RunningNexus {
     /// Composes through the Curriculum socket and presentation prompt the
     /// configuration names; a Configure replaces it at once.
     pub composer: Live<LaunchComposer>,
+    switch_curriculum: Option<meta_signal_flow::CurriculumNexusPath>,
     /// How long one exchange on the Curriculum socket may take, as Configure
     /// declares it; each composer holds this same value, so a Configure
     /// reaches the composer already built.
@@ -1465,6 +1469,30 @@ struct MetaCall<'nexus> {
 }
 
 impl meta_signal_flow::Answering for MetaCall<'_> {
+    fn seal(
+        &self,
+        _: &meta_signal_flow::SocketPath,
+    ) -> Result<meta_signal_flow::ReadQueueDeliveriesRejected_Data, meta_signal_flow::Output> {
+        Err(meta_signal_flow::Output::SwitchRefused(
+            meta_signal_flow::SwitchRefused_Data::NotSealed,
+        ))
+    }
+
+    fn unseal(&self) -> Result<(), meta_signal_flow::Output> {
+        Err(meta_signal_flow::Output::SwitchRefused(
+            meta_signal_flow::SwitchRefused_Data::NotSealed,
+        ))
+    }
+
+    fn take(
+        &self,
+        _: &meta_signal_flow::MatrixPath,
+    ) -> Result<meta_signal_flow::StoreFailure, meta_signal_flow::Output> {
+        Err(meta_signal_flow::Output::SwitchRefused(
+            meta_signal_flow::SwitchRefused_Data::NotSealed,
+        ))
+    }
+
     fn admit_caller_only(
         &self,
         caller: &meta_signal_flow::CallerOnlyIdentity,
@@ -2999,11 +3027,7 @@ impl OpensPlacedNexus for RunningNexus {
         native_prompt_receipt_wait: std::time::Duration,
         binding_view_runtime: Option<&Path>,
     ) -> Result<Self, store::StoreError> {
-        use herdr::PlacesHerdr;
         use place::LaysOutPlace;
-        use taking_down::{CorrelatesRecoveryGrant, ReadsExactRecoveryGrant};
-        let exact_recovery_grant = taking_down::ExactRecoveryGrant::recovery_grant()?;
-        let ordinary_socket = place.ordinary_socket();
         let store_path = place.store();
         let store_path = store_path.as_path();
         // A new memory is made empty, holding no configuration.
@@ -3014,8 +3038,41 @@ impl OpensPlacedNexus for RunningNexus {
         // reads the committed snapshot, and only then registers runtime tables.
         // It never seeds defaults or settles work, and refuses a store an
         // earlier Flow wrote.
-        use crate::store::codex_bindings::PublishesCodexBindings;
         let store = FlowStore::open_configured(store_path)?;
+        Self::attach_matrix(
+            place,
+            store,
+            native_prompt_receipt_wait,
+            binding_view_runtime,
+            None,
+        )
+    }
+}
+
+pub(crate) trait AttachesFlowMatrix: Sized {
+    fn attach_matrix(
+        place: &place::Place,
+        store: FlowStore,
+        native_prompt_receipt_wait: Duration,
+        binding_view_runtime: Option<&Path>,
+        switch_curriculum: Option<meta_signal_flow::CurriculumNexusPath>,
+    ) -> Result<Self, store::StoreError>;
+}
+
+impl AttachesFlowMatrix for RunningNexus {
+    fn attach_matrix(
+        place: &place::Place,
+        store: FlowStore,
+        native_prompt_receipt_wait: Duration,
+        binding_view_runtime: Option<&Path>,
+        switch_curriculum: Option<meta_signal_flow::CurriculumNexusPath>,
+    ) -> Result<Self, store::StoreError> {
+        use crate::store::codex_bindings::PublishesCodexBindings;
+        use herdr::PlacesHerdr;
+        use place::LaysOutPlace;
+        use taking_down::{CorrelatesRecoveryGrant, ReadsExactRecoveryGrant};
+        let exact_recovery_grant = taking_down::ExactRecoveryGrant::recovery_grant()?;
+        let ordinary_socket = place.ordinary_socket();
         use crate::store::down::KeepsExactOwnerRecovery;
         if let Some(fence) = store.outstanding_exact_recovery()?
             && !exact_recovery_grant
@@ -3031,9 +3088,12 @@ impl OpensPlacedNexus for RunningNexus {
             Some(runtime) => store.with_codex_binding_view(runtime)?,
             None => store,
         });
-        let configured = snapshot
+        let mut configured = snapshot
             .as_ref()
             .map_or_else(ConfiguredRunner::unconfigured, ConfiguredRunner::from);
+        if let Some(curriculum) = &switch_curriculum {
+            configured.curriculum_nexus_path.clone_from(&curriculum.0);
+        }
         let harness_hook = snapshot.as_ref().map_or(
             meta_signal_flow::HarnessHookConfiguration::Unconfigured,
             |snapshot| snapshot.configured_harness_hook.0.clone(),
@@ -3076,6 +3136,7 @@ impl OpensPlacedNexus for RunningNexus {
             native_prompt_receipt_wait,
             fixed_mcp_pair: None,
             exact_recovery_grant,
+            switch_curriculum,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
             composer: Live::holding(
@@ -3259,7 +3320,10 @@ impl AppliesConfiguration for RunningNexus {
             .store
             .configuration_snapshot()?
             .ok_or(store::StoreError::NotConfigured)?;
-        let configured = ConfiguredRunner::from(&now);
+        let mut configured = ConfiguredRunner::from(&now);
+        if let Some(curriculum) = &self.switch_curriculum {
+            configured.curriculum_nexus_path.clone_from(&curriculum.0);
+        }
         let launching_changed = before.is_none_or(|before| {
             before.configured_nexus.0.source_root != now.configured_nexus.0.source_root
                 || before.configured_codex_endpoints != now.configured_codex_endpoints
@@ -3587,96 +3651,12 @@ impl ServesConnection for Connection {
         result
     }
 
-    fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::{
-            ServesOrdinary079, ServesOrdinary087, ServesOrdinary088, ServesOrdinary089,
-            ServesOrdinary090, ServesTaggedFlow090, ServesTaggedFlow095, ServesTaggedFlow096,
-        };
-        use crate::undecodable::ReadsOrdinaryFrames;
-        // The greeting selects the exact request and reply types on this
-        // connection, never another socket or a second decoder.
-        let alternatives = [
-            SignalEntrance::Tagged
-                .offer::<flow_mcp_signal::ordinary::FromFlowId>(Self::serve_tagged_ordinary),
-            SignalEntrance::Ordinary079.offer::<signal_flow_079::Input>(Self::serve_direct_079),
-            SignalEntrance::TaggedOrdinary079
-                .offer::<ordinary_079::FromFlowId>(Self::serve_tagged_079),
-            SignalEntrance::Ordinary087.offer::<signal_flow_087::Input>(Self::serve_direct_087),
-            SignalEntrance::Ordinary088.offer::<signal_flow_088::Input>(Self::serve_direct_088),
-            SignalEntrance::TaggedOrdinary088
-                .offer::<flow_mcp_signal::retained_0_95::ordinary::FromFlowId>(
-                    Self::serve_tagged_088,
-                ),
-            SignalEntrance::Ordinary089.offer::<signal_flow_089::Input>(Self::serve_direct_089),
-            SignalEntrance::TaggedOrdinary089
-                .offer::<flow_mcp_signal::retained_0_96::ordinary::FromFlowId>(
-                    Self::serve_tagged_089,
-                ),
-            SignalEntrance::Ordinary090.offer::<signal_flow_090::Input>(Self::serve_direct_090),
-            SignalEntrance::TaggedOrdinary090
-                .offer::<flow_mcp_signal::retained_0_90::ordinary::FromFlowId>(
-                    Self::serve_tagged_090,
-                ),
-        ];
-        match self.greet::<Input>(nexus, &alternatives) {
-            Ok(Some(serve)) => return serve(self, nexus),
-            Ok(None) => {}
-            Err(GreetingEnd::Refused) => return Err("ordinary greeting refused".into()),
-            Err(GreetingEnd::Transport(error)) => return Err(error),
-        }
-        let frame = self.peer.read_frame()?;
-        // A frame that decodes as no Input, an earlier hook's Report among
-        // them, is refused in this contract's words and recorded.
-        let query =
-            match nexus.ordinary_query(&frame, self.process.as_ref(), self.peer.peer_process()) {
-                Ok(query) => query,
-                Err(refused) => return self.peer.write_response(&refused),
-            };
-        use connection_adapter::AdaptsDecodedConnection;
-        self.serve_decoded_ordinary(nexus, query, None)
+    fn serve_ordinary(self, nexus: &RunningNexus) -> Result<(), String> {
+        self.prepare_ordinary()?.serve_admitted(nexus)
     }
 
-    fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::{
-            ServesRetainedMeta, ServesTaggedFlow096, ServesTaggedMeta140, ServesTaggedMeta153,
-        };
-        let alternatives = [
-            SignalEntrance::Tagged
-                .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
-            SignalEntrance::Meta138.offer::<::meta_signal_flow_138::Input>(
-                Self::serve_direct_retained_meta::<::meta_signal_flow_138::Input>,
-            ),
-            SignalEntrance::Meta139.offer::<::meta_signal_flow_139::Input>(
-                Self::serve_direct_retained_meta::<::meta_signal_flow_139::Input>,
-            ),
-            SignalEntrance::TaggedMeta139
-                .offer::<flow_mcp_signal::retained_0_96::meta::FromFlowId>(
-                    Self::serve_tagged_meta_139,
-                ),
-            SignalEntrance::Meta140.offer::<::meta_signal_flow_140::Input>(
-                Self::serve_direct_retained_meta::<::meta_signal_flow_140::Input>,
-            ),
-            SignalEntrance::TaggedMeta140
-                .offer::<flow_mcp_signal::retained_0_97::meta::FromFlowId>(
-                    Self::serve_tagged_meta_140,
-                ),
-            SignalEntrance::Meta153.offer::<::meta_signal_flow_153::Input>(
-                Self::serve_direct_retained_meta::<::meta_signal_flow_153::Input>,
-            ),
-            SignalEntrance::TaggedMeta153
-                .offer::<flow_mcp_signal::retained_meta_0_153::meta::FromFlowId>(
-                    Self::serve_tagged_meta_153,
-                ),
-        ];
-        match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
-            Ok(Some(serve)) => return serve(self, nexus),
-            Ok(None) => {}
-            Err(GreetingEnd::Refused) => return Err("meta greeting refused".into()),
-            Err(GreetingEnd::Transport(error)) => return Err(error),
-        }
-        let query = self.peer.read_meta_query()?;
-        use connection_adapter::AdaptsDecodedConnection;
-        self.serve_decoded_meta(nexus, query, None)
+    fn serve_meta(self, nexus: &RunningNexus) -> Result<(), String> {
+        self.prepare_meta()?.serve_admitted(nexus)
     }
 }
 
@@ -4390,76 +4370,6 @@ impl AnnouncesReadiness for Readiness {
             .and_then(|socket| socket.send_to_addr(b"READY=1", &address))
             .map(|_| ())
             .map_err(|error| format!("NOTIFY_SOCKET {}: {error}", target.display()))
-    }
-}
-
-/// How a greeting that did not settle the contract ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GreetingEnd {
-    /// A typed `ContractMismatch` was written and the refusal recorded,
-    /// metadata alone.
-    Refused,
-    /// The peer went or the frame could not be read; nothing was written.
-    Transport(String),
-}
-
-/// A greeting selects one exact contract for this socket, before any
-/// request is decoded. An unrecognized digest is refused as before.
-trait GreetsPeers {
-    fn greet<C: signal::Contracted>(
-        &mut self,
-        nexus: &RunningNexus,
-        alternatives: &[AlternativeEntrance],
-    ) -> Result<Option<ServeRequest>, GreetingEnd>;
-}
-
-impl GreetsPeers for Connection {
-    fn greet<C: signal::Contracted>(
-        &mut self,
-        nexus: &RunningNexus,
-        alternatives: &[AlternativeEntrance],
-    ) -> Result<Option<ServeRequest>, GreetingEnd> {
-        use crate::undecodable::ReadsOrdinaryFrames;
-        let frame = self.peer.read_frame().map_err(GreetingEnd::Transport)?;
-        let (receipt, alternative) =
-            match rkyv::from_bytes::<signal::Handshake, rkyv::rancor::Error>(&frame) {
-                Ok(greeting) => alternatives
-                    .iter()
-                    .find_map(|entrance| {
-                        let receipt = (entrance.receipt)(&greeting);
-                        matches!(receipt, signal::HandshakeReceipt::Greeted(_))
-                            .then_some((receipt, Some(entrance)))
-                    })
-                    .unwrap_or_else(|| (C::receipt(&greeting), None)),
-                Err(_) => (
-                    signal::HandshakeReceipt::ContractMismatch(C::contract_digest()),
-                    None,
-                ),
-            };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt)
-            .map_err(|error| GreetingEnd::Transport(error.to_string()))?;
-        self.peer
-            .write_frame(&bytes)
-            .map_err(GreetingEnd::Transport)?;
-        match receipt {
-            signal::HandshakeReceipt::Greeted(_) => {
-                self.entrance = alternative.map_or(SignalEntrance::Direct, |offer| offer.replies);
-                {
-                    use crate::tagged_entrance::JournalsEntranceGreetings;
-                    nexus.greeted_through(
-                        self.entrance,
-                        self.process.as_ref(),
-                        self.peer.peer_process(),
-                    );
-                }
-                Ok(alternative.map(|offer| offer.serve))
-            }
-            signal::HandshakeReceipt::ContractMismatch(_) => {
-                nexus.refused_greeting(self.process.as_ref(), self.peer.peer_process());
-                let _ = self.peer.shutdown(Shutdown::Both);
-                Err(GreetingEnd::Refused)
-            }
-        }
     }
 }
 
@@ -6456,6 +6366,7 @@ printf 'cccccc\n'
                 codex_endpoints: Live::holding(codex_endpoints.clone()),
                 herdr: HerdrCli::at(snapshot_program.clone(), flows_root)
                     .with_codex_endpoints(codex_endpoints),
+                switch_curriculum: None,
                 composer: Live::holding(LaunchComposer::with_context(
                     crate::context::ContextComposer(std::sync::Arc::new(FixtureComposer::from(
                         &[

@@ -230,7 +230,11 @@ impl super::counters::CountsIds for SendOutcomeIds<'_> {
         Ok(!self
             .0
             .engine
-            .match_records(QueryPlan::all(self.0.send_outcomes.outcomes))?
+            .match_first_in_key_range(QueryPlan::first_in_key_range(
+                self.0.send_outcomes.outcomes,
+                sema_engine::KeyRange::new(None, None),
+                sema_engine::KeyRangeLimit::new(1),
+            ))?
             .records()
             .is_empty())
     }

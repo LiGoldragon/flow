@@ -175,10 +175,8 @@ impl EndsRequests for RunningNexus {
         let Some(delivery_id) = binding.delivered() else {
             return Err(RequestRejection::UnknownRequest);
         };
-        let retained = match self.store.retained_logical_requests() {
-            Ok(retained) => retained
-                .into_iter()
-                .find(|request| request.entry.delivery_id == *delivery_id),
+        let retained = match self.store.retained_logical_request(delivery_id) {
+            Ok(retained) => retained,
             Err(_) => return Err(RequestRejection::StoreRefused),
         };
         let Some(retained) = retained else {
@@ -278,24 +276,23 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         if binding.request_closure != RequestClosure::Open {
             return refused(RequestRejection::Closed);
         }
-        let task = match self.store.retained_logical_requests() {
-            Ok(retained) => retained.into_iter().any(|request| {
-                binding.delivered() == Some(&request.entry.delivery_id)
-                    && matches!(
-                        &request.entry.message,
-                        Message::HardAbrupt(Request::Task(_))
-                            | Message::MiddleAbrupt(Request::Task(_))
-                            | Message::Soft(Request::Task(_))
-                    )
+        let Some(delivery_id) = binding.delivered() else {
+            return refused(RequestRejection::NotTask);
+        };
+        let task = match self.store.retained_logical_request(delivery_id) {
+            Ok(retained) => retained.is_some_and(|request| {
+                matches!(
+                    &request.entry.message,
+                    Message::HardAbrupt(Request::Task(_))
+                        | Message::MiddleAbrupt(Request::Task(_))
+                        | Message::Soft(Request::Task(_))
+                )
             }),
             Err(_) => return refused(RequestRejection::StoreRefused),
         };
         if !task {
             return refused(RequestRejection::NotTask);
         }
-        let Some(delivery_id) = binding.delivered() else {
-            return refused(RequestRejection::NotTask);
-        };
         match self.store.close_reminder(&delivery_id.record_key()) {
             Ok(_) => Output::Silenced(request_id.clone()),
             Err(_) => refused(RequestRejection::StoreRefused),

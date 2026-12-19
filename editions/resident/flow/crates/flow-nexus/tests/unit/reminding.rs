@@ -555,3 +555,29 @@ fn a_configured_text_is_used_in_the_next_reminder() {
         vec!["Nothing is owed here.".to_owned()]
     );
 }
+
+#[test]
+fn a_scheduled_reminders_id_is_no_request_to_archive_or_debug() {
+    use crate::store::scheduled_reminder::SchedulesReminders;
+    let fixture = NexusFixture::new();
+    let sender = at(Aspect::Psyche, "reminded", Model::Sol);
+    let request = fixture
+        .nexus
+        .store
+        .schedule_reminder(sender, SentBy::Flow, 4_000_000_000, "later".into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        fixture.nexus.store.archive_request(&request.0).unwrap(),
+        Err(signal_flow::ArchiveRejection::UnknownRequest),
+        "a reminder's id is answered as no request, not as a store fault"
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .debug_delivery(&request)
+            .unwrap()
+            .is_none()
+    );
+}

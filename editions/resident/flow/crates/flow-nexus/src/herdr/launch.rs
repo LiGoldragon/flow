@@ -690,10 +690,14 @@ impl PreparesClaudePane for HerdrCli {
             "hooks": hooks,
         });
         // Each setting the launch's leave-outs compose is the literal its
-        // declaration wrote, placed in the document as written.
+        // declaration wrote, placed in the document as written. Each is read
+        // as JSON first, as the hooks setting is: a literal that is not JSON
+        // refuses the launch here, before Claude starts, instead of reaching
+        // Claude as a broken `--settings` document.
         let mut document = settings.to_string();
         document.pop();
         for (name, value) in declared.into_iter().filter(|(name, _)| name != "hooks") {
+            serde_json::from_str::<serde_json::Value>(&value)?;
             document.push(',');
             document.push_str(&serde_json::Value::String(name).to_string());
             document.push(':');
@@ -4202,6 +4206,22 @@ esac
                     },
                 )]));
             assert!(adapter.claude_flag_settings(&lean).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_declared_claude_setting_that_is_not_json_refuses_composition() {
+        use flow_ethos::{Effect, Setting_Data, SettingName, SettingValue};
+        let adapter = HerdrCli::default();
+        for value in ["{", "unquoted", r#"{"pr": "",}"#, ""] {
+            let lean =
+                launch(HarnessKind::Claude).lean_start(ComposedEffects(vec![Effect::Setting(
+                    Setting_Data {
+                        setting_name: SettingName("attribution".into()),
+                        setting_value: SettingValue(value.into()),
+                    },
+                )]));
+            assert!(adapter.claude_flag_settings(&lean).is_err(), "{value:?}");
         }
     }
 

@@ -259,20 +259,14 @@ impl RunsHeartbeat for crate::RunningNexus {
                 LatestWorkingComplete(matches!(evidence.shared.working_panes, Observed::Known(_)));
             standing.latest_sent = LatestSent(own.ordinary_messages_sent as i64);
             standing.latest_queue = LatestQueue(own.ordinary_queue_length as i64);
+            // The last heartbeat is outstanding only while it can still reach
+            // the pane. Any state past that (Delivered, Read, Uncertain,
+            // Failed, Withdrawn, Archived, Abandoned) frees the recipient for
+            // the next one; a record not held, or one that cannot be read,
+            // keeps it outstanding.
             if let Some(outstanding) = standing.delivery_id_option.as_ref()
-                && self
-                    .store
-                    .logical_delivery_snapshot(outstanding)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|snapshot| {
-                        matches!(
-                            snapshot.delivery_state,
-                            signal_flow::DeliveryState::Delivered(_)
-                                | signal_flow::DeliveryState::Failed(_)
-                                | signal_flow::DeliveryState::Withdrawn
-                        )
-                    })
+                && let Ok(Some(snapshot)) = self.store.logical_delivery_snapshot(outstanding)
+                && !snapshot.delivery_state.in_flight()
             {
                 standing.delivery_id_option = None;
             }
@@ -378,5 +372,17 @@ trait HasHeartbeatPeriod {
 impl HasHeartbeatPeriod for meta_signal_flow::HeartbeatConfig {
     fn period(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.heartbeat_period_seconds.0.max(1) as u64)
+    }
+}
+
+/// Whether a delivery can still reach its recipient's pane: queued, being
+/// typed, or waiting to be tried again. Every other state is past the pane.
+trait MayStillReachPane {
+    fn in_flight(&self) -> bool;
+}
+
+impl MayStillReachPane for signal_flow::DeliveryState {
+    fn in_flight(&self) -> bool {
+        matches!(self, Self::Queued | Self::Attempting | Self::Retryable(_))
     }
 }

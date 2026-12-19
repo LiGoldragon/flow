@@ -292,17 +292,8 @@ pub trait DeliversMessages {
 
 impl DeliversMessages for RunningNexus {
     fn deliver(&self, request: DeliveryRequest) -> Output {
-        match self.store.delivery(&request.typing_idempotency_key.0) {
-            Ok(Some(delivery)) => {
-                return Output::MessageTyped(
-                    crate::message_projection::ProjectsDelivery::visible_delivery(&delivery),
-                );
-            }
-            Ok(None) => {}
-            Err(error) => {
-                error.journaled("reading its delivery record");
-                return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
-            }
+        if let Some(answer) = self.recorded_delivery(&request.typing_idempotency_key.0) {
+            return answer;
         }
         let lease = match crate::store::metaflow::SleepsMetaflows::metaflow_awake_as(
             &*self.store,
@@ -442,6 +433,30 @@ impl DeliversOwnerCommands for RunningNexus {
     }
 }
 
+/// The answer already recorded for a typing key: the delivery an earlier
+/// writer of that key settled, or a refusal when the record cannot be read;
+/// None while no write of the key is recorded.
+trait AnswersRecordedDelivery {
+    fn recorded_delivery(&self, typing_idempotency_key: &str) -> Option<Output>;
+}
+
+impl AnswersRecordedDelivery for RunningNexus {
+    fn recorded_delivery(&self, typing_idempotency_key: &str) -> Option<Output> {
+        match self.store.delivery(typing_idempotency_key) {
+            Ok(Some(delivery)) => Some(Output::MessageTyped(
+                crate::message_projection::ProjectsDelivery::visible_delivery(&delivery),
+            )),
+            Ok(None) => None,
+            Err(error) => {
+                error.journaled("reading its delivery record");
+                Some(Output::DeliveryRejected(
+                    DeliveryRejection::PersistenceRefused,
+                ))
+            }
+        }
+    }
+}
+
 /// The one pane write every delivery goes through, under the pane's lease.
 pub(crate) trait DeliversUnderLease {
     fn deliver_inner(&self, request: DeliveryRequest, lease: Option<&WakingLease>) -> Output;
@@ -449,17 +464,8 @@ pub(crate) trait DeliversUnderLease {
 
 impl DeliversUnderLease for RunningNexus {
     fn deliver_inner(&self, request: DeliveryRequest, lease: Option<&WakingLease>) -> Output {
-        match self.store.delivery(&request.typing_idempotency_key.0) {
-            Ok(Some(delivery)) => {
-                return Output::MessageTyped(
-                    crate::message_projection::ProjectsDelivery::visible_delivery(&delivery),
-                );
-            }
-            Ok(None) => {}
-            Err(error) => {
-                error.journaled("reading its delivery record");
-                return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
-            }
+        if let Some(answer) = self.recorded_delivery(&request.typing_idempotency_key.0) {
+            return answer;
         }
         // A restart holds the flow: nothing is typed into a pane it is
         // closing or opening.
@@ -515,6 +521,12 @@ impl DeliversUnderLease for RunningNexus {
             return Output::DeliveryRejected(DeliveryRejection::BodyRefused(refusal));
         }
         let _lease = self.pane_leases.hold(&target.route);
+        // Another writer of the same key may have held the pane while this
+        // one waited for it: what that writer recorded is the answer, and
+        // the letter is never typed a second time.
+        if let Some(answer) = self.recorded_delivery(&request.typing_idempotency_key.0) {
+            return answer;
+        }
         match LeasedDelivery::new(self, &request, &target).run() {
             Ok(delivery) => Output::MessageTyped(
                 crate::message_projection::ProjectsDelivery::visible_delivery(&delivery),
@@ -907,7 +919,13 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
                 Err(refusal) => return self.refuse(refusal.into()),
             };
         } else if hard {
-            agent_state = self.nexus.writable_state(self.target)?;
+            // The lease row is written: a refusal here gives it back, as
+            // every other refusal after it does, so nothing records a write
+            // that never began.
+            agent_state = match self.nexus.writable_state(self.target) {
+                Ok(agent_state) => agent_state,
+                Err(refusal) => return self.refuse(refusal.into()),
+            };
         }
         let observe = matches!(agent_state, AgentState::Idle | AgentState::Done);
         let text = self.request.message.pane_text();

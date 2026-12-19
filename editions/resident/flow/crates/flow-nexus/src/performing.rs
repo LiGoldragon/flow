@@ -315,10 +315,13 @@ impl ReportsSpawnEvidence for RunningNexus {
                     .codex_endpoints
                     .current()
                     .harness_for(&profile.model_name.0);
-                let default = self
-                    .store
-                    .declared_leave_outs(&profile.address)
-                    .unwrap_or_default();
+                // A declaration that cannot be read is not an empty one:
+                // composing without it would start the harness with the
+                // features the permaflow declares it goes without.
+                let default = match self.store.declared_leave_outs(&profile.address) {
+                    Ok(declared) => declared,
+                    Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                };
                 // Each leave-out is a feature its harness declares; the first
                 // it does not is refused, naming it.
                 {

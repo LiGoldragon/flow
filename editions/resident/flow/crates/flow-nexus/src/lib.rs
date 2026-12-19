@@ -3376,6 +3376,67 @@ pub trait ServesConnection: Sized {
     fn serve_meta(self, nexus: &RunningNexus) -> Result<(), String>;
 }
 
+/// An observation that streams until the peer goes: a watcher thread reads
+/// and discards what the peer sends, and on end of stream or error raises
+/// the disconnect flag and wakes the observation's change announcer.
+trait WatchesPeer {
+    fn watching_peer<Response>(
+        &mut self,
+        thread_name: &str,
+        changes: &store::LaunchChanges,
+        write: fn(SignalEntrance, &mut UnixStream, &Response) -> Result<(), String>,
+        observe: impl FnOnce(
+            &AtomicBool,
+            &mut dyn FnMut(&Response) -> Result<(), String>,
+        ) -> Result<(), String>,
+    ) -> Result<(), String>;
+}
+
+impl WatchesPeer for Connection {
+    fn watching_peer<Response>(
+        &mut self,
+        thread_name: &str,
+        changes: &store::LaunchChanges,
+        write: fn(SignalEntrance, &mut UnixStream, &Response) -> Result<(), String>,
+        observe: impl FnOnce(
+            &AtomicBool,
+            &mut dyn FnMut(&Response) -> Result<(), String>,
+        ) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut reader = self.peer.try_clone().map_err(|error| error.to_string())?;
+        reader
+            .set_read_timeout(None)
+            .map_err(|error| error.to_string())?;
+        let disconnected = Arc::new(AtomicBool::new(false));
+        let watch_disconnected = Arc::clone(&disconnected);
+        let changes = changes.clone();
+        let watcher = std::thread::Builder::new()
+            .name(thread_name.into())
+            .spawn(move || {
+                let mut bytes = [0_u8; 256];
+                loop {
+                    match reader.read(&mut bytes) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                }
+                watch_disconnected.store(true, Ordering::Release);
+                changes.announce();
+            })
+            .map_err(|error| error.to_string())?;
+        let entrance = self.entrance;
+        let peer = &mut self.peer;
+        let result = observe(&disconnected, &mut |response| {
+            write(entrance, peer, response)
+        });
+        let _ = self.peer.shutdown(Shutdown::Both);
+        let watcher_result = watcher
+            .join()
+            .map_err(|_| "peer-disconnect watcher panicked".to_owned());
+        result.and(watcher_result)
+    }
+}
+
 trait ServesAttachedRetirement {
     fn serve_attached_retirement(
         &mut self,
@@ -3404,177 +3465,63 @@ impl ServesConnection for Connection {
         selection: &crate::observe_sends::SendSelection,
         cursor: Option<i64>,
     ) -> Result<(), String> {
-        let mut reader = self.peer.try_clone().map_err(|error| error.to_string())?;
-        reader
-            .set_read_timeout(None)
-            .map_err(|error| error.to_string())?;
-        let disconnected = Arc::new(AtomicBool::new(false));
-        let watch_disconnected = Arc::clone(&disconnected);
-        let changes = nexus.store.launch_changes.clone();
-        let watcher = std::thread::Builder::new()
-            .name("flow-send-observer-peer".into())
-            .spawn(move || {
-                let mut bytes = [0_u8; 256];
-                loop {
-                    match reader.read(&mut bytes) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
-                }
-                watch_disconnected.store(true, Ordering::Release);
-                changes.announce();
-            })
-            .map_err(|error| error.to_string())?;
-
-        let result =
-            nexus.observe_delivery_changes(selection, cursor, &disconnected, &mut |response| {
-                use crate::message_projection::ProjectsFacultyReply;
-                use crate::tagged_entrance::SelectsFacultyDisplay;
-                let named = self
-                    .entrance
-                    .reads_faculties()
-                    .then(|| response.faculty_reply(&nexus.store))
-                    .flatten();
-                self.entrance
-                    .ordinary_reply(&mut self.peer, named.as_ref().unwrap_or(response))
-            });
-        let _ = self.peer.shutdown(Shutdown::Both);
-        let watcher_result = watcher
-            .join()
-            .map_err(|_| "peer-disconnect watcher panicked".to_owned());
-        result.and(watcher_result)
+        let entrance = self.entrance;
+        self.watching_peer(
+            "flow-send-observer-peer",
+            &nexus.store.launch_changes,
+            SignalEntrance::ordinary_reply,
+            |disconnected, reply| {
+                nexus.observe_delivery_changes(selection, cursor, disconnected, &mut |response| {
+                    use crate::message_projection::ProjectsFacultyReply;
+                    use crate::tagged_entrance::SelectsFacultyDisplay;
+                    let named = entrance
+                        .reads_faculties()
+                        .then(|| response.faculty_reply(&nexus.store))
+                        .flatten();
+                    reply(named.as_ref().unwrap_or(response))
+                })
+            },
+        )
     }
 
     fn serve_undecodable(&mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::undecodable::ObservesUndecodableFrames;
-        let mut reader = self.peer.try_clone().map_err(|error| error.to_string())?;
-        reader
-            .set_read_timeout(None)
-            .map_err(|error| error.to_string())?;
-        let disconnected = Arc::new(AtomicBool::new(false));
-        let watch_disconnected = Arc::clone(&disconnected);
-        let changes = nexus.store.launch_changes.clone();
-        let watcher = std::thread::Builder::new()
-            .name("flow-undecodable-observer-peer".into())
-            .spawn(move || {
-                let mut bytes = [0_u8; 256];
-                loop {
-                    match reader.read(&mut bytes) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
-                }
-                watch_disconnected.store(true, Ordering::Release);
-                changes.announce();
-            })
-            .map_err(|error| error.to_string())?;
-        let result = nexus.observe_undecodable(&disconnected, &mut |response| {
-            self.entrance.ordinary_reply(&mut self.peer, response)
-        });
-        let _ = self.peer.shutdown(Shutdown::Both);
-        let watcher_result = watcher
-            .join()
-            .map_err(|_| "peer-disconnect watcher panicked".to_owned());
-        result.and(watcher_result)
+        self.watching_peer(
+            "flow-undecodable-observer-peer",
+            &nexus.store.launch_changes,
+            SignalEntrance::ordinary_reply,
+            |disconnected, reply| nexus.observe_undecodable(disconnected, reply),
+        )
     }
 
     fn serve_turn_ends(&mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::turn_ends::ObservesTurnEnds;
-        let mut reader = self.peer.try_clone().map_err(|error| error.to_string())?;
-        reader
-            .set_read_timeout(None)
-            .map_err(|error| error.to_string())?;
-        let disconnected = Arc::new(AtomicBool::new(false));
-        let watch_disconnected = Arc::clone(&disconnected);
-        let changes = nexus.store.launch_changes.clone();
-        let watcher = std::thread::Builder::new()
-            .name("flow-turn-end-observer-peer".into())
-            .spawn(move || {
-                let mut bytes = [0_u8; 256];
-                loop {
-                    match reader.read(&mut bytes) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
-                }
-                watch_disconnected.store(true, Ordering::Release);
-                changes.announce();
-            })
-            .map_err(|error| error.to_string())?;
-        let result = nexus.observe_turn_ends(&disconnected, &mut |response| {
-            self.entrance.ordinary_reply(&mut self.peer, response)
-        });
-        let _ = self.peer.shutdown(Shutdown::Both);
-        let watcher_result = watcher
-            .join()
-            .map_err(|_| "peer-disconnect watcher panicked".to_owned());
-        result.and(watcher_result)
+        self.watching_peer(
+            "flow-turn-end-observer-peer",
+            &nexus.store.launch_changes,
+            SignalEntrance::ordinary_reply,
+            |disconnected, reply| nexus.observe_turn_ends(disconnected, reply),
+        )
     }
 
     fn serve_metaflows(&mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::observe_metaflows::ObservesMetaflows;
-        let mut reader = self.peer.try_clone().map_err(|error| error.to_string())?;
-        reader
-            .set_read_timeout(None)
-            .map_err(|error| error.to_string())?;
-        let disconnected = Arc::new(AtomicBool::new(false));
-        let watch_disconnected = Arc::clone(&disconnected);
-        let changes = nexus.store.metaflow_changes.clone();
-        let watcher = std::thread::Builder::new()
-            .name("flow-metaflow-observer-peer".into())
-            .spawn(move || {
-                let mut bytes = [0_u8; 256];
-                loop {
-                    match reader.read(&mut bytes) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
-                }
-                watch_disconnected.store(true, Ordering::Release);
-                changes.announce();
-            })
-            .map_err(|error| error.to_string())?;
-        let result = nexus.observe_metaflows(&disconnected, &mut |response| {
-            self.entrance.ordinary_reply(&mut self.peer, response)
-        });
-        let _ = self.peer.shutdown(Shutdown::Both);
-        let watcher_result = watcher
-            .join()
-            .map_err(|_| "peer-disconnect watcher panicked".to_owned());
-        result.and(watcher_result)
+        self.watching_peer(
+            "flow-metaflow-observer-peer",
+            &nexus.store.metaflow_changes,
+            SignalEntrance::ordinary_reply,
+            |disconnected, reply| nexus.observe_metaflows(disconnected, reply),
+        )
     }
 
     fn serve_configuration(&mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::observe_configuration::ObservesConfiguration;
-        let mut reader = self.peer.try_clone().map_err(|error| error.to_string())?;
-        reader
-            .set_read_timeout(None)
-            .map_err(|error| error.to_string())?;
-        let disconnected = Arc::new(AtomicBool::new(false));
-        let watch_disconnected = Arc::clone(&disconnected);
-        let changes = nexus.configuration_changes.clone();
-        let watcher = std::thread::Builder::new()
-            .name("flow-configuration-observer-peer".into())
-            .spawn(move || {
-                let mut bytes = [0_u8; 256];
-                loop {
-                    match reader.read(&mut bytes) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
-                }
-                watch_disconnected.store(true, Ordering::Release);
-                changes.announce();
-            })
-            .map_err(|error| error.to_string())?;
-        let result = nexus.observe_configuration(&disconnected, &mut |response| {
-            self.entrance.meta_reply(&mut self.peer, response)
-        });
-        let _ = self.peer.shutdown(Shutdown::Both);
-        let watcher_result = watcher
-            .join()
-            .map_err(|_| "peer-disconnect watcher panicked".to_owned());
-        result.and(watcher_result)
+        self.watching_peer(
+            "flow-configuration-observer-peer",
+            &nexus.configuration_changes,
+            SignalEntrance::meta_reply,
+            |disconnected, reply| nexus.observe_configuration(disconnected, reply),
+        )
     }
 
     fn serve_retirement(

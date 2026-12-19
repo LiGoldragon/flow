@@ -1,3 +1,32 @@
+# Flow 0.104.6: review fixes (branch review-5c18ca, not deployed)
+
+Every `herdr` child process is bounded: it answers within the configured
+HerdrReply wait plus the wait the command names itself (`--timeout`), or it
+is killed and reaped and answers TimedOut, which callers already read as a
+call that may have taken effect. A wedged Herdr no longer holds a Stop,
+Close or launch, nor the dispatch gate, for ever.
+
+A heartbeat whose last delivery settled Uncertain, Read, Archived or
+Abandoned no longer silences its recipient for good; an unknown or
+unreadable outstanding record still holds it. A hard delivery refused after
+its pane lease was written gives the lease back. A same-key delivery that
+waited for the pane answers what the earlier writer recorded instead of
+typing again. The bound-route watcher logs a failed metaflow listing and
+waits for the next change instead of ending silently. Compose refuses
+(StoreRefused) when the permaflow's declared leave-outs cannot be read,
+instead of launching without them. A Claude transcript's turn activity is
+read from its end, and one broken row no longer makes it unknown. A
+declared Claude setting that is not JSON refuses the launch before Claude
+starts. Archive and DebugDelivery of a scheduled reminder's request id
+answer UnknownRequest instead of StoreRefused. Configuring the successor
+recovery text on a store without the handover row starts from the
+unconfigured row, as the other handover settings do.
+
+One-row reads by delivery id are keyed reads instead of copies of the whole
+request table. The five peer-watching observers share one implementation.
+
+There is no Matrix format or wire change.
+
 # Flow 0.104.5: verify matched Curriculum startup receipts
 
 Flow uses Curriculum's greeted ordinary 0.16.0 edge for launch context. The

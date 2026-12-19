@@ -626,6 +626,42 @@ impl NamesDefaultCodexEndpoint for flow_defaults::DefaultCodexEndpoint {
     }
 }
 
+/// The two shapes of text the launch attempt's identities are checked against.
+trait ChecksTextShape {
+    /// Exactly 64 characters, each a lowercase hexadecimal digit: a SHA-256.
+    fn is_sha256_hex(&self) -> bool;
+    /// At least one character, every one an ASCII digit: a device or inode number.
+    fn is_nonempty_ascii_digits(&self) -> bool;
+}
+
+impl ChecksTextShape for str {
+    fn is_sha256_hex(&self) -> bool {
+        self.len() == 64
+            && self
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    }
+
+    fn is_nonempty_ascii_digits(&self) -> bool {
+        !self.is_empty() && self.bytes().all(|byte| byte.is_ascii_digit())
+    }
+}
+
+/// Whether a transcript cursor's own fields are well-formed. What ties the
+/// cursor to a session and harness is judged by the caller, which knows them.
+trait ChecksTranscriptCursor {
+    fn is_well_formed(&self) -> bool;
+}
+
+impl ChecksTranscriptCursor for signal_flow::NativeTranscriptCursor {
+    fn is_well_formed(&self) -> bool {
+        self.transcript_byte_offset >= signal_flow::TranscriptByteOffset(0)
+            && self.transcript_device.0.is_nonempty_ascii_digits()
+            && self.transcript_inode.0.is_nonempty_ascii_digits()
+            && self.transcript_prefix_sha256.0.is_sha256_hex()
+    }
+}
+
 impl From<&Configuration> for RuntimeConfiguration {
     fn from(configuration: &Configuration) -> Self {
         Self {
@@ -5250,12 +5286,7 @@ impl RecordsNativeLaunchIntent for FlowStore {
                 .iter()
                 .map(|hash| hash.0.as_str())
                 .chain([intent.system_prompt_sha256.0.as_str()])
-                .all(|hash| {
-                    hash.len() == 64
-                        && hash
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                })
+                .all(|hash| hash.is_sha256_hex())
             || stored.launch_attempt.native_launch_intent_option.is_some()
         {
             return Ok(false);
@@ -5440,41 +5471,13 @@ impl RecordsPromptDeliveryIntent for FlowStore {
             signal_flow::NativeTranscriptBoundary::Existing(cursor) => {
                 cursor.native_session_id == intent.native_session_id
                     && cursor.harness_kind == intent.harness_kind
-                    && cursor.transcript_byte_offset >= signal_flow::TranscriptByteOffset(0)
-                    && !cursor.transcript_device.0.is_empty()
-                    && cursor
-                        .transcript_device
-                        .0
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit())
-                    && !cursor.transcript_inode.0.is_empty()
-                    && cursor
-                        .transcript_inode
-                        .0
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit())
-                    && cursor.transcript_prefix_sha256.0.len() == 64
-                    && cursor
-                        .transcript_prefix_sha256
-                        .0
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                    && cursor.is_well_formed()
             }
             signal_flow::NativeTranscriptBoundary::Absent(absence) => {
                 absence.native_session_id == intent.native_session_id
                     && absence.harness_kind == intent.harness_kind
-                    && !absence.transcript_root_device.0.is_empty()
-                    && absence
-                        .transcript_root_device
-                        .0
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit())
-                    && !absence.transcript_root_inode.0.is_empty()
-                    && absence
-                        .transcript_root_inode
-                        .0
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit())
+                    && absence.transcript_root_device.0.is_nonempty_ascii_digits()
+                    && absence.transcript_root_inode.0.is_nonempty_ascii_digits()
             }
         };
         if stored.launch_attempt.launch_attempt_phase
@@ -5560,13 +5563,7 @@ impl RecordsPromptDeliveryResult for FlowStore {
                             signal_flow::NativeTranscriptBoundary::Existing(cursor),
                         ) if absence.native_session_id == cursor.native_session_id
                             && absence.harness_kind == cursor.harness_kind
-                            && cursor.transcript_byte_offset >= signal_flow::TranscriptByteOffset(0)
-                            && !cursor.transcript_device.0.is_empty()
-                            && cursor.transcript_device.0.bytes().all(|byte| byte.is_ascii_digit())
-                            && !cursor.transcript_inode.0.is_empty()
-                            && cursor.transcript_inode.0.bytes().all(|byte| byte.is_ascii_digit())
-                            && cursor.transcript_prefix_sha256.0.len() == 64
-                            && cursor.transcript_prefix_sha256.0.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                            && cursor.is_well_formed()
                         )
                 }
                 _ => false,
@@ -5616,12 +5613,7 @@ impl RecordsPromptDeliveryResult for FlowStore {
                     && receipt.flow_id == intent.flow_id
                     && receipt.native_session_id == intent.native_session_id
                     && !receipt.native_turn_id.0.is_empty()
-                    && receipt.receipt_sha256.0.len() == 64
-                    && receipt
-                        .receipt_sha256
-                        .0
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                    && receipt.receipt_sha256.0.is_sha256_hex()
                     && receipt.model_name == intent.model_name
                     && receipt.effort == intent.effort
                     && receipt.prompt_sha256_vector == intent.prompt_sha256_vector
@@ -8421,6 +8413,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         )
     }
 
+    /// The single handover row (the unconfigured default while the optional
+    /// row is absent) with `change` applied, committed as the handover family.
+    fn edit_handover(
+        engine: &WritingEngine,
+        tables: &MetaConfigurationTables,
+        change: impl FnOnce(&mut handover_configuration::StoredHandoverConfiguration),
+    ) -> Result<ConfigurationCommit, StoreError> {
+        let mut handover = engine
+            .match_records(QueryPlan::all(tables.handover))?
+            .records()
+            .first()
+            .cloned()
+            .unwrap_or_else(<handover_configuration::StoredHandoverConfiguration as handover_configuration::DefaultsToUnconfigured>::unconfigured);
+        change(&mut handover);
+        FlowStore::replace_configuration_family(engine, tables.handover, vec![handover])
+    }
+
     /// One declaration taken away from its family, by its key.
     fn remove_meta_entry(
         engine: &WritingEngine,
@@ -8725,20 +8734,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 Self::configure_hooks(engine, &tables.context_warnings, events)
             }
             ConfigurationChange::SuccessorRecoveryText(text) => {
-                let old = engine
-                    .match_records(QueryPlan::all(tables.handover))?
-                    .records()
-                    .first()
-                    .cloned()
-                    .ok_or(StoreError::StateInvariant)?;
-                FlowStore::replace_configuration_family(
-                    engine,
-                    tables.handover,
-                    vec![handover_configuration::StoredHandoverConfiguration {
-                        successor_recovery_text: text,
-                        ..old
-                    }],
-                )
+                FlowStore::edit_handover(engine, tables, |handover| {
+                    handover.successor_recovery_text = text;
+                })
             }
             ConfigurationChange::HandoverPolicies(policies) => {
                 if policies
@@ -8766,44 +8764,16 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                         meta_signal_flow::HandoverConfigurationRefusal::DuplicatePolicy,
                     ));
                 }
-                let old = engine
-                    .match_records(QueryPlan::all(tables.handover))?
-                    .records()
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(<handover_configuration::StoredHandoverConfiguration as handover_configuration::DefaultsToUnconfigured>::unconfigured);
-                FlowStore::replace_configuration_family(
-                    engine,
-                    tables.handover,
-                    vec![handover_configuration::StoredHandoverConfiguration {
-                        handover_policies_configuration:
-                            meta_signal_flow::HandoverPoliciesConfiguration::Configured(policies),
-                        handover_archive_configuration: old.handover_archive_configuration,
-                        handover_count_configuration: old.handover_count_configuration,
-                        duration: old.duration,
-                        successor_recovery_text: old.successor_recovery_text,
-                    }],
-                )
+                FlowStore::edit_handover(engine, tables, |handover| {
+                    handover.handover_policies_configuration =
+                        meta_signal_flow::HandoverPoliciesConfiguration::Configured(policies);
+                })
             }
             ConfigurationChange::HandoverArchive(path) => {
-                let old = engine
-                    .match_records(QueryPlan::all(tables.handover))?
-                    .records()
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(<handover_configuration::StoredHandoverConfiguration as handover_configuration::DefaultsToUnconfigured>::unconfigured);
-                FlowStore::replace_configuration_family(
-                    engine,
-                    tables.handover,
-                    vec![handover_configuration::StoredHandoverConfiguration {
-                        handover_policies_configuration: old.handover_policies_configuration,
-                        handover_archive_configuration:
-                            meta_signal_flow::HandoverArchiveConfiguration::Configured(path),
-                        handover_count_configuration: old.handover_count_configuration,
-                        duration: old.duration,
-                        successor_recovery_text: old.successor_recovery_text,
-                    }],
-                )
+                FlowStore::edit_handover(engine, tables, |handover| {
+                    handover.handover_archive_configuration =
+                        meta_signal_flow::HandoverArchiveConfiguration::Configured(path);
+                })
             }
             ConfigurationChange::HandoverCount(count) => {
                 if count < 0 {
@@ -8811,24 +8781,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                         meta_signal_flow::HandoverConfigurationRefusal::NegativeHandoverCount,
                     ));
                 }
-                let old = engine
-                    .match_records(QueryPlan::all(tables.handover))?
-                    .records()
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(<handover_configuration::StoredHandoverConfiguration as handover_configuration::DefaultsToUnconfigured>::unconfigured);
-                FlowStore::replace_configuration_family(
-                    engine,
-                    tables.handover,
-                    vec![handover_configuration::StoredHandoverConfiguration {
-                        handover_policies_configuration: old.handover_policies_configuration,
-                        handover_archive_configuration: old.handover_archive_configuration,
-                        handover_count_configuration:
-                            meta_signal_flow::HandoverCountConfiguration::Configured(count),
-                        duration: old.duration,
-                        successor_recovery_text: old.successor_recovery_text,
-                    }],
-                )
+                FlowStore::edit_handover(engine, tables, |handover| {
+                    handover.handover_count_configuration =
+                        meta_signal_flow::HandoverCountConfiguration::Configured(count);
+                })
             }
             ConfigurationChange::PublicationDeadline(duration) => {
                 if duration <= meta_signal_flow::Duration(0) {
@@ -8836,23 +8792,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                         meta_signal_flow::HandoverConfigurationRefusal::InvalidPublicationDeadline,
                     ));
                 }
-                let old = engine
-                    .match_records(QueryPlan::all(tables.handover))?
-                    .records()
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(<handover_configuration::StoredHandoverConfiguration as handover_configuration::DefaultsToUnconfigured>::unconfigured);
-                FlowStore::replace_configuration_family(
-                    engine,
-                    tables.handover,
-                    vec![handover_configuration::StoredHandoverConfiguration {
-                        handover_policies_configuration: old.handover_policies_configuration,
-                        handover_archive_configuration: old.handover_archive_configuration,
-                        handover_count_configuration: old.handover_count_configuration,
-                        duration,
-                        successor_recovery_text: old.successor_recovery_text,
-                    }],
-                )
+                FlowStore::edit_handover(engine, tables, |handover| {
+                    handover.duration = duration;
+                })
             }
             ConfigurationChange::Nexus(nexus) => {
                 use crate::herdr::DeclaresHerdr;

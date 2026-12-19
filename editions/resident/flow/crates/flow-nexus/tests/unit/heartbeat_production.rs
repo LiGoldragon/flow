@@ -243,3 +243,36 @@ fn configuration_churn_preserves_an_unknown_outstanding_delivery() {
     assert_eq!(fixture.standing(&awake), standing);
     assert!(fixture.nexus.store.delivery_purposes().unwrap().is_empty());
 }
+
+#[test]
+fn a_heartbeat_settled_past_the_pane_frees_its_recipient_for_the_next() {
+    for settled in [
+        DeliveryState::Uncertain,
+        DeliveryState::Read,
+        DeliveryState::Archived,
+        DeliveryState::Abandoned,
+    ] {
+        let fixture = NexusFixture::new();
+        let awake = NexusFixture::recipient("heartbeatSettled");
+        fixture.seed(
+            &awake,
+            flow_ethos::State::Awake(flow_ethos::FlowId("awake-flow".into())),
+        );
+        fixture.nexus.sync_heartbeat(std::slice::from_ref(&awake));
+        fixture.ordinary(&awake, "ordinary one");
+        fixture.nexus.heartbeat_tick(std::slice::from_ref(&awake));
+        let first = fixture.standing(&awake).delivery_id_option.unwrap();
+        fixture
+            .nexus
+            .store
+            .transition_logical_delivery(&first, settled.clone())
+            .unwrap();
+        fixture.ordinary(&awake, "ordinary two");
+        fixture.nexus.heartbeat_tick(std::slice::from_ref(&awake));
+        let next = fixture.standing(&awake).delivery_id_option;
+        assert!(
+            next.is_some_and(|next| next != first),
+            "{settled:?}: a heartbeat settled past the pane does not silence the recipient"
+        );
+    }
+}

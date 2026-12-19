@@ -312,38 +312,73 @@ impl ReadsClaudeTurns for Path {
         &self,
         session_id: &str,
     ) -> Option<crate::generated::memory::SeatActivity> {
-        use crate::generated::memory::SeatActivity::{Resting, Working};
-        let transcript = fs::read_to_string(self).ok()?;
-        if !transcript.ends_with('\n') {
+        // The last main user or assistant row decides, so the transcript is
+        // read from its end, as its context is: a long session's whole file
+        // is not parsed again at every row it gains.
+        let mut file = fs::File::open(self).ok()?;
+        let length = file.metadata().ok()?.len();
+        let start = length.saturating_sub(CONTEXT_TAIL_BYTES);
+        let mut tail = Vec::new();
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_to_end(&mut tail).ok()?;
+        if !tail.ends_with(b"\n") {
             return None; // An incomplete JSONL record is not a turn boundary.
         }
-        let mut activity = None;
-        for line in transcript.lines() {
+        match String::from_utf8_lossy(&tail).last_turn_activity(session_id) {
+            Some(activity) => Some(activity),
+            None if start > 0 => {
+                let whole = fs::read(self).ok()?;
+                if !whole.ends_with(b"\n") {
+                    return None;
+                }
+                String::from_utf8_lossy(&whole).last_turn_activity(session_id)
+            }
+            None => None,
+        }
+    }
+}
+
+/// Transcript lines, read from the last for the main turn's activity.
+trait ReadsTurnLines {
+    /// The activity the last main user or assistant row of `session_id`
+    /// shows. A line that is not a whole record (the first of a tail cut
+    /// mid-row, or one broken row) says nothing of the turn and is passed
+    /// over; it does not make the rows after it unreadable.
+    fn last_turn_activity(
+        &self,
+        session_id: &str,
+    ) -> Option<crate::generated::memory::SeatActivity>;
+}
+
+impl ReadsTurnLines for str {
+    fn last_turn_activity(
+        &self,
+        session_id: &str,
+    ) -> Option<crate::generated::memory::SeatActivity> {
+        use crate::generated::memory::SeatActivity::{Resting, Working};
+        self.lines().rev().find_map(|line| {
             let row = serde_json::from_str::<Value>(line).ok()?;
             if row.get("sessionId").and_then(Value::as_str) != Some(session_id)
                 || row.get("isSidechain").and_then(Value::as_bool) == Some(true)
             {
-                continue;
+                return None;
             }
             match row.get("type").and_then(Value::as_str) {
-                Some("user") => activity = Some(Working),
-                Some("assistant") => {
-                    activity = Some(
-                        if row
-                            .pointer("/message/stop_reason")
-                            .and_then(Value::as_str)
-                            .is_some_and(|reason| reason != "tool_use")
-                        {
-                            Resting
-                        } else {
-                            Working
-                        },
-                    )
-                }
-                _ => {}
+                Some("user") => Some(Working),
+                Some("assistant") => Some(
+                    if row
+                        .pointer("/message/stop_reason")
+                        .and_then(Value::as_str)
+                        .is_some_and(|reason| reason != "tool_use")
+                    {
+                        Resting
+                    } else {
+                        Working
+                    },
+                ),
+                _ => None,
             }
-        }
-        activity
+        })
     }
 }
 

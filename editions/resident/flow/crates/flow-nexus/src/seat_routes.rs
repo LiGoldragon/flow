@@ -171,8 +171,12 @@ impl ServesBoundRoutes for RunningNexus {
         let mut native_seats = BTreeMap::new();
         let mut views = BTreeMap::<String, BoundTransport>::new();
         while !self.stopping.requested() {
-            let Ok(changed) = changes.next_descriptor() else {
-                return;
+            let changed = match changes.next_descriptor() {
+                Ok(changed) => changed,
+                Err(error) => {
+                    eprintln!("flow-nexus: bound routes stop: no change descriptor: {error}");
+                    return;
+                }
             };
             let reopened = roots_changed.swap(false, Ordering::AcqRel);
             if reopened {
@@ -208,8 +212,27 @@ impl ServesBoundRoutes for RunningNexus {
             }
             let mut present = BTreeSet::new();
             let mut processes = Vec::new();
-            let Ok(seats) = self.store.list_metaflows() else {
-                return;
+            let seats = match self.store.list_metaflows() {
+                Ok(seats) => seats,
+                Err(error) => {
+                    // One unreadable listing does not end the only watcher of
+                    // every seat. The next announced change reads again, with
+                    // the native sources reopened so no change read here is
+                    // lost.
+                    eprintln!(
+                        "flow-nexus: bound routes could not list metaflows: {error}; reading again at the next change"
+                    );
+                    roots_changed.store(true, Ordering::Release);
+                    if let Err(error) =
+                        [self.stopping.descriptor(), changed.descriptor()].ready(None)
+                    {
+                        eprintln!(
+                            "flow-nexus: bound routes stop: cannot wait for a change: {error}"
+                        );
+                        return;
+                    }
+                    continue;
+                }
             };
             for seat in seats {
                 let flow_ethos::State::Awake(id) = seat.state else {
@@ -370,7 +393,8 @@ impl ServesBoundRoutes for RunningNexus {
                 descriptors.push(source.descriptor.as_fd());
             }
             descriptors.extend(processes.iter().map(AsFd::as_fd));
-            if descriptors.ready(None).is_err() {
+            if let Err(error) = descriptors.ready(None) {
+                eprintln!("flow-nexus: bound routes stop: cannot wait for a change: {error}");
                 return;
             }
         }

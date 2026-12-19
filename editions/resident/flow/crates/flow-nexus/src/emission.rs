@@ -6,8 +6,8 @@ use crate::assignment_authority::StewardsAddressAuthority;
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeEnvironment, ClaudeSessionStart, Emittable,
     FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
-    HerdrSessionCommand, HerdrSocketCall, HerdrSocketReply, OutputSource, Printout, ProcessReply,
-    PromptAgentByName, RunReadinessInPane_Data, Stderr, Stdout,
+    HerdrSessionCommand, HerdrSocketCall, HerdrSocketReply, Milliseconds, OutputSource, Printout,
+    ProcessReply, PromptAgentByName, RunReadinessInPane_Data, Stderr, Stdout,
 };
 use crate::herdr::launch::NamesHerdrHarness;
 use crate::herdr::{HerdrCli, SpansMilliseconds as _};
@@ -534,11 +534,143 @@ impl EmitsHerdrCommand for HerdrCommand {
             Ok(child) => child,
             Err(error) => return ProcessReply::Unstarted(error.to_string()),
         };
-        // After spawn the command might already have taken effect. A
-        // collection or wait error is not an affirmative non-submission.
-        match child.wait_with_output() {
-            Ok(output) => output.status.process_reply(output.stdout, output.stderr),
+        // Herdr answers within the configured Herdr reply wait, beyond any
+        // wait the command names itself. A `herdr` still running then is
+        // killed and reaped: a wedged Herdr never holds its caller, nor the
+        // dispatch gate a caller may hold, for ever. After spawn the command
+        // might already have taken effect, so a timeout, like a collection
+        // or wait error, is not an affirmative non-submission.
+        let answer_wait = herdr.step_waits.current().herdr_reply.duration()
+            + Milliseconds(self.carried_wait()).duration();
+        child.collected_by(std::time::Instant::now() + answer_wait)
+    }
+}
+
+/// How long a Herdr command waits by its own words (its `--timeout`)
+/// before it answers; zero for one that answers at once.
+trait CarriesHerdrWait {
+    fn carried_wait(&self) -> i64;
+}
+
+impl CarriesHerdrWait for HerdrCommand {
+    fn carried_wait(&self) -> i64 {
+        let HerdrCommand::InSession(addressed) = self else {
+            return 0;
+        };
+        match &addressed.herdr_session_command {
+            HerdrSessionCommand::WaitForPaneOutput(wait) => wait.milliseconds.0,
+            HerdrSessionCommand::StartAgent(start) => start.milliseconds.0,
+            HerdrSessionCommand::WaitForAgent(wait) => wait.agent_wait.milliseconds.0,
+            HerdrSessionCommand::PromptAgent(prompt) => prompt
+                .agent_wait_option
+                .as_ref()
+                .map_or(0, |wait| wait.milliseconds.0),
+            HerdrSessionCommand::Snapshot
+            | HerdrSessionCommand::ClosePane(_)
+            | HerdrSessionCommand::GetPane(_)
+            | HerdrSessionCommand::ReadPaneProcesses(_)
+            | HerdrSessionCommand::RunInPane(_)
+            | HerdrSessionCommand::RunReadinessInPane(_)
+            | HerdrSessionCommand::RenamePane(_)
+            | HerdrSessionCommand::ReportPaneMetadata(_)
+            | HerdrSessionCommand::SendKeys(_)
+            | HerdrSessionCommand::CreateWorkspace(_)
+            | HerdrSessionCommand::RenameWorkspace(_)
+            | HerdrSessionCommand::GetWorkspace(_)
+            | HerdrSessionCommand::GetAgent(_)
+            | HerdrSessionCommand::ReadAgent(_) => 0,
+        }
+    }
+}
+
+/// A spawned child, collected against a deadline: what it printed on stdout
+/// and stderr and how it exited, or TimedOut once the deadline passes, with
+/// the child killed and reaped either way.
+trait CollectsChildBy {
+    fn collected_by(self, deadline: std::time::Instant) -> ProcessReply;
+}
+
+impl CollectsChildBy for std::process::Child {
+    fn collected_by(mut self, deadline: std::time::Instant) -> ProcessReply {
+        use crate::event_wait::{AwaitsDescriptors, OpensExitDescriptor};
+        use std::os::fd::AsFd;
+        let given_up = |child: &mut std::process::Child, reply: ProcessReply| {
+            let _ = child.kill();
+            let _ = child.wait();
+            reply
+        };
+        let mut stdout = self.stdout.take();
+        let mut stderr = self.stderr.take();
+        let (mut printed, mut complained) = (Vec::new(), Vec::new());
+        while stdout.is_some() || stderr.is_some() {
+            let open = [stdout.is_some(), stderr.is_some()];
+            let ready = stdout
+                .as_ref()
+                .map(AsFd::as_fd)
+                .into_iter()
+                .chain(stderr.as_ref().map(AsFd::as_fd))
+                .collect::<Vec<_>>()
+                .ready(Some(deadline));
+            let ready = match ready {
+                Ok(ready) if ready.contains(&true) => ready,
+                Ok(_) => return given_up(&mut self, ProcessReply::TimedOut),
+                Err(error) => {
+                    return given_up(&mut self, ProcessReply::Unreadable(error.to_string()));
+                }
+            };
+            let mut ready = ready.into_iter();
+            let read = if open[0] && ready.next().unwrap_or(false) {
+                stdout.read_available(&mut printed)
+            } else {
+                Ok(())
+            }
+            .and_then(|()| {
+                if open[1] && ready.next().unwrap_or(false) {
+                    stderr.read_available(&mut complained)
+                } else {
+                    Ok(())
+                }
+            });
+            if let Err(error) = read {
+                return given_up(&mut self, ProcessReply::Unreadable(error.to_string()));
+            }
+        }
+        // Both pipes are closed; the exit is awaited by the same deadline.
+        if let Ok(exited) = self.id().exit_descriptor()
+            && !matches!([exited.as_fd()].ready(Some(deadline)), Ok(ready) if ready[0])
+        {
+            return given_up(&mut self, ProcessReply::TimedOut);
+        }
+        match self.wait() {
+            Ok(status) => status.process_reply(printed, complained),
             Err(error) => ProcessReply::Unreadable(error.to_string()),
+        }
+    }
+}
+
+/// A child's pipe read as far as it holds now: its bytes are kept, and the
+/// pipe is let go at its end.
+trait ReadsAvailable {
+    fn read_available(&mut self, sink: &mut Vec<u8>) -> std::io::Result<()>;
+}
+
+impl<Pipe: std::io::Read> ReadsAvailable for Option<Pipe> {
+    fn read_available(&mut self, sink: &mut Vec<u8>) -> std::io::Result<()> {
+        let Some(pipe) = self else {
+            return Ok(());
+        };
+        let mut buffer = [0_u8; 8192];
+        match pipe.read(&mut buffer) {
+            Ok(0) => {
+                *self = None;
+                Ok(())
+            }
+            Ok(count) => {
+                sink.extend_from_slice(&buffer[..count]);
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => Ok(()),
+            Err(error) => Err(error),
         }
     }
 }
@@ -1059,6 +1191,60 @@ mod named_herdr_tests {
             "a second route selector is refused"
         );
         assert_eq!(client.executable, Path::new("/fixture/bin/herdr"));
+    }
+
+    #[test]
+    fn a_herdr_that_never_answers_is_killed_at_its_reply_wait() {
+        let fixture = tempfile::tempdir().unwrap();
+        let executable = fixture.path().join("herdr");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\necho $$ > {pid}\nexec sleep 60\n",
+                pid = fixture.path().join("pid").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let client = HerdrCli::at(executable, fixture.path().join("flows"));
+        configured(&client, "default");
+        client.configure_step_waits(&[meta_signal_flow::StepWait {
+            wait_name: meta_signal_flow::WaitName::HerdrReply,
+            duration: meta_signal_flow::Duration(300),
+        }]);
+        let session = signal_flow::HerdrSessionName("default".into());
+        let snapshot = HerdrCommand::in_session(&session, HerdrSessionCommand::Snapshot);
+        let began = std::time::Instant::now();
+        assert_eq!(snapshot.emit(&client), ProcessReply::TimedOut);
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(20),
+            "the call ended near its wait, not when Herdr would have"
+        );
+        let pid = std::fs::read_to_string(fixture.path().join("pid")).unwrap();
+        assert!(
+            !Path::new(&format!("/proc/{}", pid.trim())).exists(),
+            "the hung herdr was killed and reaped"
+        );
+    }
+
+    #[test]
+    fn a_herdr_wait_is_given_its_own_timeout_beyond_the_reply_wait() {
+        let session = signal_flow::HerdrSessionName("default".into());
+        let wait = HerdrCommand::in_session(
+            &session,
+            HerdrSessionCommand::WaitForAgent(crate::generated::emission::WaitForAgent_Data {
+                agent_target: AgentTarget::Pane(signal_flow::HerdrPaneId("pane".into())),
+                agent_wait: AgentWait {
+                    agent_status_vector: Vec::new(),
+                    milliseconds: Milliseconds(5_000),
+                },
+            }),
+        );
+        assert_eq!(wait.carried_wait(), 5_000);
+        assert_eq!(
+            HerdrCommand::in_session(&session, HerdrSessionCommand::Snapshot).carried_wait(),
+            0
+        );
     }
 
     #[test]

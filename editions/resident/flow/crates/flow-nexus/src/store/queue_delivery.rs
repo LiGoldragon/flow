@@ -246,6 +246,12 @@ pub trait AccountsQueueDelivery {
     /// Legacy evidence is intentionally absent: it has no authoritative
     /// logical identity or chronology for answer correlation.
     fn retained_logical_requests(&self) -> Result<Vec<RetainedLogicalRequest>, StoreError>;
+    /// The retained logical request of one delivery, read by its key;
+    /// absent for an unknown delivery and for legacy evidence.
+    fn retained_logical_request(
+        &self,
+        delivery_id: &DeliveryId,
+    ) -> Result<Option<RetainedLogicalRequest>, StoreError>;
 
     /// Adds the admission's complete request evidence to the same atomic
     /// commit as its metaflow queue and logical lifecycle records. An
@@ -485,6 +491,27 @@ impl AccountsQueueDelivery for FlowStore {
                 QueueEvidence::Legacy(_) => None,
             })
             .collect())
+    }
+
+    fn retained_logical_request(
+        &self,
+        delivery_id: &DeliveryId,
+    ) -> Result<Option<RetainedLogicalRequest>, StoreError> {
+        Ok(self
+            .engine
+            .match_records(QueryPlan::key(
+                self.queue_delivery.requests,
+                RecordKey::new(delivery_id.record_key()),
+            ))?
+            .records()
+            .iter()
+            .find_map(|request| match &request.queue_evidence {
+                QueueEvidence::Logical(entry) => Some(RetainedLogicalRequest {
+                    address: request.address.clone(),
+                    entry: entry.clone(),
+                }),
+                QueueEvidence::Legacy(_) => None,
+            }))
     }
 
     fn assert_logical_request(

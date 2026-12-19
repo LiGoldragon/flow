@@ -1184,11 +1184,7 @@ impl MintsRequestIds for FlowStore {
         let Some(delivery_id) = binding.delivered() else {
             return Ok(Err(Refusal::Unresolved));
         };
-        let Some(retained) = self
-            .retained_logical_requests()?
-            .into_iter()
-            .find(|value| value.entry.delivery_id == *delivery_id)
-        else {
+        let Some(retained) = self.retained_logical_request(delivery_id)? else {
             return Ok(Err(Refusal::Unresolved));
         };
         let request = match &retained.entry.message {
@@ -1564,9 +1560,10 @@ impl RecordsLogicalDeliveries for FlowStore {
         let Some(binding) = self.request_binding(request_id)? else {
             return Ok(None);
         };
-        // A scheduled reminder has no delivery to debug.
+        // A scheduled reminder's id names no delivery: there is none to
+        // debug, as for an id never minted, and the store is not at fault.
         let RequestBinding::Delivered(delivery_id) = &binding.request_binding else {
-            return Err(StoreError::StateInvariant);
+            return Ok(None);
         };
         let Some(snapshot) = self.logical_delivery_snapshot(delivery_id)? else {
             return Err(StoreError::StateInvariant);
@@ -1693,16 +1690,13 @@ impl RecordsLogicalDeliveries for FlowStore {
         else {
             return Ok(Err(ArchiveRejection::UnknownRequest));
         };
-        // A scheduled reminder has no delivery to retain: no request in the
-        // archive path is bound to one.
+        // A scheduled reminder's id names no delivery to retain. Any id
+        // reaches this path from a peer, so a reminder's is answered as no
+        // request to archive, never as a store fault.
         let RequestBinding::Delivered(delivery_id) = binding.request_binding.clone() else {
-            return Err(StoreError::StateInvariant);
+            return Ok(Err(ArchiveRejection::UnknownRequest));
         };
-        let Some(retained) = self
-            .retained_logical_requests()?
-            .into_iter()
-            .find(|value| value.entry.delivery_id == delivery_id)
-        else {
+        let Some(retained) = self.retained_logical_request(&delivery_id)? else {
             return Err(StoreError::StateInvariant);
         };
         if self.admission_answer_is_pending(&binding.request_id) {
@@ -2219,9 +2213,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
             let retained = self
-                .retained_logical_requests()?
-                .into_iter()
-                .find(|retained| retained.entry.delivery_id == *input_delivery_id)
+                .retained_logical_request(input_delivery_id)?
                 .ok_or(StoreError::StateInvariant)?;
             let original = match retained.entry.message {
                 Message::HardAbrupt(request)

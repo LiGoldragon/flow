@@ -22,7 +22,7 @@
     # revision is the one Cargo.lock locks (checks.translator-pin), and it is
     # built on Flow's build base, so its crates are Flow's.
     translator = {
-      url = "github:LiGoldragon/translator/0e51dd8e0cace82357cec56c0095c673727f757f";
+      url = "github:LiGoldragon/translator/86999b77d274d47d26775b1cc7ebfcffa5a3ac73";
       inputs.base.follows = "base";
     };
     # The accepted 0.53.2 Flow, built by its own flake, whose Memory the
@@ -49,7 +49,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.105.0";
+      version = "0.105.1";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working
@@ -196,9 +196,7 @@ EOF
             })
           ) (removeAttrs testBuilds untested);
           behaviorChecks = lib.mapAttrs (
-            name: tests: crateCheck name tests ((checkEnvironments.${name} or { }) // lib.optionalAttrs (name == "flow-nexus") {
-              boundedCases = { seconds = 90; jobs = 6; };
-            })
+            name: tests: crateCheck name tests (checkEnvironments.${name} or { })
           ) behaviorBuilds;
           # The binaries of builds copied into one bin directory: the daemon,
           # flow-nexus-daemon, finds flow-hook beside its own resolved
@@ -218,12 +216,17 @@ EOF
           crateCheck =
             name: tests: environment:
             pkgs.runCommand "check-${name}"
-              {
+              ({
                 nativeBuildInputs = environment.inputs or [ ];
                 passthru = { inherit tests; };
-              }
+              } // (environment.variables or { }))
               ''
                 set -o pipefail
+                ${lib.optionalString (environment ? scratchBase) ''
+                  scratch=$(mktemp -d ${lib.escapeShellArg environment.scratchBase}/flow-check.XXXXXX)
+                  trap 'rm -rf -- "$scratch"' EXIT
+                  export TMPDIR="$scratch"
+                ''}
                 cp -r ${tests.src} "$NIX_BUILD_TOP/source"
                 chmod -R u+w "$NIX_BUILD_TOP/source"
                 # The test binaries run from one directory, as cargo leaves
@@ -266,6 +269,14 @@ EOF
             # real git repository, one holds a pipe in a session of its own
             # (setsid), and two drive the flow and flow-meta CLIs.
             flow-nexus = {
+              # Matrix fixtures should not wait behind unrelated disk
+              # writeback on a shared builder. Keep their small stores local.
+              scratchBase = "/dev/shm";
+              # Give each case a process: a sibling test's fork can inherit a
+              # locked Matrix descriptor until exec, racing an immediate
+              # reopen even after the original handle has been dropped.
+              # The runner also reaps detached fixture descendants.
+              boundedCases = { seconds = 90; jobs = 6; };
               inputs = [
                 pkgs.git
                 pkgs.util-linux
@@ -274,6 +285,16 @@ EOF
                 "${members.flow}/bin/flow"
                 "${members.flow-meta}/bin/flow-meta"
               ];
+              # The sandbox hides the machine and boot IDs. Only the exact
+              # owner fixture passes these redirects to its daemon; its PID,
+              # UID, start token, cwd and exit checks still read real procfs.
+              variables = {
+                FLOW_EXACT_OWNER_TEST_PRELOAD = "${pkgs.libredirect}/lib/libredirect.so";
+                FLOW_EXACT_OWNER_TEST_REDIRECTS = lib.concatStringsSep ":" [
+                  "/etc/machine-id=${pkgs.writeText "fixture-machine-id" "0123456789abcdef0123456789abcdef\n"}"
+                  "/proc/sys/kernel/random/boot_id=${pkgs.writeText "fixture-boot-id" "00000000-0000-4000-8000-000000000001\n"}"
+                ];
+              };
             };
           };
           memberChecks = lib.mapAttrs (

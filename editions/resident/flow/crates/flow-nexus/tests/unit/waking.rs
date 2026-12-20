@@ -7802,6 +7802,27 @@ fn resumed_connection(state: &std::path::Path, record: &str) -> Vec<serde_json::
     messages
 }
 
+fn assert_archived_on_connection(state: &std::path::Path, record: &str) {
+    use super::send_tool::ReadsClientFrames;
+    use crate::event_wait::AwaitsDirectory;
+    let path = state.join(record);
+    // The fixture writes its reply separately from the background copy of
+    // the request. The observed reply does not mean the copy has caught up.
+    let held = state.until_holds(
+        std::time::Instant::now() + std::time::Duration::from_secs(30),
+        &mut || {
+            path.client_messages()
+                .iter()
+                .any(|message| message["method"] == "thread/archive")
+        },
+    );
+    assert!(
+        held,
+        "the archive request was not recorded: {:?}",
+        path.client_messages()
+    );
+}
+
 /// A persisted global Hold keeps startup reconciliation from settling or
 /// cleaning an interrupted native launch. Only the owner's Resume takes up
 /// that debt, using the same cleanup body as a normal unheld startup.
@@ -8098,7 +8119,6 @@ fn every_call_replayed_before_the_resume_barrier_is_answered_once() {
 /// finds nothing to reconcile.
 #[test]
 fn a_launch_interrupted_with_its_first_call_pending_is_refused_archived_and_settled_at_restart() {
-    use super::send_tool::ReadsClientFrames;
     use crate::DispatchesSerially;
     use crate::launching::ReconcilesInterruptedLaunches;
     use crate::store::RecordsLaunchOutcome;
@@ -8129,13 +8149,7 @@ fn a_launch_interrupted_with_its_first_call_pending_is_refused_archived_and_sett
         Some(&serde_json::json!(false))
     );
     assert!(answer.to_string().contains("ThreadUnowned"), "{answer}");
-    let archived = state.join("restart-record-3").client_messages();
-    assert!(
-        archived.iter().any(|message| {
-            message.get("method").and_then(serde_json::Value::as_str) == Some("thread/archive")
-        }),
-        "{archived:?}"
-    );
+    assert_archived_on_connection(&state, "restart-record-3");
     assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
     assert_eq!(
         fixture.nexus.store.send_call(&first_call_key()).unwrap(),
@@ -8415,7 +8429,6 @@ fn an_interrupted_launch_pane_running_a_replacement_session_is_never_closed() {
 /// the settlement unchanged, and only then is the cleanup complete.
 #[test]
 fn an_interrupted_launch_whose_cleanup_fails_is_settled_and_its_cleanup_resumed() {
-    use super::send_tool::ReadsClientFrames;
     use crate::launching::ReconcilesInterruptedLaunches;
     use crate::store::launch_cleanup::{CleanupStep, CompletesCleanup, KeepsLaunchCleanups};
     use crate::store::{ReadsCreatedLaunchPane, RecordsCreatedLaunchPane, RecordsLaunchOutcome};
@@ -8488,13 +8501,7 @@ fn an_interrupted_launch_whose_cleanup_fails_is_settled_and_its_cleanup_resumed(
         "{replayed:?}"
     );
     assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
-    let archived = state.join("restart-record-6").client_messages();
-    assert!(
-        archived.iter().any(|message| {
-            message.get("method").and_then(serde_json::Value::as_str) == Some("thread/archive")
-        }),
-        "{archived:?}"
-    );
+    assert_archived_on_connection(&state, "restart-record-6");
     let cleanup = fixture
         .nexus
         .store

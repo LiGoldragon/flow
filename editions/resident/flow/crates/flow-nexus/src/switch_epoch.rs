@@ -79,7 +79,8 @@ pub(crate) struct ServingEpoch {
 #[derive(Clone, Copy)]
 pub(crate) enum OpeningEpoch {
     Boot,
-    Continued,
+    Take,
+    Reopen,
 }
 
 pub(crate) trait RunsEpoch {
@@ -93,7 +94,7 @@ pub(crate) trait RunsEpoch {
 
 impl RunsEpoch for ServingEpoch {
     fn start(nexus: RunningNexus, opening: OpeningEpoch) -> Result<Self, String> {
-        if let OpeningEpoch::Continued = opening {
+        if matches!(opening, OpeningEpoch::Take | OpeningEpoch::Reopen) {
             use crate::store::delivery::RecordsDeliveries;
             use crate::store::logical_delivery::RecordsQueueWrites;
             nexus
@@ -196,34 +197,81 @@ impl ServesEpochProducers for RunningNexus {
 
 #[cfg(test)]
 mod tests {
-    use super::{Admission, FencesAdmission};
+    use super::{Admission, FencesAdmission, RunsEpoch, ServingEpoch};
+    use crate::place::{Place, PlaceName, Runtime, State};
+    use crate::{OpensRunningNexus, RunningNexus};
     use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    const EVENT: Duration = Duration::from_secs(5);
+    const MUST_STILL_WAIT: Duration = Duration::from_millis(30);
 
     #[test]
     fn an_admitted_call_joins_before_a_closed_epoch_is_drained() {
         let gate = Arc::<Admission>::default();
-        let (entered, ready) = mpsc::channel();
-        let (release, waiting) = mpsc::channel();
-        std::thread::scope(|scope| {
-            let caller_gate = &gate;
-            scope.spawn(move || {
-                let _call = caller_gate.admit().unwrap();
-                entered.send(()).unwrap();
-                waiting.recv().unwrap();
-            });
-            ready.recv().unwrap();
-            gate.close();
-            assert!(gate.admit().is_none());
-            let (joined, drained) = mpsc::channel();
-            let join_gate = &gate;
-            scope.spawn(move || {
-                join_gate.join();
-                joined.send(()).unwrap();
-            });
-            assert!(matches!(drained.try_recv(), Err(mpsc::TryRecvError::Empty)));
-            release.send(()).unwrap();
-            drained.recv().unwrap();
-            assert!(gate.admit().is_none());
+        let call = gate.admit().unwrap();
+        gate.close();
+        assert!(gate.admit().is_none());
+        let (joining, waiting) = mpsc::channel();
+        let (joined, drained) = mpsc::channel();
+        let join_gate = gate.clone();
+        let worker = std::thread::spawn(move || {
+            joining.send(()).unwrap();
+            join_gate.join();
+            joined.send(()).unwrap();
         });
+        waiting.recv_timeout(EVENT).unwrap();
+        assert_eq!(
+            drained.recv_timeout(MUST_STILL_WAIT),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        drop(call);
+        drained.recv_timeout(EVENT).unwrap();
+        worker.join().unwrap();
+        assert!(gate.admit().is_none());
+    }
+
+    #[test]
+    fn draining_the_serving_epoch_waits_for_its_cancelled_producer_to_exit() {
+        let scratch = tempfile::tempdir().unwrap();
+        let path = scratch.path().display().to_string();
+        let place = Place {
+            place_name: PlaceName("producer-fence".into()),
+            runtime: Runtime(path.clone()),
+            state: State(path),
+        };
+        let nexus = Arc::new(RunningNexus::open_with_receipt_wait(&place, EVENT).unwrap());
+        let producer_nexus = nexus.clone();
+        let (stopped, cancelled) = mpsc::channel();
+        let (release, can_exit) = mpsc::channel();
+        let producers = std::thread::spawn(move || {
+            use crate::HoldsStopRequest;
+            use crate::event_wait::AwaitsDescriptors;
+            use std::time::Instant;
+            let stopping = &producer_nexus.stopping;
+            assert_eq!(
+                [stopping.descriptor()]
+                    .ready(Some(Instant::now() + EVENT))
+                    .unwrap(),
+                [true]
+            );
+            stopped.send(()).unwrap();
+            can_exit.recv_timeout(EVENT).unwrap();
+        });
+        let epoch = ServingEpoch {
+            nexus,
+            producers,
+            admission: Arc::default(),
+        };
+        let (finished, drained) = mpsc::channel();
+        let worker = std::thread::spawn(move || finished.send(epoch.drain().map(drop)).unwrap());
+        cancelled.recv_timeout(EVENT).unwrap();
+        assert_eq!(
+            drained.recv_timeout(MUST_STILL_WAIT),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        release.send(()).unwrap();
+        drained.recv_timeout(EVENT).unwrap().unwrap();
+        worker.join().unwrap();
     }
 }

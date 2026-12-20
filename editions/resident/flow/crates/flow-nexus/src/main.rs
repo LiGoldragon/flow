@@ -1,11 +1,12 @@
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
 use flow_nexus::place::{
-    FindsFlowPlace, LaysOutPlace, PlaceName, ReadsFixedMcpPair, ReadsNativePromptReceiptWait,
-    ReadsStoreBackupDirectory, ReadsSuccessorPlace, ReportsPlaceRefusal,
+    FindsFlowPlace, LaysOutPlace, MatrixPlacement, PlaceName, PlacesMatrix, ReadsFixedMcpPair,
+    ReadsNativePromptReceiptWait, ReadsStoreBackupDirectory, ReadsSuccessorPlace,
+    ReportsPlaceRefusal,
 };
 use flow_nexus::store::StoreError;
 use flow_nexus::store_backup::{BuildsStoreBackup, StoreBackup};
-use flow_nexus::switch_process::{FlowProcess, ProcessFailure, ServesFlowProcess};
+use flow_nexus::switch_process::{FlowProcessStart, ProcessFailure, ServesFlowProcess};
 use flow_nexus::{TerminationSignals, WatchesTerminationSignals};
 use protos::{Compactable, Protosizable, ReaderBudget};
 use std::{path::Path, process::ExitCode};
@@ -116,8 +117,22 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let successor = match place_name.switch_successor() {
+    let placement = match MatrixPlacement::at(&place) {
+        Ok(placement) => placement,
+        Err(error) => {
+            eprintln!("flow-nexus: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let successor = match place_name.switch_successor(&placement) {
         Ok(successor) => successor,
+        Err(error) => {
+            eprintln!("flow-nexus: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let ordinary_matrix = match placement.read() {
+        Ok(path) => path,
         Err(error) => {
             eprintln!("flow-nexus: {error}");
             return ExitCode::FAILURE;
@@ -130,23 +145,27 @@ fn main() -> ExitCode {
             place_name.store_backup_directory(),
             place_name.store_backup_directory_file(),
         ) {
-            (Ok(directory), Ok(declaration)) => {
-                Some(StoreBackup::new(place.store(), directory, declaration))
-            }
+            (Ok(directory), Ok(declaration)) => Some(StoreBackup::new(
+                ordinary_matrix.clone(),
+                directory,
+                declaration,
+            )),
             (Err(error), _) | (_, Err(error)) => {
                 eprintln!("flow-nexus: {error}");
                 return ExitCode::FAILURE;
             }
         }
     };
-    match FlowProcess::run(
+    let start = FlowProcessStart {
         place,
+        placement,
+        ordinary_matrix,
         receipt_wait,
-        fixed_mcp_pair,
+        fixed_mcp: fixed_mcp_pair,
         successor,
         backup,
-        &signals,
-    ) {
+    };
+    match start.run(&signals) {
         Ok(()) => ExitCode::SUCCESS,
         Err(ProcessFailure::Store(StoreError::UnrecognizedMemory { path, reason })) => {
             StartupRefusal::report_unrecognized_store(&path, &reason);

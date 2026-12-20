@@ -36,6 +36,28 @@ struct MatrixIdentity {
     inode: u64,
 }
 
+#[cfg(test)]
+impl SwitchRecord {
+    pub(super) fn corpus() -> [(&'static str, Self); 3] {
+        let handoff = SealedHandoff {
+            matrix: MatrixIdentity {
+                canonical_path: b"/matrix/flow.sema".to_vec(),
+                device: 37,
+                inode: 413,
+            },
+            incumbent_socket: "/runtime/a/flow.sock".into(),
+            successor_socket: "/runtime/b/flow.sock".into(),
+            link_paths: vec!["/links/abc123.sock".into(), "/links/abc124.sock".into()],
+            marker: DatabaseMarker::new(CommitSequence::new(72), SnapshotIdentifier::new(83)),
+        };
+        [
+            ("switch_custody/Sealed", Self::Sealed(handoff.clone())),
+            ("switch_custody/Taken", Self::Taken(handoff.clone())),
+            ("switch_custody/Unsealed", Self::Unsealed(handoff)),
+        ]
+    }
+}
+
 /// Exact durable evidence of the incumbent's final Matrix write.
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SealedHandoff {
@@ -106,6 +128,7 @@ pub enum SwitchView {
 }
 
 pub trait CustodiesFlowMatrix: Sized {
+    fn seal_commit_not_attempted(&self, matrix: &Path) -> bool;
     fn seal(
         &self,
         matrix: &Path,
@@ -120,17 +143,18 @@ pub trait CustodiesFlowMatrix: Sized {
         local_socket: &str,
         expected: &SealedHandoff,
     ) -> Result<(), StoreError>;
-    fn take(matrix: &Path, local_socket: &str) -> Result<Self, StoreError>;
+    fn take(
+        matrix: &Path,
+        local_socket: &str,
+        curriculum: meta_signal_flow::CurriculumNexusPath,
+    ) -> Result<Self, StoreError>;
     fn unseal(
         matrix: &Path,
         local_socket: &str,
         expected: &SealedHandoff,
     ) -> Result<Self, StoreError>;
     fn open_switch_owner(matrix: &Path, local_socket: &str) -> Result<Self, StoreError>;
-    fn recover_switch_owner(
-        matrix: &Path,
-        local_socket: &str,
-    ) -> Result<Option<SealedHandoff>, StoreError>;
+    fn recover_switch_owner(matrix: &Path, local_socket: &str) -> Result<SwitchView, StoreError>;
 }
 
 /// A descriptor is kept beside the Engine so its open cannot cross onto a
@@ -558,7 +582,7 @@ impl InspectsSwitchMatrix for Inspection {
 }
 
 enum Acquisition {
-    Take(SealedHandoff),
+    Take(SealedHandoff, meta_signal_flow::CurriculumNexusPath),
     Unseal(SealedHandoff),
     Restart,
 }
@@ -579,74 +603,77 @@ pub(super) struct FinalizedOpen {
 
 trait AcquiresFinalizedMatrix {
     fn acquire(self) -> Result<OpenedMatrix, StoreError>;
-    fn resolve(
-        request: EngineOpen,
-        marker: DatabaseMarker,
-        record: SwitchRecord,
-    ) -> Result<Engine, StoreError>;
 }
 
 impl AcquiresFinalizedMatrix for FinalizedOpen {
     fn acquire(self) -> Result<OpenedMatrix, StoreError> {
         self.file.verify_at(&self.path)?;
-        let request = self.prepared.into_request();
-        let engine = match self.acquire {
-            Acquisition::Take(handoff) => {
-                Self::resolve(request, self.marker, SwitchRecord::Taken(handoff))?
-            }
-            Acquisition::Unseal(handoff) => {
-                Self::resolve(request, self.marker, SwitchRecord::Unsealed(handoff))?
-            }
-            Acquisition::Restart => {
-                // The already settled owner needs to acquire the same file
-                // again. Open no new families; validate the authority again
-                // under the exclusive writer before reconstructing service.
-                let engine = Engine::open(EngineOpen::new(
-                    request.path(),
-                    SchemaVersion::new(FLOW_SCHEMA_VERSION),
-                ))?;
-                let actual = engine.current_database_marker()?;
-                if actual != self.marker
-                    || Custody::from_rows(engine.switch_rows()?, &self.file, actual)? != self.origin
+        let engine = Engine::open_finalized(self.prepared.into_request(), self.marker)
+            .map_err(|_| StoreError::SwitchTakeUncertain)?;
+        let actual = engine.current_database_marker()?;
+        if actual != self.marker
+            || Custody::from_rows(engine.switch_rows()?, &self.file, actual)? != self.origin
+        {
+            return Err(StoreError::SwitchTakeUncertain);
+        }
+        self.file.verify_at(&self.path)?;
+        let initialization = match self.acquire {
+            Acquisition::Take(handoff, curriculum) => {
+                if !handoff
+                    .all_at_successor()
+                    .map_err(|_| StoreError::SwitchLinksUnmoved)?
                 {
+                    return Err(StoreError::SwitchLinksUnmoved);
+                }
+                let table = TableReference::new(META_NEXUS_CONFIGURATION_TABLE_NAME);
+                let rows =
+                    engine.match_records(QueryPlan::<StoredMetaNexusConfiguration>::all(table))?;
+                let [configuration] = rows.records() else {
+                    return Err(StoreError::NexusUnconfigured);
+                };
+                let mut configuration = configuration.clone();
+                configuration.configure_nexus.curriculum_nexus_path = curriculum;
+                let commit = engine
+                    .begin_atomic_commit()
+                    .assert(
+                        TableReference::new(TableName::new(TABLE)),
+                        SwitchRecord::Taken(handoff),
+                    )
+                    .mutate(table, configuration);
+                let expected = self.marker.next_committed()?;
+                let receipt = engine
+                    .commit_atomic(commit)
+                    .map_err(|_| StoreError::SwitchTakeUncertain)?;
+                if receipt.operation_count() != 2 || receipt.marker() != expected {
                     return Err(StoreError::SwitchTakeUncertain);
                 }
-                for declaration in request.families() {
-                    if !engine
-                        .list_tables()
-                        .iter()
-                        .any(|entry| entry.identity() == declaration.identity())
-                    {
-                        return Err(StoreError::switch_image(format!(
-                            "family {:?} changed during owner open",
-                            declaration.table()
-                        )));
-                    }
-                }
-                engine
+                OpenInitialization::Take
             }
+            Acquisition::Unseal(handoff) => {
+                let expected = self.marker.next_committed()?;
+                // Nothing can Take while these exact recorded links are moved.
+                handoff
+                    .to_incumbent()
+                    .map_err(|_| StoreError::SwitchLinksUnmoved)?;
+                let commit = engine.begin_atomic_commit().assert(
+                    TableReference::new(TableName::new(TABLE)),
+                    SwitchRecord::Unsealed(handoff),
+                );
+                let receipt = engine
+                    .commit_atomic(commit)
+                    .map_err(|_| StoreError::SwitchTakeUncertain)?;
+                if receipt.operation_count() != 1 || receipt.marker() != expected {
+                    return Err(StoreError::SwitchTakeUncertain);
+                }
+                OpenInitialization::Unseal
+            }
+            Acquisition::Restart => OpenInitialization::Normal,
         };
-        self.file.verify_at(&self.path)?;
         Ok(OpenedMatrix {
             engine,
             file: self.file,
-            initialization: OpenInitialization::ExistingCustody,
+            initialization,
         })
-    }
-
-    fn resolve(
-        request: EngineOpen,
-        marker: DatabaseMarker,
-        record: SwitchRecord,
-    ) -> Result<Engine, StoreError> {
-        let expected = marker.next_committed()?;
-        let (engine, receipt) =
-            Engine::open_finalized_and_record(request, marker, SwitchRecord::descriptor(), record)
-                .map_err(|_| StoreError::SwitchTakeUncertain)?;
-        if receipt.operation_count() != 1 || receipt.marker() != expected {
-            return Err(StoreError::SwitchTakeUncertain);
-        }
-        Ok(engine)
     }
 }
 
@@ -707,10 +734,18 @@ pub(super) struct OpenedMatrix {
 
 pub(super) enum OpenInitialization {
     Normal,
-    ExistingCustody,
+    Take,
+    Unseal,
 }
 
 impl CustodiesFlowMatrix for FlowStore {
+    fn seal_commit_not_attempted(&self, matrix: &Path) -> bool {
+        self.engine.seal_commit_not_attempted()
+            && self
+                .matrix_file
+                .as_ref()
+                .is_some_and(|file| file.verify_at(matrix).is_ok())
+    }
     fn seal(
         &self,
         matrix: &Path,
@@ -788,7 +823,11 @@ impl CustodiesFlowMatrix for FlowStore {
         }
     }
 
-    fn take(matrix: &Path, local_socket: &str) -> Result<Self, StoreError> {
+    fn take(
+        matrix: &Path,
+        local_socket: &str,
+        curriculum: meta_signal_flow::CurriculumNexusPath,
+    ) -> Result<Self, StoreError> {
         let inspected = Inspection::read_checking(matrix, |custody| {
             if let Custody::Sealed(handoff) = custody
                 && handoff.successor_socket == local_socket
@@ -806,8 +845,10 @@ impl CustodiesFlowMatrix for FlowStore {
         if handoff.successor_socket != local_socket {
             return Err(StoreError::SwitchPlaceMismatch);
         }
-        let acquire = Acquisition::Take(handoff.clone());
-        Self::open_running(RunningOpen::Finalized(Box::new(inspected.prepare(matrix, acquire))))
+        let acquire = Acquisition::Take(handoff.clone(), curriculum);
+        Self::open_running(RunningOpen::Finalized(Box::new(
+            inspected.prepare(matrix, acquire),
+        )))
     }
 
     fn unseal(
@@ -840,10 +881,7 @@ impl CustodiesFlowMatrix for FlowStore {
         }
     }
 
-    fn recover_switch_owner(
-        matrix: &Path,
-        local_socket: &str,
-    ) -> Result<Option<SealedHandoff>, StoreError> {
+    fn recover_switch_owner(matrix: &Path, local_socket: &str) -> Result<SwitchView, StoreError> {
         matrix.recover_owned_seal(local_socket)
     }
 
@@ -854,9 +892,9 @@ impl CustodiesFlowMatrix for FlowStore {
             Some(_) => return Err(StoreError::SwitchPlaceMismatch),
             None => return Err(StoreError::SwitchAuthorityRequired),
         }
-        Self::open_running(RunningOpen::Finalized(
-            Box::new(inspected.prepare(matrix, Acquisition::Restart)),
-        ))
+        Self::open_running(RunningOpen::Finalized(Box::new(
+            inspected.prepare(matrix, Acquisition::Restart),
+        )))
     }
 }
 
@@ -893,7 +931,14 @@ impl ReadsMatrixMarker for redb::ReadTransaction {
 
 impl ReadsSwitchRecords for Path {
     fn switch_rows(&self) -> Result<Vec<(String, SwitchRecord)>, StoreError> {
-        let database = redb::ReadOnlyDatabase::open(self).map_err(StoreError::switch_image)?;
+        let database = match redb::ReadOnlyDatabase::open(self) {
+            Ok(database) => database,
+            Err(redb::DatabaseError::RepairAborted) => {
+                self.reject_unclean_marked()?;
+                return Ok(Vec::new());
+            }
+            Err(error) => return Err(StoreError::switch_image(error)),
+        };
         let read = database.begin_read().map_err(StoreError::switch_image)?;
         read.switch_rows()
     }
@@ -912,10 +957,42 @@ mod tests {
     const B: &str = "/test-flow/b.sock";
     const C: &str = "/test-flow/c.sock";
 
+    fn curriculum() -> meta_signal_flow::CurriculumNexusPath {
+        meta_signal_flow::CurriculumNexusPath("/test-flow/curriculum-b.sock".into())
+    }
+
     fn running() -> (tempfile::TempDir, PathBuf, FlowStore) {
         let directory = tempfile::tempdir().unwrap();
         let matrix = directory.path().join("matrix.redb");
-        drop(ConfigurationOnlyStore::open_in_place(&matrix).unwrap());
+        let defaults = DefaultConfiguration {
+            home: directory.path().join("home"),
+            runtime_directory: directory.path().join("runtime"),
+        }
+        .configuration();
+        let config = ConfigurationOnlyStore::open_in_place(&matrix).unwrap();
+        config
+            .configure_change(meta_signal_flow::ConfigurationChange::Nexus(
+                meta_signal_flow::ConfigureNexus {
+                    herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                        defaults.source_root.clone(),
+                    ),
+                    source_root: flow_ethos::SourceRoot(defaults.source_root),
+                    first_codex_endpoint: defaults.stable_codex,
+                    second_codex_endpoint: defaults.next_codex,
+                    harness_profiles: flow_ethos::HarnessProfiles(defaults.harness_profile_vector),
+                    meta_aspects: flow_ethos::MetaAspects(defaults.meta_aspects),
+                    message_nexus_path_option: None,
+                    message_nexus_binary_option: None,
+                    curriculum_nexus_path: meta_signal_flow::CurriculumNexusPath(
+                        "/test-flow/curriculum-a.sock".into(),
+                    ),
+                    lease: flow_ethos::Lease(60),
+                    presentation_prompt_option: None,
+                    herdr_session_name: signal_flow::HerdrSessionName("switch".into()),
+                },
+            ))
+            .unwrap();
+        drop(config);
         let store = FlowStore::open_configured(&matrix).unwrap();
         (directory, matrix, store)
     }
@@ -935,7 +1012,7 @@ mod tests {
             handoff.marker
         );
         assert!(matches!(
-            FlowStore::take(&matrix, B),
+            FlowStore::take(&matrix, B, curriculum()),
             Err(StoreError::SwitchTakeUncertain)
         ));
         drop(incumbent);
@@ -957,10 +1034,20 @@ mod tests {
             Err(StoreError::SwitchAuthorityRequired)
         ));
         assert!(matches!(
-            FlowStore::take(&matrix, C),
+            FlowStore::take(&matrix, C, curriculum()),
             Err(StoreError::SwitchPlaceMismatch)
         ));
-        let successor = FlowStore::take(&matrix, B).unwrap();
+        let successor = FlowStore::take(&matrix, B, curriculum()).unwrap();
+        assert_eq!(
+            successor
+                .configuration_snapshot()
+                .unwrap()
+                .unwrap()
+                .configured_nexus
+                .0
+                .curriculum_nexus_path,
+            curriculum(),
+        );
         assert_eq!(
             successor.engine.current_database_marker().unwrap(),
             handoff.marker.next_committed().unwrap()
@@ -990,13 +1077,19 @@ mod tests {
         ));
         let owner = FlowStore::open_switch_owner(&matrix, B).unwrap();
         assert_eq!(
-            owner.engine.current_database_marker().unwrap(),
-            handoff.marker.next_committed().unwrap()
+            owner
+                .configuration_snapshot()
+                .unwrap()
+                .unwrap()
+                .configured_nexus
+                .0
+                .curriculum_nexus_path,
+            curriculum()
         );
         let next = owner.seal(&matrix, B, C, Vec::new()).unwrap();
         drop(owner);
         assert_eq!(
-            FlowStore::take(&matrix, C)
+            FlowStore::take(&matrix, C, curriculum())
                 .unwrap()
                 .engine
                 .current_database_marker()
@@ -1014,12 +1107,12 @@ mod tests {
         let copied = directory.path().join("copied.redb");
         std::fs::copy(&matrix, &copied).unwrap();
         assert!(matches!(
-            FlowStore::take(&copied, B),
+            FlowStore::take(&copied, B, curriculum()),
             Err(StoreError::SwitchPlaceMismatch)
         ));
         std::fs::rename(&copied, &matrix).unwrap();
         assert!(matches!(
-            FlowStore::take(&matrix, B),
+            FlowStore::take(&matrix, B, curriculum()),
             Err(StoreError::SwitchPlaceMismatch)
         ));
         assert!(matches!(
@@ -1046,7 +1139,7 @@ mod tests {
         write.commit().unwrap();
         drop(database);
         assert!(matches!(
-            FlowStore::take(&matrix, B),
+            FlowStore::take(&matrix, B, curriculum()),
             Err(StoreError::SwitchImage(_))
         ));
     }
@@ -1069,7 +1162,7 @@ mod tests {
             .unwrap();
         drop(incumbent);
         assert!(matches!(
-            FlowStore::take(&matrix, b),
+            FlowStore::take(&matrix, b, curriculum()),
             Err(StoreError::SwitchLinksUnmoved)
         ));
         FlowStore::complete_seal(&matrix, a, &handoff).unwrap();
@@ -1077,11 +1170,73 @@ mod tests {
         assert_eq!(std::fs::read_link(&link).unwrap(), Path::new(b));
         assert_eq!(std::fs::read_link(&other).unwrap(), Path::new(a));
         assert_eq!(Inspection::read(&matrix).unwrap().marker, handoff.marker);
-        let successor = FlowStore::take(&matrix, b).unwrap();
+        let successor = FlowStore::take(&matrix, b, curriculum()).unwrap();
         assert_eq!(
             successor.engine.current_database_marker().unwrap(),
             handoff.marker.next_committed().unwrap()
         );
+    }
+
+    #[test]
+    fn take_preserves_a_fresh_cohort_but_an_owned_restart_recovers_it() {
+        use super::super::fresh_launch::TracksFreshLaunches;
+        let (_directory, matrix, incumbent) = running();
+        let address = Address {
+            aspect: Aspect::Field,
+            topic: flow_ethos::Topic("switchRestart".into()),
+            model: signal_flow::Model::Luna,
+        };
+        let cohort = crate::generated::memory::FreshLaunchCohort {
+            address: address.clone(),
+            launch_request_id: signal_flow::LaunchRequestId("switch-recovery".into()),
+            delivery_id_vector: Vec::new(),
+        };
+        incumbent
+            .engine
+            .commit_atomic(
+                incumbent
+                    .engine
+                    .begin_atomic_commit()
+                    .assert(incumbent.fresh_launch_cohorts, cohort.clone()),
+            )
+            .unwrap();
+        incumbent.seal(&matrix, A, B, Vec::new()).unwrap();
+        drop(incumbent);
+        let successor = FlowStore::take(&matrix, B, curriculum()).unwrap();
+        assert_eq!(successor.fresh_cohort(&address).unwrap(), Some(cohort));
+        drop(successor);
+        let restarted = FlowStore::open_switch_owner(&matrix, B).unwrap();
+        assert_eq!(restarted.fresh_cohort(&address).unwrap(), None);
+    }
+
+    #[test]
+    fn a_failed_reverse_link_move_leaves_the_seal_as_the_final_commit() {
+        let (directory, matrix, incumbent) = running();
+        let source = directory.path().join("a.sock");
+        let target = directory.path().join("b.sock");
+        let _source = UnixListener::bind(&source).unwrap();
+        let _target = UnixListener::bind(&target).unwrap();
+        let a = source.to_str().unwrap();
+        let b = target.to_str().unwrap();
+        let link = directory.path().join("caller.sock");
+        symlink(C, &link).unwrap();
+        let handoff = incumbent
+            .seal(&matrix, a, b, vec![link.to_str().unwrap().into()])
+            .unwrap();
+        drop(incumbent);
+        assert!(matches!(
+            FlowStore::unseal(&matrix, a, &handoff),
+            Err(StoreError::SwitchLinksUnmoved)
+        ));
+        assert_eq!(Inspection::read(&matrix).unwrap().marker, handoff.marker);
+        assert_eq!(
+            FlowStore::switch_view(&matrix, a).unwrap(),
+            SwitchView::Sealed(handoff.clone())
+        );
+        std::fs::remove_file(&link).unwrap();
+        symlink(b, &link).unwrap();
+        let _owner = FlowStore::unseal(&matrix, a, &handoff).unwrap();
+        assert_eq!(std::fs::read_link(link).unwrap(), source);
     }
 
     #[test]
@@ -1094,7 +1249,7 @@ mod tests {
         // for its exclusive writer.
         let take = Inspection::read(&matrix)
             .unwrap()
-            .prepare(&matrix, Acquisition::Take(handoff.clone()));
+            .prepare(&matrix, Acquisition::Take(handoff.clone(), curriculum()));
         let unseal = Inspection::read(&matrix)
             .unwrap()
             .prepare(&matrix, Acquisition::Unseal(handoff.clone()));
@@ -1127,54 +1282,5 @@ mod tests {
             SwitchView::Owned(handoff)
         );
         drop(FlowStore::open_switch_owner(&matrix, route).unwrap());
-    }
-
-    #[test]
-    fn switch_recovery_repairs_only_an_unclean_incumbent_checkpoint() {
-        const CHILD_MATRIX: &str = "FLOW_TEST_UNCLEAN_SEAL_MATRIX";
-        if let Some(matrix) = std::env::var_os(CHILD_MATRIX) {
-            let matrix = PathBuf::from(matrix);
-            let incumbent = FlowStore::open_configured(&matrix).unwrap();
-            incumbent.seal(&matrix, A, B, Vec::new()).unwrap();
-            // Let the process go away with redb's writer still held.
-            std::process::exit(0);
-        }
-        let (_directory, matrix, incumbent) = running();
-        drop(incumbent);
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "store::switch::tests::switch_recovery_repairs_only_an_unclean_incumbent_checkpoint",
-            ])
-            .env(CHILD_MATRIX, &matrix)
-            .output()
-            .unwrap();
-        assert!(child.status.success(), "{child:?}");
-        assert!(matches!(
-            redb::ReadOnlyDatabase::open(&matrix),
-            Err(redb::DatabaseError::RepairAborted)
-        ));
-        let exact = std::fs::read(&matrix).unwrap();
-        assert!(matches!(
-            FlowStore::take(&matrix, B),
-            Err(StoreError::SwitchTakeUncertain)
-        ));
-        assert!(matches!(
-            FlowStore::recover_switch_owner(&matrix, B),
-            Err(StoreError::SwitchPlaceMismatch)
-        ));
-        assert_eq!(std::fs::read(&matrix).unwrap(), exact);
-        let handoff = FlowStore::recover_switch_owner(&matrix, A)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            FlowStore::switch_view(&matrix, A).unwrap(),
-            SwitchView::Sealed(handoff.clone())
-        );
-        let successor = FlowStore::take(&matrix, B).unwrap();
-        assert_eq!(
-            successor.engine.current_database_marker().unwrap(),
-            handoff.marker.next_committed().unwrap()
-        );
     }
 }

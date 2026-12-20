@@ -101,7 +101,7 @@ translator's `nexus-configure`:
 
 ```sh
 echo '{ main /run/user/1001/nexus/main /home/li/.local/state/nexus/main }' > place.datom
-nexus-configure 'Compile.{ place.datom ~/.config/nexus/main/flow-nexus.signal }'
+nexus-configure "{ place.datom «$HOME/.config/nexus/main/flow-nexus.signal» }"
 ```
 
 Beside `flow-nexus.signal`, the daemon requires
@@ -651,13 +651,13 @@ has confirmed the exact seat that Start names.
 
 ### Switch two Seal-capable places
 
-The successor needs a separate Runtime and a place declaration. Beside its
-`flow-nexus.signal`, set `flow-nexus-switch-successor.datom` to the Datom
+The successor needs a separate Runtime and a place declaration. Give its
+daemon `FLOW_SWITCH_SUCCESSOR_FILE`, an absolute path to a file containing
 `{ /path/to/incumbent-state/flow.sema /path/to/new-curriculum/curriculum.sock }`.
-Start the successor daemon at that place. It binds both sockets and does
-not acquire a writer or release a call unless its own Take is recorded.
-The second path is the successor's effective Curriculum peer, not the
-incumbent's route stored in its Matrix.
+Supply positive Datom limits in `FLOW_SWITCH_SUCCESSOR_NODES` and
+`FLOW_SWITCH_SUCCESSOR_DEPTH` (for example, 64 and 8). These are needed
+only for the declaration. Start B at its own place. It binds both sockets
+without serving normal calls until its own Take is recorded.
 
 1. On A's current meta socket, send `Seal./path/to/B/flow.sock`. Flow
    closes admission, joins admitted operations and native producers, and
@@ -666,21 +666,28 @@ incumbent's route stored in its Matrix.
    Require `Sealed.MatrixPath`; stragglers on A's current signals get
    `Moved.SocketPath` without dispatch.
 2. On B's current meta socket, send `Take.MatrixPath`. B checks the
-   declared path and links. Its first write is Take on the same finalized
-   image. It keeps that writer, establishes its own observations and then
-   releases waiting calls. Absence of a native receipt is not permission
-   to send the submission again.
+   declared path and links. Its first commit on the held, finalized image
+   records Take and replaces the Curriculum route together. Then it
+   durably records the exact Matrix path as B's ordinary placement (the
+   `.matrix` companion to `flow-nexus.signal`) and removes the operator's
+   declaration. It keeps the writer, establishes its own observations and
+   releases waiting calls. A restart after a durable Take finishes any
+   interrupted promotion and runs normal startup recovery. It does not
+   replay a submission for which no native receipt was observed.
 3. If link movement was interrupted, repeat `Seal` for the same route
    on A to finish it. Before sending Take, `Unseal` on A instead restores
-   the recorded links and resumes A. Once **any** Take has been sent,
+   the recorded links under the exclusive writer before committing Unseal
+   and resuming A. Once **any** Take has been sent,
    never send Unseal; a lost reply does not prove a failed take. Settle
    custody before retiring either place.
 
-Only an exact sealed incumbent may recover redb's allocator after an
-unclean death. Recovery proves the same audited Seal before and after
-the repair. A successor never repairs or uses a second Matrix. This
-switch does not cover a stock incumbent or clients speaking an
-unqualified earlier greeting.
+After an unclean exit, either declared place can repair only the allocator
+of the exact marked Matrix, with nobody else holding it. The last audited
+commit must be the same before and after; an unprovable checkpoint does
+not announce readiness. Repair is not authority: the custody rows decide
+whether the place boots as owner, stays sealed, or waits passively. A
+place never Takes by opening a different Matrix. This switch does not
+cover a stock incumbent or clients speaking an unqualified earlier greeting.
 
 ### Offline cut preflight
 

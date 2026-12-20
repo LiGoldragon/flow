@@ -379,6 +379,7 @@ impl OpensWriterGate for WritingEngine {
 }
 
 pub(super) trait GatesDurableWriterOperations {
+    fn seal_commit_not_attempted(&self) -> bool;
     fn commit_final<Proof>(
         &self,
         prepare: impl FnOnce(&Engine) -> Result<(Proof, sema_engine::AtomicCommit), StoreError>,
@@ -396,6 +397,9 @@ pub(super) trait GatesDurableWriterOperations {
 }
 
 impl GatesDurableWriterOperations for WritingEngine {
+    fn seal_commit_not_attempted(&self) -> bool {
+        self.write_gate().is_ok()
+    }
     fn commit_final<Proof>(
         &self,
         prepare: impl FnOnce(&Engine) -> Result<(Proof, sema_engine::AtomicCommit), StoreError>,

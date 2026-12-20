@@ -1,3 +1,22 @@
+# Flow 0.105.1: recover and promote the resident Switch
+
+Take now commits custody and the successor's Curriculum route atomically
+under the exact finalized writer. The successor durably promotes that
+Matrix into ordinary placement. A restart finishes an interrupted
+promotion and performs normal startup recovery; only Take continues
+without boot recovery. Unseal restores the exact links before committing;
+a Seal that fails before its commit reopens the incumbent.
+
+The two declared places can prove allocator repair without changing
+authority. redb 4.3.0 exposes no typed repair kind; the pinned storage
+checks distinguish same-checkpoint repair from slot fallback without
+interpreting callback progress. Unprovable marked custody stays fenced.
+
+No new Matrix format or wire vocabulary. The operator supplies the
+successor declaration's path and Datom limits. See **Switch two
+Seal-capable places**, and `qualification/README.md` for scratch
+witnesses. No stock switch or older greetings are added.
+
 # Flow 0.105.0: transfer a running Matrix from Seal to Take
 
 Adds one custody family to the resident Matrix and current ordinary 0.92.0,

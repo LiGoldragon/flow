@@ -239,50 +239,166 @@ impl WritesTestPlaceFile for PlaceName {
     }
 }
 
-/// The switch successor mode, declared beside this place's normal file.
-/// Its positional fields are the exact Matrix path and B's Curriculum socket.
-pub const SWITCH_SUCCESSOR_FILE: &str = "flow-nexus-switch-successor.datom";
-
-pub trait ReadsSuccessorPlace {
-    fn switch_successor(&self) -> Result<Option<crate::switch_process::SuccessorPlace>, String>;
+/// Ordinary Flow-specific Matrix placement is data alongside the shared
+/// Place frame. It is absent before a place's first Take.
+pub struct MatrixPlacement {
+    path: PathBuf,
+    default: PathBuf,
 }
 
-impl ReadsSuccessorPlace for PlaceName {
-    fn switch_successor(&self) -> Result<Option<crate::switch_process::SuccessorPlace>, String> {
-        use crate::switch_process::{SuccessorPlace, ValidatesSuccessorPlace};
-        use datom_codec::{Actualizing, Budget, Potential};
-        use protos::ReaderBudget;
+pub trait PlacesMatrix {
+    fn at(place: &Place) -> Result<Self, String>
+    where
+        Self: Sized;
+    fn read(&self) -> Result<PathBuf, String>;
+    fn promoted(&self) -> Result<Option<PathBuf>, String>;
+    fn promote(&self, successor: &crate::switch_process::SuccessorPlace) -> Result<(), String>;
+}
+
+impl PlacesMatrix for MatrixPlacement {
+    fn at(place: &Place) -> Result<Self, String> {
         use translator::place_file::{
             ConfigurationHome, LocatesConfigurationHome, LocatesPlaceFile,
         };
-
         let home = ConfigurationHome::of_process().map_err(|refusal| refusal.report())?;
-        let path = home
-            .place_file(&Self::nexus_name(), self)
-            .map_err(|refusal| refusal.report())?
-            .path
-            .with_file_name(SWITCH_SUCCESSOR_FILE);
-        let source = match std::fs::read_to_string(&path) {
+        let file = home
+            .place_file(&PlaceName::nexus_name(), &place.place_name)
+            .map_err(|refusal| refusal.report())?;
+        Ok(Self {
+            path: file.path.with_extension("matrix"),
+            default: place.store(),
+        })
+    }
+
+    fn read(&self) -> Result<PathBuf, String> {
+        Ok(self.promoted()?.unwrap_or_else(|| self.default.clone()))
+    }
+
+    fn promoted(&self) -> Result<Option<PathBuf>, String> {
+        let path = match std::fs::read_to_string(&self.path) {
+            Ok(source) => PathBuf::from(source),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(None);
+            }
+            Err(error) => return Err(format!("{}: {error}", self.path.display())),
+        };
+        if path.is_absolute() && path.file_name().is_some() {
+            Ok(Some(path))
+        } else {
+            Err(format!(
+                "{}: expected an absolute Matrix file",
+                self.path.display()
+            ))
+        }
+    }
+
+    fn promote(&self, successor: &crate::switch_process::SuccessorPlace) -> Result<(), String> {
+        use std::io::Write;
+        let result = (|| -> std::io::Result<()> {
+            let directory = self.path.parent().expect("placement has a parent");
+            let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+            staged.write_all(successor.matrix.0.as_bytes())?;
+            staged.as_file().sync_all()?;
+            staged.persist(&self.path).map_err(|error| error.error)?;
+            std::fs::File::open(directory)?.sync_all()?;
+            // A restart can still use the operator's declaration until the
+            // ordinary placement is durable.
+            match std::fs::remove_file(&successor.declaration) {
+                Ok(()) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error),
+            }
+            std::fs::File::open(
+                successor
+                    .declaration
+                    .parent()
+                    .expect("declaration has a parent"),
+            )?
+            .sync_all()
+        })();
+        result.map_err(|error| format!("promote Matrix placement {}: {error}", self.path.display()))
+    }
+}
+
+pub trait ReadsSuccessorPlace {
+    fn switch_successor(
+        &self,
+        placement: &MatrixPlacement,
+    ) -> Result<Option<crate::switch_process::SuccessorPlace>, String>;
+}
+
+impl ReadsSuccessorPlace for PlaceName {
+    fn switch_successor(
+        &self,
+        placement: &MatrixPlacement,
+    ) -> Result<Option<crate::switch_process::SuccessorPlace>, String> {
+        use crate::switch_process::{SuccessorPlace, SuccessorRoutes, ValidatesSuccessorPlace};
+        use datom_codec::{Actualizing, Budget, Potential};
+        use protos::ReaderBudget;
+
+        let Some(declaration) = std::env::var_os("FLOW_SWITCH_SUCCESSOR_FILE").map(PathBuf::from)
+        else {
+            return Ok(None);
+        };
+        if !declaration.is_absolute() || declaration.file_name().is_none() {
+            return Err("FLOW_SWITCH_SUCCESSOR_FILE must be an absolute file path".into());
+        }
+        let source = match std::fs::read_to_string(&declaration) {
             Ok(source) => source,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("{}: {error}", path.display())),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && placement.promoted()?.is_some() =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(format!("{}: {error}", declaration.display())),
         };
+        let nodes = "FLOW_SWITCH_SUCCESSOR_NODES".positive_limit()?;
+        let depth = "FLOW_SWITCH_SUCCESSOR_DEPTH".positive_limit()?;
         let mut budget = Budget {
-            remaining: 65_536,
-            reader: ReaderBudget::try_from(65_536).expect("a constant reader budget"),
+            remaining: nodes
+                .try_into()
+                .map_err(|_| "successor node budget exceeds i64")?,
+            reader: ReaderBudget::try_from(nodes)
+                .map_err(|error| format!("invalid successor node budget: {error:?}"))?,
             depth: 0,
-            maximum_depth: 1_024,
+            maximum_depth: depth
+                .try_into()
+                .map_err(|_| "invalid successor depth budget")?,
         };
-        let successor = Potential::<SuccessorPlace>::from(source)
+        let routes = Potential::<SuccessorRoutes>::from(source)
             .actualize(&mut budget)
-            .map_err(|error| format!("{}: invalid switch successor: {error:?}", path.display()))?;
+            .map_err(|error| {
+                format!(
+                    "{}: invalid switch successor: {error:?}",
+                    declaration.display()
+                )
+            })?;
+        let successor = SuccessorPlace {
+            matrix: routes.matrix,
+            curriculum: routes.curriculum,
+            declaration,
+        };
         if !successor.valid() {
-            return Err(format!(
-                "{}: expected an absolute Matrix path and an absolute Curriculum socket",
-                path.display()
-            ));
+            return Err(
+                "switch successor requires an absolute Matrix file and Curriculum socket".into(),
+            );
         }
         Ok(Some(successor))
+    }
+}
+
+trait ReadsPositiveLimit {
+    fn positive_limit(&self) -> Result<usize, String>;
+}
+
+impl ReadsPositiveLimit for str {
+    fn positive_limit(&self) -> Result<usize, String> {
+        std::env::var(self)
+            .ok()
+            .and_then(|raw| raw.parse().ok())
+            .filter(|value| *value > 0)
+            .ok_or_else(|| format!("{self} must declare a positive integer"))
     }
 }
 

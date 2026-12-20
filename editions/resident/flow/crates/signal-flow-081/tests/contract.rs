@@ -407,14 +407,13 @@ fn retirement_observation_carries_exact_generation_and_archive_identity() {
 }
 
 #[test]
-fn a_send_names_its_recipient_and_deliver_all_names_a_metaflow() {
-    // The recipient is a metaflow Address, never a FlowId nor a route
-    // relative to the sender, and the request carries no sender: Flow reads
-    // the caller from its socket.
+fn a_send_accepts_a_name_or_an_address_and_deliver_all_names_a_metaflow() {
+    // The target is a faculty name or its stored address, never a FlowId or
+    // a relative route. The caller supplies no sender and no priority wrapper.
     for text in [
         "Send.{ 7d41e0 «hello» }",
-        "Send.{ Up HardAbrupt.Question.«Which store?» }",
-        "Send.{ Address.{ Mind core Sol } Soft.Order.«Review the drain fix» }",
+        "Send.{ Up Question.«Which store?» }",
+        "Send.{ { Mind core Sol } Soft.Order.«Review the drain fix» }",
     ] {
         assert!(
             Potential::<Input>::from(text)
@@ -424,7 +423,8 @@ fn a_send_names_its_recipient_and_deliver_all_names_a_metaflow() {
         );
     }
     for text in [
-        "Send.{ { Mind core Sol } Soft.Order.«Review the drain fix» }",
+        "Send.{ { Mind core Sol } Order.«Review the drain fix» }",
+        "Send.{ Design.System Question.«Which store?» }",
         "DeliverAll.{ Psyche core Opus }",
         "Launch.{ { Mind core Astra } Predecessors.2 brief }",
         "Launch.{ { Mind core Astra } Custom.[ 36b71b e3c8c1 ] brief }",
@@ -971,7 +971,7 @@ fn identify_thread_and_its_refusal_have_concrete_datoms() {
 #[test]
 fn durable_admission_and_resumable_sender_outcomes_round_trip() {
     for text in [
-        "Send.{ { Mind flow Sol } MiddleAbrupt.Notice.ready }",
+        "Interrupt.{ { Mind flow Sol } Notice.ready }",
         "ObserveSends.None",
         "ObserveSender.{ { 17 99 } None Some.4 }",
         "ObserveDeliveries.Some.4",
@@ -1113,10 +1113,10 @@ fn composition_refused_carries_its_reason() {
     );
 }
 
-/// A Task with its Minutes replaces Remind: the ordinary socket reads no
-/// Remind, answers no Reminded and refuses no unreadable instant.
+/// A Task accepts Minutes; a reminder no longer takes a wall-clock instant
+/// or answers without identifying the request.
 #[test]
-fn remind_is_gone_and_a_task_with_minutes_stands_in_its_place() {
+fn a_task_accepts_minutes_and_old_wall_clock_reminders_are_refused() {
     let remind = "Remind.{ 2026-10-29T23:30:00-06:00 «Check the capsule run.» }";
     assert!(
         Potential::<Input>::from(remind)
@@ -1132,7 +1132,7 @@ fn remind_is_gone_and_a_task_with_minutes_stands_in_its_place() {
             "{text} still reads"
         );
     }
-    let task = "Send.{ { Mind core Sol } Soft.Task.{ 30 «Check the capsule run.» } }";
+    let task = "Send.{ { Mind core Sol } Task.{ 30 «Check the capsule run.» } }";
     let query = Potential::<Input>::from(task)
         .actualize(&mut budget())
         .unwrap_or_else(|error| panic!("{task}: {error:?}"));
@@ -1361,7 +1361,7 @@ fn every_queue_and_request_operation_round_trips_as_text() {
         "Remind.{ { Mind core Sol } 30 «Check the gate.» }",
         "Answer.k7ph",
         "CloseRequest.k7ph",
-        "Send.{ { Psyche core Fable } Soft.Living.{ «the drain» «Fix it today.» } }",
+        "Send.{ { Psyche core Fable } Living.{ «the drain» «Fix it today.» } }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -1415,10 +1415,12 @@ fn every_queue_and_request_operation_round_trips_as_text() {
                             model: signal_flow::Model::Fable,
                         }),
                         delivered_message: signal_flow::DeliveredMessage::MiddleAbrupt(
-                            signal_flow::DeliveredRequest::Order(signal_flow::Order_Data {
-                                request_id: signal_flow::RequestId("k7ph".to_string()),
-                                string: "Review the drain fix.".to_string(),
-                            }),
+                            signal_flow::DeliveredRequest::Order(
+                                signal_flow::DeliveredRequest_Order_Data {
+                                    request_id: signal_flow::RequestId("k7ph".to_string()),
+                                    string: "Review the drain fix.".to_string(),
+                                },
+                            ),
                         ),
                     },
                     signal_flow::VisibleNativeInput {
@@ -1441,22 +1443,18 @@ fn every_queue_and_request_operation_round_trips_as_text() {
             Output::Reminded(signal_flow::RequestId("k7ph".to_string())),
         ),
         (
-            "Answered.{ Sender.{ Mind core Sol } Soft.Result.{ k7ph «Reviewed; green.» } }",
-            Output::Answered(signal_flow::VisibleNativeInput {
-                visible_sender: signal_flow::VisibleSender::Sender(signal_flow::Address {
-                    aspect: Aspect::Mind,
-                    topic: signal_flow::Topic("core".to_string()),
-                    model: signal_flow::Model::Sol,
-                }),
-                delivered_message: signal_flow::DeliveredMessage::Soft(
-                    signal_flow::DeliveredRequest::Result(
-                        signal_flow::DeliveredRequest_Result_Data {
-                            request_id: signal_flow::RequestId("k7ph".to_string()),
-                            string: "Reviewed; green.".to_string(),
-                        },
-                    ),
-                ),
-            }),
+            "Answered.Result.{ { Mind core Sol } k7ph «Reviewed; green.» }",
+            Output::Answered(signal_flow::Reading::Result(
+                signal_flow::Reading_Result_Data {
+                    message_sender: signal_flow::MessageSender::Addressed(signal_flow::Address {
+                        aspect: Aspect::Mind,
+                        topic: signal_flow::Topic("core".to_string()),
+                        model: signal_flow::Model::Sol,
+                    }),
+                    request_id: signal_flow::RequestId("k7ph".to_string()),
+                    string: "Reviewed; green.".to_string(),
+                },
+            )),
         ),
         (
             "AnswerRejected.Open",
@@ -1527,11 +1525,11 @@ fn every_queue_and_request_operation_round_trips_as_text() {
 fn a_send_holding_nested_and_escaped_guillemets_round_trips_as_text() {
     for (text, order) in [
         (
-            "Send.{ { Mind core Sol } Soft.Order.«Title «The Belief Nexus made small»» }",
+            "Send.{ { Mind core Sol } Order.«Title «The Belief Nexus made small»» }",
             "Title «The Belief Nexus made small»",
         ),
         (
-            "Send.{ { Mind core Sol } Soft.Order.«an unbalanced \\» inside» }",
+            "Send.{ { Mind core Sol } Order.«an unbalanced \\» inside» }",
             "an unbalanced » inside",
         ),
     ] {
@@ -1542,8 +1540,8 @@ fn a_send_holding_nested_and_escaped_guillemets_round_trips_as_text() {
             panic!("a Send: {query:?}")
         };
         assert_eq!(
-            send.sendable_message,
-            signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Order(order.into()))
+            send.sendable_request,
+            signal_flow::SendableRequest::Order(order.into())
         );
         assert_eq!(query.datomize(vec![]).protosize().compact(), text);
     }

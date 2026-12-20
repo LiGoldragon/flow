@@ -1,16 +1,17 @@
 //! The colocated socket pair belongs to the process. Only an open serving
 //! epoch owns a Matrix writer and may run admissions or native producers.
 use crate::{
-    AnnouncesReadiness, AttachesFlowMatrix, Connection, HoldsStopRequest, OpensRunningNexus,
-    PreparedConnection, PreparesConnection, Readiness, RunningNexus, ServesConnection,
-    ServesPreparedConnection, Stopping, TerminationSignals, WatchesTerminationSignals,
+    AnnouncesReadiness, AttachesFlowMatrix, Connection, HoldsStopRequest, PreparedConnection,
+    PreparesConnection, Readiness, RunningNexus, ServesConnection, ServesPreparedConnection,
+    Stopping, TerminationSignals, WatchesTerminationSignals,
     event_wait::{AnnouncesOnce, AwaitsDescriptors},
     generated::emission::FixedMcpPair,
-    place::{LaysOutPlace, Place},
+    place::{LaysOutPlace, MatrixPlacement, Place, PlacesMatrix},
     placed_socket::{PlacedSocket, PlacesSocket},
     socket_link::{FindsSwitchLinks, MovesSwitchLinks},
     store::{
-        AnnouncesLaunchChanges, FlowStore, LaunchChanges, StoreError,
+        AnnouncesLaunchChanges, ConfigurationOnlyStore, ConfiguresOnlyStore, FlowStore,
+        LaunchChanges, OpensFlowStore, StoreError,
         socket_links::ConfiguresSocketLinks,
         switch::{CustodiesFlowMatrix, SealedHandoff, SwitchView},
     },
@@ -37,9 +38,16 @@ use std::{
 /// When present in a place's configuration, these are the only Matrix
 /// and Curriculum locations this passive successor accepts.
 #[derive(Clone, Debug, datom_codec::Composing)]
+pub(crate) struct SuccessorRoutes {
+    pub(crate) matrix: MatrixPath,
+    pub(crate) curriculum: CurriculumNexusPath,
+}
+
+#[derive(Clone, Debug)]
 pub struct SuccessorPlace {
-    matrix: MatrixPath,
-    curriculum: CurriculumNexusPath,
+    pub(crate) matrix: MatrixPath,
+    pub(crate) curriculum: CurriculumNexusPath,
+    pub(crate) declaration: PathBuf,
 }
 
 pub(crate) trait ValidatesSuccessorPlace {
@@ -49,6 +57,7 @@ pub(crate) trait ValidatesSuccessorPlace {
 impl ValidatesSuccessorPlace for SuccessorPlace {
     fn valid(&self) -> bool {
         Path::new(&self.matrix.0).is_absolute()
+            && Path::new(&self.matrix.0).file_name().is_some()
             && Path::new(&self.curriculum.0).is_absolute()
             && SocketAddr::from_pathname(&self.curriculum.0).is_ok()
     }
@@ -62,8 +71,19 @@ pub enum ProcessFailure {
     Other(String),
 }
 
+pub struct FlowProcessStart {
+    pub place: Place,
+    pub placement: MatrixPlacement,
+    pub ordinary_matrix: PathBuf,
+    pub receipt_wait: Duration,
+    pub fixed_mcp: Option<FixedMcpPair>,
+    pub successor: Option<SuccessorPlace>,
+    pub backup: Option<StoreBackup>,
+}
+
 pub struct FlowProcess {
     place: Place,
+    placement: MatrixPlacement,
     matrix: PathBuf,
     ordinary: PathBuf,
     ordinary_words: String,
@@ -82,33 +102,26 @@ enum Phase {
     Changing,
     Serving(ServingEpoch),
     Sealed(SealedHandoff),
-    /// A durable Unseal succeeded but its reverse move did not finish.
-    Returning(SealedHandoff, Box<FlowStore>),
     Unavailable(String),
 }
 
 pub trait ServesFlowProcess {
-    fn run(
-        place: Place,
-        receipt_wait: Duration,
-        fixed_mcp: Option<FixedMcpPair>,
-        successor: Option<SuccessorPlace>,
-        backup: Option<StoreBackup>,
-        signals: &TerminationSignals,
-    ) -> Result<(), ProcessFailure>;
+    fn run(self, signals: &TerminationSignals) -> Result<(), ProcessFailure>;
 }
 
-impl ServesFlowProcess for FlowProcess {
-    fn run(
-        place: Place,
-        receipt_wait: Duration,
-        fixed_mcp: Option<FixedMcpPair>,
-        successor: Option<SuccessorPlace>,
-        backup: Option<StoreBackup>,
-        signals: &TerminationSignals,
-    ) -> Result<(), ProcessFailure> {
+impl ServesFlowProcess for FlowProcessStart {
+    fn run(self, signals: &TerminationSignals) -> Result<(), ProcessFailure> {
+        let Self {
+            place,
+            placement,
+            ordinary_matrix,
+            receipt_wait,
+            fixed_mcp,
+            successor,
+            backup,
+        } = self;
         let matrix = successor.as_ref().map_or_else(
-            || place.store(),
+            || ordinary_matrix,
             |declared| PathBuf::from(&declared.matrix.0),
         );
         let ordinary = place.ordinary_socket();
@@ -117,8 +130,9 @@ impl ServesFlowProcess for FlowProcess {
             .ok_or(StoreError::SwitchPlaceMismatch)?
             .to_owned();
         let meta = place.meta_socket();
-        let process = Self {
+        let process = FlowProcess {
             place,
+            placement,
             matrix,
             ordinary,
             ordinary_words,
@@ -160,7 +174,7 @@ trait ServesPlacedPair {
     fn request_stop(&self);
     fn serve(&self, request: PreparedConnection) -> Result<(), String>;
     fn open_initial(&self, backup: Option<StoreBackup>) -> Result<Phase, ProcessFailure>;
-    fn continue_from(&self, store: FlowStore) -> Result<ServingEpoch, String>;
+    fn open_epoch(&self, store: FlowStore, mode: OpeningEpoch) -> Result<ServingEpoch, String>;
     fn phase(&self) -> MutexGuard<'_, Phase>;
     fn publish(&self, phase: Phase);
 }
@@ -174,7 +188,9 @@ impl ServesPlacedPair for FlowProcess {
         signals: &TerminationSignals,
     ) -> Result<(), ProcessFailure> {
         self.publish(self.open_initial(backup)?);
-        if let Err(error) = Readiness::announce_ready() {
+        if !matches!(&*self.phase(), Phase::Unavailable(_))
+            && let Err(error) = Readiness::announce_ready()
+        {
             eprintln!("flow-nexus: readiness not announced: {error}");
         }
         std::thread::scope(|scope| {
@@ -269,7 +285,7 @@ impl ServesPlacedPair for FlowProcess {
                     drop(phase);
                     return request.serve_admitted(&call.nexus);
                 }
-                Phase::Sealed(handoff) | Phase::Returning(handoff, _) => {
+                Phase::Sealed(handoff) => {
                     let route = handoff.successor_socket.clone();
                     drop(phase);
                     if !request.is_current() {
@@ -319,79 +335,86 @@ impl ServesPlacedPair for FlowProcess {
 
     fn open_initial(&self, backup: Option<StoreBackup>) -> Result<Phase, ProcessFailure> {
         let view = match self.matrix.try_exists() {
-            Ok(false) => SwitchView::Open,
-            Ok(true) => match FlowStore::switch_view(&self.matrix, &self.ordinary_words) {
-                Ok(view) => view,
-                Err(StoreError::SwitchNotSealed | StoreError::SwitchTakeUncertain)
-                    if self.successor.is_some() =>
-                {
-                    return Ok(Phase::Passive);
-                }
-                Err(StoreError::SwitchTakeUncertain) => {
-                    match FlowStore::recover_switch_owner(&self.matrix, &self.ordinary_words) {
-                        Ok(Some(handoff)) => SwitchView::Sealed(handoff),
-                        Ok(None) => SwitchView::Open,
-                        Err(error) => {
-                            eprintln!("flow-nexus: incumbent Matrix remains fenced: {error}");
-                            return Ok(Phase::Unavailable(error.to_string()));
-                        }
-                    }
-                }
-                Err(error) => return Err(error.into()),
-            },
+            Ok(false) => Ok(SwitchView::Open),
+            Ok(true) => FlowStore::switch_view(&self.matrix, &self.ordinary_words),
             Err(error) => return Err(ProcessFailure::Other(error.to_string())),
         };
-        match view {
-            SwitchView::Open if self.successor.is_some() => Ok(Phase::Passive),
-            SwitchView::Sealed(handoff) if handoff.successor_socket == self.ordinary_words => {
-                Ok(Phase::Passive)
-            }
-            SwitchView::Sealed(handoff) | SwitchView::Taken(handoff) => Ok(Phase::Sealed(handoff)),
-            SwitchView::Owned(handoff) => {
-                let store = FlowStore::open_switch_owner(&self.matrix, &self.ordinary_words)?;
-                if handoff.incumbent_socket == self.ordinary_words
-                    && let Err(error) = handoff.to_incumbent()
-                {
-                    eprintln!("flow-nexus: Unseal links still need restoration: {error}");
-                    return Ok(Phase::Returning(handoff, Box::new(store)));
+        let view = match view {
+            Ok(view) => view,
+            Err(StoreError::SwitchTakeUncertain) => {
+                match FlowStore::recover_switch_owner(&self.matrix, &self.ordinary_words) {
+                    Ok(view) => view,
+                    Err(StoreError::SwitchTakeUncertain | StoreError::SwitchNotSealed)
+                        if self.successor.is_some() =>
+                    {
+                        return Ok(Phase::Passive);
+                    }
+                    Err(error) => return Ok(self.unavailable(error)),
                 }
-                self.continue_from(store)
-                    .map(Phase::Serving)
-                    .map_err(ProcessFailure::Other)
+            }
+            Err(StoreError::SwitchNotSealed) if self.successor.is_some() => {
+                return Ok(Phase::Passive);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let normal_backup = || match backup {
+            Some(backup) => match backup.back_up_before_upgrade() {
+                Ok(()) => Ok(()),
+                Err(StoreBackupRefusal::Unread(error)) => Err(error.into()),
+                Err(error) => Err(ProcessFailure::Other(error.to_string())),
+            },
+            None => Ok(()),
+        };
+        let store = match view {
+            SwitchView::Open if self.successor.is_some() => return Ok(Phase::Passive),
+            SwitchView::Sealed(handoff) if handoff.successor_socket == self.ordinary_words => {
+                return Ok(Phase::Passive);
+            }
+            SwitchView::Sealed(handoff) | SwitchView::Taken(handoff) => {
+                return Ok(Phase::Sealed(handoff));
+            }
+            SwitchView::Owned(handoff) => {
+                normal_backup()?;
+                let store = FlowStore::open_switch_owner(&self.matrix, &self.ordinary_words)?;
+                if let Some(successor) = &self.successor
+                    && handoff.successor_socket == self.ordinary_words
+                    && let Err(error) = self.placement.promote(successor)
+                {
+                    return Ok(self.unavailable(error));
+                }
+                store
             }
             SwitchView::Open => {
-                if let Some(backup) = backup {
-                    match backup.back_up_before_upgrade() {
-                        Ok(()) => {}
-                        Err(StoreBackupRefusal::Unread(error)) => return Err(error.into()),
-                        Err(error) => return Err(ProcessFailure::Other(error.to_string())),
+                normal_backup()?;
+                if !self.matrix.exists() {
+                    if self
+                        .placement
+                        .promoted()
+                        .map_err(ProcessFailure::Other)?
+                        .is_some()
+                    {
+                        return Ok(self.unavailable("the promoted Matrix is absent"));
                     }
+                    drop(ConfigurationOnlyStore::open(&self.matrix)?);
                 }
-                let nexus = RunningNexus::open_serving(
-                    &self.place,
-                    self.receipt_wait,
-                    self.fixed_mcp.clone(),
-                )?;
-                ServingEpoch::start(nexus, OpeningEpoch::Boot)
-                    .map(Phase::Serving)
-                    .map_err(ProcessFailure::Other)
+                FlowStore::open_configured(&self.matrix)?
             }
-        }
+        };
+        self.open_epoch(store, OpeningEpoch::Boot)
+            .map(Phase::Serving)
+            .map_err(ProcessFailure::Other)
     }
 
-    fn continue_from(&self, store: FlowStore) -> Result<ServingEpoch, String> {
+    fn open_epoch(&self, store: FlowStore, mode: OpeningEpoch) -> Result<ServingEpoch, String> {
         let mut nexus = RunningNexus::attach_matrix(
             &self.place,
             store,
             self.receipt_wait,
             Some(self.place.runtime_directory()),
-            self.successor
-                .as_ref()
-                .map(|place| place.curriculum.clone()),
         )
         .map_err(|error| error.to_string())?;
         nexus.fixed_mcp_pair = self.fixed_mcp.clone();
-        ServingEpoch::start(nexus, OpeningEpoch::Continued)
+        ServingEpoch::start(nexus, mode)
     }
 
     fn phase(&self) -> MutexGuard<'_, Phase> {
@@ -419,8 +442,8 @@ trait SwitchesCustody {
     fn take(&self, matrix: &MatrixPath) -> Output;
     fn after_seal_failure(&self, error: &StoreError) -> Phase;
     fn finalize(&self, epoch: ServingEpoch, route: &SocketPath) -> Output;
-    fn resume(&self, store: FlowStore, success: Output) -> Output;
-    fn resolve_unseal(&self, handoff: SealedHandoff, store: FlowStore) -> Output;
+    fn resume(&self, store: FlowStore, mode: OpeningEpoch, success: Output) -> Output;
+    fn unavailable(&self, error: impl std::fmt::Display) -> Phase;
     fn matrix_datom(&self) -> MatrixPath;
 }
 
@@ -501,6 +524,17 @@ impl SwitchesCustody for FlowProcess {
                 drop(store);
                 (Phase::Sealed(handoff), output)
             }
+            Err(error) if store.seal_commit_not_attempted(&self.matrix) => {
+                return match std::sync::Arc::try_unwrap(store) {
+                    Ok(store) => self.resume(store, OpeningEpoch::Reopen, error.switch_reply()),
+                    Err(_) => {
+                        self.publish(
+                            self.unavailable("a Matrix reference survived the drained epoch"),
+                        );
+                        Output::SwitchRefused(Refusal::TakeUncertain)
+                    }
+                };
+            }
             Err(error) => {
                 drop(store);
                 (self.after_seal_failure(&error), error.switch_reply())
@@ -514,7 +548,7 @@ impl SwitchesCustody for FlowProcess {
         let phase = {
             let mut phase = self.phase();
             match &*phase {
-                Phase::Sealed(_) | Phase::Returning(_, _) => (),
+                Phase::Sealed(_) => (),
                 Phase::Changing => return Output::SwitchRefused(Refusal::TakeUncertain),
                 _ => return Output::SwitchRefused(Refusal::NotSealed),
             }
@@ -523,14 +557,17 @@ impl SwitchesCustody for FlowProcess {
         match phase {
             Phase::Sealed(handoff) => {
                 match FlowStore::unseal(&self.matrix, &self.ordinary_words, &handoff) {
-                    Ok(store) => self.resolve_unseal(handoff, store),
+                    Ok(store) => self.resume(store, OpeningEpoch::Reopen, Output::Unsealed),
                     Err(error) => {
-                        self.publish(Phase::Sealed(handoff));
+                        if matches!(error, StoreError::SwitchTakeUncertain) {
+                            self.publish(self.after_seal_failure(&error));
+                        } else {
+                            self.publish(Phase::Sealed(handoff));
+                        }
                         error.switch_reply()
                     }
                 }
             }
-            Phase::Returning(handoff, store) => self.resolve_unseal(handoff, *store),
             _ => unreachable!("the phase was selected under its lock"),
         }
     }
@@ -540,7 +577,7 @@ impl SwitchesCustody for FlowProcess {
             let mut phase = self.phase();
             match &*phase {
                 Phase::Passive => {}
-                Phase::Sealed(handoff) | Phase::Returning(handoff, _) => {
+                Phase::Sealed(handoff) => {
                     return Output::Moved(SocketPath(handoff.successor_socket.clone()));
                 }
                 Phase::Changing | Phase::Unavailable(_) => {
@@ -560,10 +597,28 @@ impl SwitchesCustody for FlowProcess {
             }
             *phase = Phase::Changing;
         }
-        match FlowStore::take(&self.matrix, &self.ordinary_words) {
-            Ok(store) => self.resume(store, Output::Taken),
+        let successor = self.successor.as_ref().expect("passive B was checked");
+        match FlowStore::take(
+            &self.matrix,
+            &self.ordinary_words,
+            successor.curriculum.clone(),
+        ) {
+            Ok(store) => {
+                if let Err(error) = self.placement.promote(successor) {
+                    self.publish(self.unavailable(error));
+                    return Output::SwitchRefused(Refusal::TakeUncertain);
+                }
+                self.resume(store, OpeningEpoch::Take, Output::Taken)
+            }
             Err(error) => {
-                self.publish(Phase::Passive);
+                if matches!(
+                    FlowStore::switch_view(&self.matrix, &self.ordinary_words),
+                    Ok(SwitchView::Owned(_))
+                ) {
+                    self.publish(self.unavailable(&error));
+                } else {
+                    self.publish(Phase::Passive);
+                }
                 error.switch_reply()
             }
         }
@@ -575,31 +630,25 @@ impl SwitchesCustody for FlowProcess {
         {
             return Phase::Sealed(handoff);
         }
-        Phase::Unavailable(error.to_string())
+        self.unavailable(error)
     }
 
-    fn resume(&self, store: FlowStore, success: Output) -> Output {
-        match self.continue_from(store) {
+    fn resume(&self, store: FlowStore, mode: OpeningEpoch, success: Output) -> Output {
+        match self.open_epoch(store, mode) {
             Ok(epoch) => {
                 self.publish(Phase::Serving(epoch));
                 success
             }
             Err(error) => {
-                eprintln!("flow-nexus: Matrix acquired, serving not resumed: {error}");
-                self.publish(Phase::Unavailable(error));
+                self.publish(self.unavailable(error));
                 Output::SwitchRefused(Refusal::TakeUncertain)
             }
         }
     }
 
-    fn resolve_unseal(&self, handoff: SealedHandoff, store: FlowStore) -> Output {
-        if let Err(error) = handoff.to_incumbent() {
-            eprintln!("flow-nexus: Unseal link move stopped: {error}");
-            self.publish(Phase::Returning(handoff, Box::new(store)));
-            Output::SwitchRefused(Refusal::LinksUnmoved)
-        } else {
-            self.resume(store, Output::Unsealed)
-        }
+    fn unavailable(&self, error: impl std::fmt::Display) -> Phase {
+        eprintln!("flow-nexus: Matrix remains fenced: {error}");
+        Phase::Unavailable(error.to_string())
     }
 
     fn matrix_datom(&self) -> MatrixPath {

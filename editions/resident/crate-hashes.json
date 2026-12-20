@@ -11,7 +11,7 @@
   "git+https://github.com/LiGoldragon/ethos-zero?rev=970459d#28.0.0": "1iymm3vjsxslkfp1gih72shiav8gk0bkrra1ix3ka9iyg578ldcf",
   "git+https://github.com/LiGoldragon/ethos-zero?rev=e6081fccf52a60b8facd8f66b79f733f5e093689#36.0.0": "1y2d0jm5gmblnh9k1r2bpbz2fkjimd47vyk781npwv2gzrd9yd60",
   "git+https://github.com/LiGoldragon/ethos-zero?rev=f23eacf#29.0.0": "15wh2r0ljqvjqrh8hc8av4p8210nsdyl9iwhb5zh6k467r59ymm8",
-  "git+https://github.com/LiGoldragon/memory-engine.git?rev=745e9df16f1ec7de9510c7bf27cd9dbd0965628d#sema-engine@0.19.5": "1awx13n0yw3lc5fzpb9y3fl37jpbh49lwl2371pc0lbvvpckmjvp",
+  "git+https://github.com/LiGoldragon/memory-engine.git?rev=c25a1ff454876858f17b38f827b52b52e517139d#sema-engine@0.19.6": "15171161fhqxja066psnlyp9fw2w6nay5d0hingmpblwqginyy0y",
   "git+https://github.com/LiGoldragon/memory.git?rev=e6999cbc1911f0d4c03d070099367f620dfa42a1#sema@0.1.5": "1wwawczic15fp83mi28vihb6y3c1mn0bpkkw1aigh9vlcwaiwili",
   "git+https://github.com/LiGoldragon/nexus?rev=aaf194984f5132a55a599288bc042687cd6b708d#0.15.0": "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5",
   "git+https://github.com/LiGoldragon/protos?rev=88d3cdb6a59ac7399c81a672e2c469a85e4743cb#0.34.2": "00m91l33ajdlrbrrz8m1wm4v2jj943rdfk9122kha32dyzzpk4v2",

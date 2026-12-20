@@ -203,7 +203,6 @@ pub struct RunningNexus {
     /// Composes through the Curriculum socket and presentation prompt the
     /// configuration names; a Configure replaces it at once.
     pub composer: Live<LaunchComposer>,
-    switch_curriculum: Option<meta_signal_flow::CurriculumNexusPath>,
     /// How long one exchange on the Curriculum socket may take, as Configure
     /// declares it; each composer holds this same value, so a Configure
     /// reaches the composer already built.
@@ -3044,7 +3043,6 @@ impl OpensPlacedNexus for RunningNexus {
             store,
             native_prompt_receipt_wait,
             binding_view_runtime,
-            None,
         )
     }
 }
@@ -3055,7 +3053,6 @@ pub(crate) trait AttachesFlowMatrix: Sized {
         store: FlowStore,
         native_prompt_receipt_wait: Duration,
         binding_view_runtime: Option<&Path>,
-        switch_curriculum: Option<meta_signal_flow::CurriculumNexusPath>,
     ) -> Result<Self, store::StoreError>;
 }
 
@@ -3065,7 +3062,6 @@ impl AttachesFlowMatrix for RunningNexus {
         store: FlowStore,
         native_prompt_receipt_wait: Duration,
         binding_view_runtime: Option<&Path>,
-        switch_curriculum: Option<meta_signal_flow::CurriculumNexusPath>,
     ) -> Result<Self, store::StoreError> {
         use crate::store::codex_bindings::PublishesCodexBindings;
         use herdr::PlacesHerdr;
@@ -3088,12 +3084,9 @@ impl AttachesFlowMatrix for RunningNexus {
             Some(runtime) => store.with_codex_binding_view(runtime)?,
             None => store,
         });
-        let mut configured = snapshot
+        let configured = snapshot
             .as_ref()
             .map_or_else(ConfiguredRunner::unconfigured, ConfiguredRunner::from);
-        if let Some(curriculum) = &switch_curriculum {
-            configured.curriculum_nexus_path.clone_from(&curriculum.0);
-        }
         let harness_hook = snapshot.as_ref().map_or(
             meta_signal_flow::HarnessHookConfiguration::Unconfigured,
             |snapshot| snapshot.configured_harness_hook.0.clone(),
@@ -3136,7 +3129,6 @@ impl AttachesFlowMatrix for RunningNexus {
             native_prompt_receipt_wait,
             fixed_mcp_pair: None,
             exact_recovery_grant,
-            switch_curriculum,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
             composer: Live::holding(
@@ -3320,10 +3312,7 @@ impl AppliesConfiguration for RunningNexus {
             .store
             .configuration_snapshot()?
             .ok_or(store::StoreError::NotConfigured)?;
-        let mut configured = ConfiguredRunner::from(&now);
-        if let Some(curriculum) = &self.switch_curriculum {
-            configured.curriculum_nexus_path.clone_from(&curriculum.0);
-        }
+        let configured = ConfiguredRunner::from(&now);
         let launching_changed = before.is_none_or(|before| {
             before.configured_nexus.0.source_root != now.configured_nexus.0.source_root
                 || before.configured_codex_endpoints != now.configured_codex_endpoints
@@ -6366,7 +6355,6 @@ printf 'cccccc\n'
                 codex_endpoints: Live::holding(codex_endpoints.clone()),
                 herdr: HerdrCli::at(snapshot_program.clone(), flows_root)
                     .with_codex_endpoints(codex_endpoints),
-                switch_curriculum: None,
                 composer: Live::holding(LaunchComposer::with_context(
                     crate::context::ContextComposer(std::sync::Arc::new(FixtureComposer::from(
                         &[

@@ -115,6 +115,20 @@ fn start(home: &Path, place: &Place, environment: &[(&str, &Path)]) -> Process {
         .env_clear()
         .env("HOME", home)
         .env("NOTIFY_SOCKET", &notify_path);
+    // Nix supplies the two system identifiers hidden in its sandbox. No
+    // process observation is redirected, and host runs use the real IDs.
+    match (
+        std::env::var_os("FLOW_EXACT_OWNER_TEST_PRELOAD"),
+        std::env::var_os("FLOW_EXACT_OWNER_TEST_REDIRECTS"),
+    ) {
+        (Some(preload), Some(redirects)) => {
+            command
+                .env("LD_PRELOAD", preload)
+                .env("NIX_REDIRECTS", redirects);
+        }
+        (None, None) => {}
+        _ => panic!("the exact-owner fixture needs both provenance redirect settings"),
+    }
     for (name, value) in environment {
         command.env(name, value);
     }
@@ -280,9 +294,7 @@ fn serve_curriculum(socket: PathBuf, state: PathBuf) -> std::thread::JoinHandle<
                                     revision: wire::Revision(0),
                                 },
                             },
-                            module_file: wire::ModuleFile(format!(
-                                "{kind}:{subject}:0.0.0.md"
-                            )),
+                            module_file: wire::ModuleFile(format!("{kind}:{subject}:0.0.0.md")),
                         })
                         .collect(),
                 ),

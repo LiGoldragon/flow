@@ -3628,7 +3628,10 @@ impl OpensRunningMatrix for FlowStore {
         // socket, and each use that needs it is refused until then.
         store.state()?;
         store.validate_startup()?;
-        if matches!(initialization, OpenInitialization::ExistingCustody) {
+        if matches!(
+            initialization,
+            OpenInitialization::Take | OpenInitialization::Unseal
+        ) {
             return Ok(store);
         }
         store.seed_request_policy()?;
@@ -7664,6 +7667,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             // recognized through a repaired copy, so the original is written
             // only by the writer open that follows recognition.
             Err(redb::DatabaseError::RepairAborted) => {
+                // Generic repair must not authorize itself by discarding a
+                // marked checkpoint in favor of an earlier unmarked slot.
+                path.reject_marked()?;
                 FlowStore::recognize_repaired_copy(path, &reject, &earlier, &other_format, &refused)
             }
             Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(StoreError::StoreHeld {

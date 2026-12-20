@@ -1037,12 +1037,12 @@ fn configure_declares_the_default_minutes_and_the_snapshot_carries_it() {
     }
 }
 
-/// What one hand-over types is a Waking: every queued input names its sender
-/// and priority, one top-level vector, oldest first. Private ledger
-/// keys never enter the prompt.
+/// A Waking is a single vector of readings, oldest first. Attributed
+/// readings name the sender; a reminder has no sender. The outer Message
+/// carries priority, not the readings. Private ledger keys stay out.
 #[test]
-fn a_letter_carries_a_waking_of_native_inputs_each_naming_its_sender() {
-    let text = "TypeMessage.{ attempt-7 7d41e0 MiddleAbrupt.{ Notification Waking.[ { Sender.{ Psyche flow Fable } MiddleAbrupt.Task.{ t001 30 «Draft the proposal.» } } { Notification Soft.Notice.{ n001 «Reminder 1 of 4: task has no Done.» } } { Sender.{ Mind flow Sol } Soft.Done.{ t001 «Proposal drafted.» } } ] } }";
+fn a_letter_carries_a_waking_of_attributed_readings_and_reminders() {
+    let text = "TypeMessage.{ attempt-7 7d41e0 MiddleAbrupt.{ Notification Waking.[ Task.{ { Psyche flow Fable } t001 30 «Draft the proposal.» } Reminder.{ t001 «Reminder 1 of 4: task has no Done.» } Done.{ { Mind flow Sol } t001 «Proposal drafted.» } ] } }";
     let query = Potential::<Input>::from(text)
         .actualize(&mut budget())
         .unwrap_or_else(|error| panic!("{text}: {error:?}"));

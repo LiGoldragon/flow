@@ -24,6 +24,13 @@ use translator::place_file::{PlaceFile, WritesPlaceFile};
 /// How long a test waits for any one event before it fails.
 const EVENT_WAIT: Duration = Duration::from_secs(120);
 
+/// The daemon deliberately fsyncs each staged Matrix. Keep these small
+/// process fixtures on private tmpfs, not on a shared CoW build disk where
+/// unrelated writeback can block a startup past EVENT_WAIT.
+fn fixture_directory() -> std::io::Result<tempfile::TempDir> {
+    tempfile::tempdir_in("/dev/shm")
+}
+
 struct StartedNexus {
     child: Option<Child>,
     _notify: tempfile::TempDir,
@@ -158,7 +165,7 @@ fn start_named_with(
     place_name: &str,
     environment: &[(&str, &str)],
 ) -> (StartedNexus, UnixDatagram) {
-    let notify_directory = tempfile::tempdir().expect("notify directory");
+    let notify_directory = fixture_directory().expect("notify directory");
     let notify_path = notify_directory.path().join("notify.sock");
     let notify = UnixDatagram::bind(&notify_path).expect("the notify socket binds");
     notify
@@ -293,6 +300,7 @@ fn read_meta(peer: &mut UnixStream) -> meta_signal_flow::Output {
 
 fn meta_call(place: &Place, query: &meta_signal_flow::Input) -> meta_signal_flow::Output {
     let mut peer = UnixStream::connect(place.meta_socket()).expect("the meta socket listens");
+    peer.set_read_timeout(Some(EVENT_WAIT)).unwrap();
     write_meta(&mut peer, query);
     read_meta(&mut peer)
 }
@@ -329,12 +337,12 @@ fn metaflows_listed(place: &Place) -> bool {
 
 #[test]
 fn two_places_serve_disjoint_sockets_and_memory() {
-    let home_a = tempfile::tempdir().expect("home A");
-    let home_b = tempfile::tempdir().expect("home B");
-    let runtime_a = tempfile::tempdir().expect("runtime A");
-    let runtime_b = tempfile::tempdir().expect("runtime B");
-    let state_a = tempfile::tempdir().expect("state A");
-    let state_b = tempfile::tempdir().expect("state B");
+    let home_a = fixture_directory().expect("home A");
+    let home_b = fixture_directory().expect("home B");
+    let runtime_a = fixture_directory().expect("runtime A");
+    let runtime_b = fixture_directory().expect("runtime B");
+    let state_a = fixture_directory().expect("state A");
+    let state_b = fixture_directory().expect("state B");
     let place_a = declared(runtime_a.path(), state_a.path());
     let place_b = declared(runtime_b.path(), state_b.path());
     configured(&place_a, home_a.path());
@@ -373,9 +381,9 @@ fn two_places_serve_disjoint_sockets_and_memory() {
 /// on the message itself, never re-trying a connection.
 #[test]
 fn the_nexus_notifies_readiness_only_after_its_socket_is_bound() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     configured(&place, home.path());
     let _nexus = start_ready(home.path(), &place, &[]);
@@ -388,9 +396,9 @@ fn the_nexus_notifies_readiness_only_after_its_socket_is_bound() {
 /// open, then the replaced value once it is committed.
 #[test]
 fn a_configure_applied_to_a_running_nexus_takes_effect_without_a_harness_reset() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     configured(&place, home.path());
     let nexus = start_ready(home.path(), &place, &[]);
@@ -447,9 +455,9 @@ fn a_configure_applied_to_a_running_nexus_takes_effect_without_a_harness_reset()
 /// earlier FLOW_HOOK among them, change neither its memory nor its hook.
 #[test]
 fn environment_overrides_do_not_replace_the_explicit_configuration() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     configured(&place, home.path());
     let nexus = start_ready(
@@ -506,9 +514,9 @@ fn plant_stale_socket(socket: &Path) {
 
 #[test]
 fn sigterm_stops_the_daemon_and_closes_its_store_cleanly() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     let store = place.store();
     configured(&place, home.path());
@@ -529,10 +537,10 @@ fn sigterm_stops_the_daemon_and_closes_its_store_cleanly() {
 
 #[test]
 fn a_live_nexus_socket_is_never_taken_over() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
-    let other_state = tempfile::tempdir().expect("second state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
+    let other_state = fixture_directory().expect("second state directory");
     let place = declared(runtime.path(), state.path());
     configured(&place, home.path());
     let _nexus = start_ready(home.path(), &place, &[]);
@@ -557,16 +565,16 @@ fn a_live_nexus_socket_is_never_taken_over() {
 /// fails the test there.
 #[test]
 fn a_nexus_whose_place_is_absent_is_refused_and_makes_nothing() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime root");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime root");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = place(runtime.path(), state.path());
     configured(&place, home.path());
     let (nexus, _notify) = start(home.path(), &place, &[]);
     assert!(!nexus.exit().success(), "an absent Runtime is refused");
     assert!(!runtime.path().join("nexus").exists(), "no Runtime is made");
 
-    let state_root = tempfile::tempdir().expect("state root");
+    let state_root = fixture_directory().expect("state root");
     let absent_state = state_root.path().join("nexus/main");
     let place = declared(runtime.path(), state.path());
     let place = Place {
@@ -592,9 +600,9 @@ fn a_nexus_whose_place_is_absent_is_refused_and_makes_nothing() {
 /// removes its own two sockets and nothing else, and both directories stay.
 #[test]
 fn a_stopped_nexus_removes_only_its_own_sockets() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     configured(&place, home.path());
     let others = [
@@ -720,9 +728,9 @@ fn watch_runtime(directory: &Path) -> mpsc::Receiver<RuntimeEvent> {
 /// another process is neither served nor touched.
 #[test]
 fn each_socket_appears_at_its_name_only_listening() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     configured(&place, home.path());
     let names = ["flow.sock", "flow-meta.sock"];
@@ -835,9 +843,9 @@ fn a_fresh_place_serves_and_persists_its_typed_model_effort_over_matched_meta() 
         Output,
     };
 
-    let home = tempfile::tempdir().unwrap();
-    let runtime = tempfile::tempdir().unwrap();
-    let state = tempfile::tempdir().unwrap();
+    let home = fixture_directory().unwrap();
+    let runtime = fixture_directory().unwrap();
+    let state = fixture_directory().unwrap();
     let place = declared(runtime.path(), state.path());
     let daemon = start_ready(home.path(), &place, &[]);
     let configure = |change: ConfigurationChange| meta_call(&place, &Input::Configure(change));
@@ -898,9 +906,9 @@ fn a_fresh_place_serves_and_persists_its_typed_model_effort_over_matched_meta() 
 /// replay over its meta socket, taking each Configure as it commits.
 #[test]
 fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     assert!(!place.store().exists());
 
@@ -977,9 +985,9 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
 /// made.
 #[test]
 fn a_place_without_a_place_file_is_refused_naming_the_file_and_nothing_is_made() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("temporary state home");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("temporary state home");
     let place = declared(runtime.path(), state.path());
     let file = place_file(home.path(), "main");
     assert!(!file.path.exists());
@@ -1011,9 +1019,9 @@ fn a_place_without_a_place_file_is_refused_naming_the_file_and_nothing_is_made()
 
 #[test]
 fn the_daemon_requires_a_positive_place_prompt_receipt_wait_before_opening() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime");
-    let state = tempfile::tempdir().expect("temporary state");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime");
+    let state = fixture_directory().expect("temporary state");
     let place = declared(runtime.path(), state.path());
     let file = place_file(home.path(), &place.place_name.0);
     file.write_place(&place).unwrap();
@@ -1041,9 +1049,9 @@ fn the_daemon_requires_a_positive_place_prompt_receipt_wait_before_opening() {
 /// relative directory, is refused naming the file, and nothing is made.
 #[test]
 fn a_place_file_that_is_not_this_place_is_refused_naming_it() {
-    let home = tempfile::tempdir().expect("temporary home");
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let state = tempfile::tempdir().expect("dedicated state directory");
+    let home = fixture_directory().expect("temporary home");
+    let runtime = fixture_directory().expect("temporary runtime directory");
+    let state = fixture_directory().expect("dedicated state directory");
     let place = declared(runtime.path(), state.path());
     let file = place_file(home.path(), "main");
 
@@ -1104,7 +1112,7 @@ fn exact_recovery_format_and_stock_wire_allow_a_pre_fence_rollback() {
     let old = PathBuf::from(std::env::var_os("FLOW_0971_FIXTURE_PACKAGE").unwrap());
     assert!(old.is_absolute());
     let old_daemon = old.join("bin/flow-nexus-daemon");
-    let scratch = tempfile::tempdir().unwrap();
+    let scratch = fixture_directory().unwrap();
     let root = scratch.path();
     let home = root.join("home");
     let runtime = root.join("runtime");
@@ -1244,11 +1252,12 @@ struct SwitchPlaces {
     incumbent: Place,
     successor: Place,
     link: std::path::PathBuf,
+    declaration: std::path::PathBuf,
 }
 
 impl SwitchPlaces {
     fn new() -> Self {
-        let home = tempfile::tempdir().expect("private switch home");
+        let home = fixture_directory().expect("private switch home");
         let place = |name: &str| {
             let place = Place {
                 place_name: PlaceName(name.to_owned()),
@@ -1270,10 +1279,10 @@ impl SwitchPlaces {
         configured(&incumbent, home.path());
         let declaration = place_file(home.path(), "b")
             .path
-            .with_file_name(flow_nexus::place::SWITCH_SUCCESSOR_FILE);
+            .with_file_name("operator-switch.datom");
         std::fs::create_dir_all(declaration.parent().unwrap()).unwrap();
         std::fs::write(
-            declaration,
+            &declaration,
             format!(
                 "{{ {} {} }}",
                 incumbent.store().display(),
@@ -1290,6 +1299,7 @@ impl SwitchPlaces {
             incumbent,
             successor,
             link,
+            declaration,
         }
     }
 
@@ -1309,7 +1319,18 @@ impl SwitchPlaces {
     }
 
     fn b(&self) -> StartedNexus {
-        start_ready(self.home.path(), &self.successor, &[])
+        start_ready(
+            self.home.path(),
+            &self.successor,
+            &[
+                (
+                    "FLOW_SWITCH_SUCCESSOR_FILE",
+                    self.declaration.to_str().unwrap(),
+                ),
+                ("FLOW_SWITCH_SUCCESSOR_NODES", "64"),
+                ("FLOW_SWITCH_SUCCESSOR_DEPTH", "8"),
+            ],
+        )
     }
 
     fn seal(&self) {
@@ -1409,9 +1430,141 @@ fn seal_moves_a_link_and_take_releases_the_waiting_call_on_the_same_image() {
     let after = test.incumbent.store().metadata().unwrap();
     assert_eq!((after.dev(), after.ino()), (before.dev(), before.ino()));
     assert!(!test.successor.store().exists());
+    assert!(!test.declaration.exists());
+    assert_eq!(
+        std::fs::read_to_string(
+            place_file(test.home.path(), "b")
+                .path
+                .with_extension("matrix")
+        )
+        .unwrap(),
+        test.incumbent.store().to_str().unwrap(),
+    );
     assert!(b.terminate().success());
-    let _new_b = test.b();
+    let _new_b = start_ready(test.home.path(), &test.successor, &[]);
     assert!(metaflows_listed(&test.successor));
+    assert!(
+        !test.link.exists(),
+        "ordinary Boot ran the unheld-link sweep"
+    );
+}
+
+#[test]
+fn an_absent_first_successor_declaration_does_not_create_a_matrix() {
+    let test = SwitchPlaces::new();
+    std::fs::remove_file(&test.declaration).unwrap();
+    let (child, _notify) = start(
+        test.home.path(),
+        &test.successor,
+        &[(
+            "FLOW_SWITCH_SUCCESSOR_FILE",
+            test.declaration.to_str().unwrap(),
+        )],
+    );
+    let (status, diagnostic) = refusal(child);
+    assert!(!status.success());
+    assert!(
+        diagnostic.contains(&test.declaration.display().to_string()),
+        "{diagnostic}"
+    );
+    assert!(!test.successor.store().exists());
+}
+
+#[test]
+fn after_an_interrupted_promotion_restart_uses_the_take_and_becomes_ordinary() {
+    use meta_signal_flow::{Input, MatrixPath, Output, SwitchRefused_Data};
+    let test = SwitchPlaces::new();
+    let _a = test.a();
+    let b = test.b();
+    test.seal();
+    let placement = place_file(test.home.path(), "b")
+        .path
+        .with_extension("matrix");
+    // B has already read its place. This obstructs only the write which
+    // must happen after durable Take, leaving the operator declaration.
+    std::fs::create_dir(&placement).unwrap();
+    assert_eq!(
+        meta_call(
+            &test.successor,
+            &Input::Take(MatrixPath(test.incumbent.store().display().to_string()))
+        ),
+        Output::SwitchRefused(SwitchRefused_Data::TakeUncertain),
+    );
+    assert!(test.declaration.exists());
+    assert!(b.terminate().success());
+    std::fs::remove_dir(&placement).unwrap();
+    let restarted = test.b();
+    assert!(metaflows_listed(&test.successor));
+    assert!(!test.declaration.exists());
+    assert!(placement.is_file());
+    assert!(restarted.terminate().success());
+    let _ordinary = start_ready(test.home.path(), &test.successor, &[]);
+    assert!(metaflows_listed(&test.successor));
+    assert!(!test.successor.store().exists());
+}
+
+#[test]
+fn a_seal_that_cannot_collect_links_reopens_its_incumbent() {
+    use meta_signal_flow::{Input, Output, SocketPath};
+    let test = SwitchPlaces::new();
+    let _a = test.a();
+    let _b = test.b();
+    let directory = test.link.parent().unwrap();
+    std::fs::remove_file(&test.link).unwrap();
+    std::fs::remove_dir(directory).unwrap();
+    std::fs::write(directory, "not a link directory").unwrap();
+    let result = meta_call(
+        &test.incumbent,
+        &Input::Seal(SocketPath(
+            test.successor.ordinary_socket().display().to_string(),
+        )),
+    );
+    assert!(matches!(result, Output::Refused(_)), "{result:?}");
+    assert!(metaflows_listed(&test.incumbent));
+    std::fs::remove_file(directory).unwrap();
+    std::fs::create_dir(directory).unwrap();
+    std::os::unix::fs::symlink(test.incumbent.ordinary_socket(), &test.link).unwrap();
+    test.seal();
+}
+
+#[test]
+fn a_held_matrix_never_announces_unavailable_as_ready() {
+    use meta_signal_flow::{Input, Output};
+    let test = SwitchPlaces::new();
+    let _a = test.a();
+    let mut contender = test.successor.clone();
+    contender.state = test.incumbent.state.clone();
+    let (_b, notify) = start(test.home.path(), &contender, &[]);
+    // Once the socket serves its refusal, the startup decision has been made.
+    use std::time::Instant;
+    let expiry = Instant::now() + EVENT_WAIT;
+    let mut peer = loop {
+        match UnixStream::connect(contender.meta_socket()) {
+            Ok(peer) => break peer,
+            Err(error) => {
+                assert!(Instant::now() < expiry, "unavailable socket: {error}");
+                std::thread::yield_now();
+            }
+        }
+    };
+    peer.set_read_timeout(Some(EVENT_WAIT)).unwrap();
+    write_meta(&mut peer, &Input::Configuration);
+    assert!(matches!(read_meta(&mut peer), Output::Refused(_)));
+    notify.set_nonblocking(true).unwrap();
+    assert_eq!(
+        notify.recv(&mut [0; 64]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn a_never_sealed_matrix_restarts_after_unclean_exit() {
+    let test = SwitchPlaces::new();
+    let mut a = test.a();
+    a.child().kill().unwrap();
+    assert!(!a.exit().success());
+    let _a = test.a();
+    assert!(metaflows_listed(&test.incumbent));
 }
 
 #[test]

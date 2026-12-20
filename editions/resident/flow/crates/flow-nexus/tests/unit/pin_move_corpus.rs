@@ -42,6 +42,8 @@ use std::path::PathBuf;
 
 /// The archived golden after account reset endpoint overrides were made configuration.
 const GOLDEN_ARCHIVED: &str = "archived-0.104.txt";
+/// The only family added by 0.105; the 0.104 bytes stay in their own pin.
+const SWITCH_ARCHIVED: &str = "archived-0.105-switch.txt";
 const RECORD_ARCHIVED_103: &str = "archived-0.103.txt";
 /// The 0.102 record, before model effort choices were stored.
 const RECORD_ARCHIVED_102: &str = "archived-0.102.txt";
@@ -1060,6 +1062,9 @@ fn corpus() -> Corpus {
     faculty_records(&mut corpus);
     stored_text_requests(&mut corpus);
     codex_endpoint_tables(&mut corpus);
+    for (name, row) in crate::store::switch::SwitchRecord::corpus() {
+        corpus.row(name, |_| row);
+    }
     corpus.row("exact_owner_recovery/Refresh", |words| {
         super::super::down::ExactOwnerRecovery {
             order: m::OrderedReplacement {
@@ -3139,7 +3144,9 @@ fn added_lines(entries: &[Entry]) -> Vec<(String, String)> {
 #[test]
 fn the_matrix_stored_at_the_pins_is_as_recorded() {
     let corpus = corpus();
-    let archived = lines_of(&corpus.entries, |entry| entry.archived.clone());
+    let switch = |entry: &Entry| entry.name.starts_with("switch_custody/");
+    let archived = lines_of(&corpus.entries, |entry| (!switch(entry)).then(|| entry.archived.clone()).flatten());
+    let custody = lines_of(&corpus.entries, |entry| switch(entry).then(|| entry.archived.clone()).flatten());
     let datom = lines_of(&corpus.entries, |entry| {
         let text = entry.datom.as_deref()?;
         if entry.name == "ordered_replacements/Restart" {
@@ -3156,6 +3163,8 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
         std::fs::create_dir_all(&directory).expect("the golden directory is made");
         std::fs::write(directory.join(GOLDEN_ARCHIVED), golden_text(&archived))
             .expect("the archived golden is written");
+        std::fs::write(directory.join(SWITCH_ARCHIVED), golden_text(&custody))
+            .expect("the custody golden is written");
         std::fs::write(directory.join(GOLDEN_DATOM), golden_text(&datom))
             .expect("the datom golden is written");
         std::fs::write(
@@ -3166,6 +3175,7 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
         return;
     }
     let mut found = differences(GOLDEN_ARCHIVED, &archived);
+    found.extend(differences(SWITCH_ARCHIVED, &custody));
     found.extend(differences(GOLDEN_DATOM, &datom));
     found.extend(differences(RECORD_ADDED_ARCHIVED_092, &added));
     assert!(

@@ -1512,7 +1512,7 @@
           signal-file (place-file ordinary)]
       (fs/create-dirs state-root)
       (spit datom-file (str (place-datom ordinary store) "\n"))
-      (let [{:keys [exit out err]} (run {} nexus-configure (str "Compile.{ «" datom-file "» «" signal-file "» }"))]
+      (let [{:keys [exit out err]} (run {} nexus-configure (str "{ «" datom-file "» «" signal-file "» }"))]
         (when-not (and (zero? exit) (str/starts-with? (str/trim out) "Compiled."))
           (throw (ex-info "nexus-configure refused the capsule's place"
                           {:exit exit :out (str/trim out) :err (str/trim err)})))

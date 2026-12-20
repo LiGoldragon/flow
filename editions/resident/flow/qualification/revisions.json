@@ -1,0 +1,17 @@
+{
+  "curriculum": "769e6d11e69ded39f5fbfef3e59e3a2c19d64e26",
+  "persona": "b2cf3ae4c2afd9178f5167b129ae15d20584d4ce",
+  "psyche-belief": {
+    "base": "84135ae27126f6a9fd5c9cc4960308e5825c7e7d",
+    "staged": "4670bb5f01a25b4303242e485aa68f1db4c82eb3"
+  },
+  "mind-belief": {
+    "base": "7f2a294fd028d99bed8804307084d22fc18a1c6d",
+    "staged": "b92cbe04476bbe5ff277f345135eabe61ea1b3fd",
+    "current": "4e3e6e58077f48f0afa84c68f16298858c21b114"
+  },
+  "field-belief": {
+    "base": "0c5592f7473cd87485c83b11607fdc482344d50e",
+    "staged": "4d1b78b51883800e152a20222647dc197f6bef2e"
+  }
+}

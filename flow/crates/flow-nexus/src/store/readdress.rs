@@ -355,7 +355,12 @@ trait ChecksReaddress {
     fn pending_at(&self, address: &Address) -> Result<Option<ReaddressPending>, StoreError>;
     fn is_working(&self, address: &Address) -> Result<bool, StoreError>;
     fn is_launching(&self, address: &Address) -> Result<bool, StoreError>;
-    fn holds_anything_at(&self, address: &Address) -> Result<bool, StoreError>;
+}
+
+pub(super) trait ReadsAddressFootprint {
+    /// Runtime and address-scoped configuration, apart from the faculty
+    /// directory and permaflow definition.
+    fn has_address_footprint(&self, address: &Address) -> Result<bool, StoreError>;
 }
 
 trait StagesReaddress {
@@ -408,7 +413,14 @@ impl ChecksReaddress for FlowStore {
         if let Some(pending) = self.pending_at(from)? {
             return Ok(Some(ReaddressRefusal::Pending(pending)));
         }
-        if self.holds_anything_at(to)? {
+        if self.faculty_directory()?.stored_under(to).is_some()
+            || holds_key!(
+                self,
+                self.meta_configuration_tables.metaflows,
+                to.readdress_record_key()
+            )
+            || self.has_address_footprint(to)?
+        {
             return Ok(Some(ReaddressRefusal::Taken(to.clone())));
         }
         Ok(None)
@@ -481,12 +493,12 @@ impl ChecksReaddress for FlowStore {
         }
         Ok(false)
     }
+}
 
-    /// Whether any record is held at `address`: no merge is made.
-    fn holds_anything_at(&self, address: &Address) -> Result<bool, StoreError> {
+impl ReadsAddressFootprint for FlowStore {
+    fn has_address_footprint(&self, address: &Address) -> Result<bool, StoreError> {
         let key = || address.readdress_record_key();
         Ok(holds_key!(self, self.metaflows, key())
-            || holds_key!(self, self.meta_configuration_tables.metaflows, key())
             || holds_key!(self, self.metaflow_processes, key())
             || holds_key!(self, self.metaflow_locks, key())
             || holds_key!(self, self.permaflow_holds, key())
@@ -503,7 +515,6 @@ impl ChecksReaddress for FlowStore {
             )
             || holds_key!(self, self.turn_ends, RecordKey::new(address.turn_end_key()))
             || self.pending_at(address)?.is_some()
-            || self.faculty_directory()?.stored_under(address).is_some()
             || self
                 .engine
                 .match_records(QueryPlan::all(self.handover_reminders))?

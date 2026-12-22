@@ -4129,9 +4129,7 @@ impl ManagesMetaflowState for FlowStore {
                     Ok(commit)
                 }
             },
-            ConfigurationEdit::Remove(removal) => {
-                FlowStore::remove_meta_entry(&self.engine, &self.meta_configuration_tables, removal)
-            }
+            ConfigurationEdit::Remove(removal) => FlowStore::remove_meta_entry(self, removal),
         }
     }
 
@@ -8423,10 +8421,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
 
     /// One declaration taken away from its family, by its key.
     fn remove_meta_entry(
-        engine: &WritingEngine,
-        tables: &MetaConfigurationTables,
+        store: &FlowStore,
         removal: meta_signal_flow::Removal,
     ) -> Result<ConfigurationCommit, StoreError> {
+        let engine = &store.engine;
+        let tables = &store.meta_configuration_tables;
         match removal {
             meta_signal_flow::Removal::ContextWarning(model) => Self::remove_configuration_entry(
                 engine,
@@ -8435,7 +8434,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ),
             meta_signal_flow::Removal::Permaflow(faculty) => {
                 use faculties::ConfiguresNamedPermaflows;
-                FlowStore::remove_named_permaflow(engine, tables, faculty)
+                store.remove_named_permaflow(faculty)
             }
             meta_signal_flow::Removal::PermaflowAtAddress(address) => {
                 FlowStore::remove_configuration_entry(

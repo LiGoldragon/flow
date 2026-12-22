@@ -13,6 +13,7 @@
 
 use super::codex_endpoint_settings::{DescribesCodexEndpointSettings, StoredCodexEndpointSetting};
 use super::effort_configuration::NativeEffort;
+use super::readdress::ReadsAddressFootprint;
 use super::{
     ConfigurationCommit, EngineRecord, FamilyName, FlowStore, MemoryDefinition, MemoryVersion,
     MetaConfigurationTables, QueryPlan, ReadsFlowMemory, RecordKey, SchemaHash, StoreError,
@@ -801,11 +802,7 @@ pub(super) trait ConfiguresNamedPermaflows {
         amendment: meta_signal_flow::Amend_Data,
         modules: &dyn crate::context::ResolvesModule,
     ) -> Result<ConfigurationCommit, StoreError>;
-    fn remove_named_permaflow(
-        engine: &WritingEngine,
-        tables: &MetaConfigurationTables,
-        faculty: Faculty,
-    ) -> Result<ConfigurationCommit, StoreError>;
+    fn remove_named_permaflow(&self, faculty: Faculty) -> Result<ConfigurationCommit, StoreError>;
 }
 
 trait LocatesNamedPermaflow {
@@ -926,17 +923,50 @@ impl ConfiguresNamedPermaflows for FlowStore {
         }
     }
 
-    fn remove_named_permaflow(
-        engine: &WritingEngine,
-        tables: &MetaConfigurationTables,
-        faculty: Faculty,
-    ) -> Result<ConfigurationCommit, StoreError> {
-        let (entry, _) = Self::named_permaflow(engine, tables, &faculty)?;
-        Self::remove_configuration_entry(
-            engine,
-            tables.metaflows,
-            RecordKey::new(Self::address_record_key(&entry.address)),
-        )
+    fn remove_named_permaflow(&self, faculty: Faculty) -> Result<ConfigurationCommit, StoreError> {
+        let engine = &self.engine;
+        let tables = &self.meta_configuration_tables;
+        let (entry, definition) = Self::named_permaflow(engine, tables, &faculty)?;
+        // A directory-only name with no earlier names or use is no lineage
+        // to retain. This also covers a definition removed by an older
+        // Flow. Former names never retire the identity they still resolve to.
+        let retire = entry.faculty == faculty
+            && entry.former.0.is_empty()
+            && !self.has_address_footprint(&entry.address)?
+            && !engine
+                .match_records(QueryPlan::all(self.launch_attempts))?
+                .records()
+                .iter()
+                .any(|row| row.launch_attempt.launch_profile.address == entry.address);
+        if !retire && definition.is_none() {
+            return Ok(ConfigurationCommit::Unchanged);
+        }
+        let mut commit = engine.begin_atomic_commit();
+        if definition.is_some() {
+            commit = commit.retract(
+                tables.metaflows,
+                RecordKey::new(Self::address_record_key(&entry.address)),
+            );
+        }
+        if retire {
+            commit = commit.retract(
+                tables.faculties,
+                RecordKey::new(entry.faculty_id.0.as_str()),
+            );
+            let endpoint = StoredCodexEndpointSetting::faculty_key(&entry.faculty_id);
+            if !engine
+                .match_records(QueryPlan::key(
+                    tables.codex_endpoint_settings,
+                    endpoint.clone(),
+                ))?
+                .records()
+                .is_empty()
+            {
+                commit = commit.retract(tables.codex_endpoint_settings, endpoint);
+            }
+        }
+        engine.commit_atomic(commit)?;
+        Ok(ConfigurationCommit::Written)
     }
 }
 

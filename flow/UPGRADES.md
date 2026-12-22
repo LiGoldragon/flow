@@ -1,3 +1,11 @@
+# Flow 0.104.7: retire an unused faculty name
+
+`Remove.Permaflow.<Faculty>` releases the current name of a never-materialized
+faculty with no former names, address footprint or launch attempts. This
+also works after an earlier Flow removed its definition and left its name
+in the directory. A faculty with history or former names keeps its identity;
+only the definition is removed. No Matrix layout or wire change.
+
 # Flow 0.104.3: ForceAssign carries the handover to the successor
 
 When ForceAssign seats a successor to a writer in that address's lineage,

@@ -2829,6 +2829,81 @@ mod faculty_directory {
     }
 
     #[test]
+    fn naak_retired_unused_name_is_reusable_after_reopen() {
+        use meta_signal_flow::{Input, Removal};
+        let (fixture, nexus, retired, receiving) = amend_world();
+        let receiving_before = faculty_at(&nexus, &receiving.address);
+        // Address-only removal leaves the existing directory row, just
+        // as the predecessor's named removal did.
+        let removal = Removal::PermaflowAtAddress(retired.address.clone());
+        assert_eq!(
+            nexus.dispatch_meta(Input::Remove(removal.clone())),
+            MetaResponse::Removed(removal)
+        );
+        let reuse = rename(
+            Target::Named(receiving.faculty.clone()),
+            retired.faculty.clone(),
+        );
+        refused(
+            &nexus,
+            reuse.clone(),
+            ConfigureRefusal::NameTaken(retired.faculty.clone()),
+        );
+        let removal = Removal::Permaflow(retired.faculty.clone());
+        assert_eq!(
+            nexus.dispatch_meta(Input::Remove(removal.clone())),
+            MetaResponse::Removed(removal)
+        );
+        drop(nexus);
+        let reopened = fixture.open();
+        assert_eq!(faculties(&reopened), vec![receiving_before.clone()]);
+        assert_eq!(
+            reopened
+                .store
+                .resolve_target(&Target::Named(retired.faculty.clone()))
+                .unwrap(),
+            None
+        );
+        configures(&reopened, reuse);
+        let receiving_after = faculty_at(&reopened, &receiving.address);
+        assert_eq!(receiving_after.faculty, retired.faculty);
+        assert_eq!(receiving_after.faculty_id, receiving_before.faculty_id);
+        assert_eq!(receiving_after.former.0, vec![receiving.faculty]);
+    }
+
+    #[test]
+    fn naak_named_removal_does_not_release_a_recorded_metaflow() {
+        use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
+        use meta_signal_flow::{Input, Removal};
+        let (fixture, nexus, kept, other) = amend_world();
+        let before = faculty_at(&nexus, &kept.address);
+        let history = flow_ethos::Metaflow {
+            address: kept.address.clone(),
+            state: flow_ethos::State::Asleep,
+            past: flow_ethos::Past(vec![signal_flow::FlowId("past".into())]),
+            queue: flow_ethos::Queue(vec![]),
+        };
+        nexus.store.seed_metaflow(history.clone());
+        let removal = Removal::Permaflow(kept.faculty.clone());
+        assert_eq!(
+            nexus.dispatch_meta(Input::Remove(removal.clone())),
+            MetaResponse::Removed(removal)
+        );
+        drop(nexus);
+        let reopened = fixture.open();
+        assert_eq!(faculty_at(&reopened, &kept.address), before);
+        assert_eq!(
+            reopened.store.metaflow(&kept.address).unwrap(),
+            Some(history)
+        );
+        refused(
+            &reopened,
+            rename(Target::Named(other.faculty), kept.faculty.clone()),
+            ConfigureRefusal::NameTaken(kept.faculty),
+        );
+    }
+
+    #[test]
     fn domain_removal_keeps_other_words_and_the_faculty_directory_across_reopen() {
         use meta_signal_flow::{Input, Removal};
         let (fixture, nexus, _, _) = amend_world();

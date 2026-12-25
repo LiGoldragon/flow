@@ -1,9 +1,11 @@
-; What the MCP server shows of its one tool.
+; What the flow's own commands are given: the hook, how many milliseconds an
+; answer may stand still; the MCP server, that and what it shows of its one tool.
 Library
 []
-[ ToolName.String
+[ AnswerTimeout.Integer
+  ToolName.String
   ToolDescription.String
   RequestDescription.String
-  Tool.{ ToolName ToolDescription RequestDescription } ]
+  Tool.{ ToolName ToolDescription RequestDescription AnswerTimeout } ]
 []
 []

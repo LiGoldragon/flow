@@ -11,8 +11,7 @@ use nexus_querying::{ExchangeFollowing, Patience, Querying, QueryingConnection};
 use signal::FrameCapacity;
 use signal_flow::{FlowId, Input, Output, call};
 
-/// How long an answer that has begun may stand still.
-const STANDSTILL: Duration = Duration::from_secs(10);
+use crate::generated::AnswerTimeout;
 
 pub struct Own {
     pub flow_id: FlowId,
@@ -23,7 +22,7 @@ pub trait Reaching: Sized {
     /// The flow this process runs in, as its environment names it.
     fn of_process() -> Result<Self, std::env::VarError>;
 
-    fn ask(&self, input: Input) -> Result<Output, ExchangeError>;
+    fn ask(&self, input: Input, timeout: &AnswerTimeout) -> Result<Output, ExchangeError>;
 }
 
 impl Reaching for Own {
@@ -34,10 +33,11 @@ impl Reaching for Own {
         })
     }
 
-    fn ask(&self, input: Input) -> Result<Output, ExchangeError> {
+    fn ask(&self, input: Input, timeout: &AnswerTimeout) -> Result<Output, ExchangeError> {
+        let bound = Duration::from_millis(u64::try_from(timeout.0).unwrap_or_default());
         let mut connection = QueryingConnection::<call::Input, call::Output>::greeted(
             UnixStream::connect(&self.socket)?,
-            Patience::Progress(STANDSTILL),
+            Patience::Progress(bound),
             FrameCapacity::from(signal::MAXIMUM_SIGNAL_BYTES),
         )?;
         connection.open(call::Input::FromFlowId(call::FromFlowId_Data {

@@ -8,6 +8,13 @@
 #[rustfmt::skip]
 extern crate alloc;
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct AnswerTimeout(pub i64);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -71,9 +78,10 @@ pub struct Tool {
     pub tool_name: ToolName,
     pub tool_description: ToolDescription,
     pub request_description: RequestDescription,
+    pub answer_timeout: AnswerTimeout,
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-3826931645891517291i64),
+    ::signal::ContractDigest(3302120595652747799i64),
     &[],
 );

@@ -10,9 +10,6 @@ use signal::{ContractDigest, Contracted, FrameCapacity, Handshake};
 use signal_curriculum_nexus::{ETHOS, Input, Output, StartupComposition, StartupSelection};
 use signal_flow::Refusal;
 
-/// The most a flow's two prompts may take, in bytes.
-const COMPOSITION: usize = 8 << 20;
-
 /// Curriculum's own input. The Curriculum that runs names its contract by the
 /// digest of its text, and is greeted by it.
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -48,7 +45,7 @@ impl Asking for Curriculum {
         let mut connection = QueryingConnection::<Call, Output>::greeted(
             UnixStream::connect(&self.socket_path.0)?,
             Patience::Progress(bound),
-            FrameCapacity::from(COMPOSITION),
+            FrameCapacity::from(signal::MAXIMUM_SIGNAL_BYTES),
         )?;
         connection.open(call)?;
         let mut answer = None;

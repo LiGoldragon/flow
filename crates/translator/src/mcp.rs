@@ -6,25 +6,14 @@ use std::io::{self, BufRead, Write};
 
 use flow_emission::Written;
 use serde_json::{Value, json};
-use shared_translator::decode;
 use signal_flow::Input;
-use translator_serving::{Budgeting, ValidTextBudget};
 
 use crate::generated::Tool;
 use crate::own::{Own, Reaching};
+use crate::read::Read;
 
 const PARSE_ERROR: i64 = -32700;
 const METHOD_NOT_FOUND: i64 = -32601;
-
-pub trait ToolReading: Sized {
-    fn read(text: &str) -> Result<Self, String>;
-}
-
-impl ToolReading for Tool {
-    fn read(text: &str) -> Result<Self, String> {
-        decode(text, &mut ValidTextBudget::MAXIMUM.budget()).map_err(|error| format!("{error:?}"))
-    }
-}
 
 pub struct ToolServer {
     pub tool: Tool,
@@ -114,9 +103,9 @@ impl Answering for ToolServer {
     }
 
     fn called(&self, request: &str) -> Result<String, String> {
-        let input: Input = decode(request, &mut ValidTextBudget::MAXIMUM.budget())
-            .map_err(|error| format!("{error:?}"))?;
-        let output = self.own.ask(input).map_err(|error| error.to_string())?;
-        Ok(output.written())
+        self.own
+            .ask(Input::read(request)?, &self.tool.answer_timeout)
+            .map(|output| output.written())
+            .map_err(|error| error.to_string())
     }
 }

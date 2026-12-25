@@ -1,4 +1,4 @@
-use flow_translator::{Own, Reaching, Telling};
+use flow_translator::{AnswerTimeout, Own, Reaching, Read, Telling};
 use serde_json::Value;
 use signal_flow::Input;
 
@@ -7,7 +7,8 @@ use signal_flow::Input;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let told: Value = serde_json::from_reader(std::io::stdin())?;
     if let Some(event) = told.event() {
-        Own::of_process()?.ask(Input::Report(event))?;
+        let timeout = AnswerTimeout::from_argument()?;
+        Own::of_process()?.ask(Input::Report(event), &timeout)?;
     }
     Ok(())
 }

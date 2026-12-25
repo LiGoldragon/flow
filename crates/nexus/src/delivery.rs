@@ -45,7 +45,9 @@ pub trait Delivering {
     fn ask_handover(&self, to: By<'_>) -> Result<FlowId, Refusal>;
 
     /// Does what follows from what a flow's harness reports. What the living
-    /// says to a flow that is followed already is said to the running one.
+    /// says to a flow that is followed already is said to the running one. A
+    /// harness that went on to another conversation, by /clear, may tell the
+    /// end of the one before a minute later: it has not been left.
     fn report(&self, flow: &FlowId, report: Report_Data) -> Result<(), Refusal>;
 }
 
@@ -151,6 +153,9 @@ impl Delivering for Flows {
             if let Some(said) = said {
                 self.send(None, to, &[&said], Reaching::Sending)?;
             }
+            return Ok(());
+        }
+        if report.event == Event::Left && report.session_id != taken.row.running()?.session_id {
             return Ok(());
         }
         let row = self.change(&id, |row| {

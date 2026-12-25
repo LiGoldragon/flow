@@ -142,9 +142,7 @@ pub struct Close {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct ReadHandover {
-    pub path: signal_flow::Path,
-}
+pub struct ReadHandover(pub signal_flow::Path);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -173,7 +171,7 @@ pub enum Outcome {
     Prompting(core::result::Result<Ending, signal_flow::Refusal>),
     Closing(core::result::Result<Ending, signal_flow::Refusal>),
     Noted,
-    Read(core::result::Result<signal_flow::Text, signal_flow::Refusal>),
+    Reading(core::result::Result<signal_flow::Text, signal_flow::Refusal>),
 }
 #[rustfmt::skip]
 pub trait Emitted {

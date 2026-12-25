@@ -1,7 +1,8 @@
 ; The Flow Nexus's ordinary contract: what it is asked, and what it answers.
 ;
-; The n-th output answers the n-th input. Down and Refused, past the last
-; input, may answer any of them.
+; The n-th output answers the n-th input. The two With successes are sent
+; as Started and Refreshed. Down, NoHandover, NoHandoverFile and Refused,
+; past the last input, may answer any of them.
 ;
 ; Send names an address, which the Nexus turns into a permaflow ID. The two
 ; raw forms name the permaflow, or one flow, by its ID. Send, SendPermaflow and
@@ -134,9 +135,9 @@ Signal
     Typed.Verbatim ]
 
   ; A flow owns its handover, current or in the retained previous flows.
-  ; Pending is what its next flow is given after that, the oldest first: every
-  ; request still open, and whatever came since its flow last rested or was
-  ; asked for its handover.
+  ; Pending is what its next flow is given after that, the oldest first:
+  ; every request still open and what came after its handover. Before the
+  ; handover, a rest settles what was read.
   ;
   ; A flow's Session is the name its harness has for the conversation. A flow
   ; is Mended from when it is told that it fell until its turn is over, and
@@ -146,8 +147,8 @@ Signal
   Handover.[ Text Path ]
   SessionId.String
   PaneId.String
-  HandoverState.[ Unasked Asked Given ]
-  Activity.[ Working Mended Resting Left ]
+  HandoverState.[ Unasked Asked Given AskAgain ]
+  Activity.[ Working Mended Resting Left Waiting ]
   Current.{ FlowId SessionId PaneId HandoverState Activity }
   ; A predecessor ID can be absent for text brought over from the old store.
   PreviousFlow.{ Option<FlowId> Option<Handover> }

@@ -130,7 +130,7 @@ impl Delivering for Flows {
     }
 
     fn ask_handover(&self, to: By<'_>) -> Result<FlowId, Refusal> {
-        let mut taken = self.taken(to)?;
+        let taken = self.taken(to)?;
         let current = taken.row.running()?;
         if let By::Flow(flow) = to
             && *flow != current.flow_id
@@ -141,17 +141,24 @@ impl Delivering for Flows {
             return Ok(current.flow_id.clone());
         }
         let request = self.settings()?.handover_request;
-        taken.row = self.change(&taken.row.permaflow_id, |row| {
+        let reached = self.reach(
+            &taken,
+            vec![Part::HandoverRequest(request)],
+            Reaching::Sending,
+        );
+        self.change(&taken.row.permaflow_id, |row| {
             if row.handover_option.is_none() {
                 row.settle();
             }
             if let Some(current) = &mut row.current_option {
-                current.handover_state = HandoverState::Asked;
+                current.handover_state = if reached.is_ok() {
+                    HandoverState::Asked
+                } else {
+                    HandoverState::AskAgain
+                };
             }
-            row.clone()
         })?;
-        let parts = vec![Part::HandoverRequest(request)];
-        self.reach(&taken, parts, Reaching::Sending)
+        reached
     }
 
     fn report(&self, id: &PermaflowId, flow: &FlowId, report: Report_Data) -> Result<(), Refusal> {
@@ -189,10 +196,19 @@ impl Delivering for Flows {
                 current.session_id = report.session_id.clone();
                 current.activity = match (&report.event, &current.activity) {
                     (Event::Prompted(_), Activity::Mended) => Activity::Mended,
-                    (Event::Prompted(_) | Event::Waiting(_), _) => Activity::Working,
+                    (Event::Prompted(_), _) => Activity::Working,
+                    (Event::Waiting(_), _) => Activity::Waiting,
                     (Event::Rested(_) | Event::Ended, _) => Activity::Resting,
                     (Event::Left, _) => Activity::Left,
                 };
+                if current.handover_state == HandoverState::Asked
+                    && matches!(
+                        report.event,
+                        Event::Rested(_) | Event::Waiting(_) | Event::Left
+                    )
+                {
+                    current.handover_state = HandoverState::AskAgain;
+                }
             }
             row.pending.0.extend(typed);
             row.clone()
@@ -201,7 +217,7 @@ impl Delivering for Flows {
             Event::Prompted(_) | Event::Left => {}
             Event::Ended => self.end(&taken).map(drop)?,
             Event::Rested(tokens) | Event::Waiting(tokens) => {
-                if row.running()?.handover_state == HandoverState::Unasked {
+                if row.handover_option.is_none() {
                     self.change(id, Continuing::settle)?;
                 }
                 drop(taken);
@@ -307,7 +323,10 @@ impl AtSize for Flows {
         match result {
             Ok(_) | Err(Refusal::Running(_) | Refusal::Starting(_)) => Ok(()),
             Err(failure @ (Refusal::NoHandover | Refusal::NoHandoverFile(_))) => {
-                if row.running()?.handover_state != HandoverState::Asked {
+                if matches!(
+                    row.running()?.handover_state,
+                    HandoverState::Unasked | HandoverState::Given
+                ) {
                     if let Some(investigator) = &settings.investigator_option {
                         let notice = Part::RefreshFailed(RefreshFailed {
                             address: row.address()?.clone(),
@@ -322,8 +341,8 @@ impl AtSize for Flows {
                     } else {
                         self.note(Err(failure));
                     }
-                    self.ask_handover(By::Flow(flow))?;
                 }
+                self.ask_handover(By::Flow(flow))?;
                 Ok(())
             }
             Err(refusal) => Err(refusal),

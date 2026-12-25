@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use flow_emission::{Attend, Emission, Part};
-use signal_flow::{Activity, FlowId, Permaflow, Refusal};
+use signal_flow::{Activity, FlowId, HandoverState, Permaflow, Refusal};
 
 use crate::delivery::{Calling, Reaching};
 use crate::index::{By, Continuing, Flows, Indexing, Taken};
@@ -44,7 +44,7 @@ impl Attending for Flows {
     fn reopen(&self, of: &Taken, mut parts: Vec<Part>) -> Result<FlowId, Refusal> {
         let current = of.row.running()?;
         let cut = match current.activity {
-            Activity::Working | Activity::Mended => true,
+            Activity::Working | Activity::Mended | Activity::Waiting => true,
             Activity::Resting => !of.row.pending.0.is_empty(),
             Activity::Left => false,
         };
@@ -61,6 +61,9 @@ impl Attending for Flows {
         if cut {
             again.activity = Activity::Mended;
             parts.insert(0, Part::GoOn(self.settings()?.go_on));
+        }
+        if again.handover_state == HandoverState::Asked {
+            again.handover_state = HandoverState::AskAgain;
         }
         let row = self.change(&of.row.permaflow_id, |row| {
             row.current_option = Some(again.clone());

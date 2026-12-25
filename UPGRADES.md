@@ -15,3 +15,8 @@ Keep now takes the running flow's address and Text or Path. It starts no
 flow. Start and Refresh use the predecessor's own handover; their With forms
 use the supplied handover for that start alone, or start without one. Renew
 and RenewWith are on meta. The translator reads a Path only for the start.
+
+For a cut, keep the closed 1.3.0 copy separately. Apply the staged settings
+to the 1.4 working copy before serving it: the old settings teach a Keep
+form that the new translator refuses. Reopen any existing harness whose MCP
+tool still advertises the old instructions.

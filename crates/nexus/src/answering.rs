@@ -59,8 +59,10 @@ impl Calls for Asked {
                 Err(Refusal::NoHandover | Refusal::NoHandoverFile(_))
             )
         {
-            self.flows
-                .note(self.flows.ask_handover(By::Flow(current)).map(drop));
+            let (flows, current) = (self.flows.clone(), current.clone());
+            std::thread::spawn(move || {
+                flows.note(flows.ask_handover(By::Flow(&current)).map(drop))
+            });
         }
         result
     }

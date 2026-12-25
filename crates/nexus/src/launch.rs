@@ -163,9 +163,9 @@ impl HandingOver for Flows {
             None => Ok(None),
             Some(Handover::Text(text)) => Ok(Some(text.clone())),
             Some(Handover::Path(path)) => {
-                let read = Emission::ReadHandover(ReadHandover { path: path.clone() });
+                let read = Emission::ReadHandover(ReadHandover(path.clone()));
                 match self.emit(read)? {
-                    Outcome::Read(read) => read.map(Some),
+                    Outcome::Reading(read) => read.map(Some),
                     _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
                 }
             }
@@ -175,9 +175,9 @@ impl HandingOver for Flows {
 
 /// The next flow, put in the running one's place.
 trait Replacing {
-    /// Gives the next flow its first prompt: what it is told of itself, its
-    /// purpose, the last handover and all that is pending. From then on every
-    /// message is the next flow's, and the one before is closed.
+    /// Gives the next flow its first prompt: the handover, what it is told of
+    /// itself, its purpose and all that is pending. Only after this succeeds
+    /// does the preceding flow depart.
     fn replace(
         &self,
         id: &PermaflowId,
@@ -197,7 +197,8 @@ impl Replacing for Flows {
         mut parts: Vec<Part>,
         departure: Departure,
     ) -> Result<(), Refusal> {
-        let before = self.taken(By::Permaflow(id))?.row;
+        let taken = self.taken(By::Permaflow(id))?;
+        let before = &taken.row;
         let kept = self.settings()?.previous_flows_kept;
         let down = Err(Refusal::Down(before.address()?.clone()));
         if before.flow() != after {
@@ -212,17 +213,19 @@ impl Replacing for Flows {
         });
         let row = self.change(id, |row| {
             row.end(&kept);
-            row.draining.0.extend(draining.cloned());
+            // Keep the old flow's binding until its successor's prompt has
+            // succeeded, even when the history limit is zero.
+            row.draining.0.extend(before.current_option.clone());
             row.current_option = Some(next.clone());
             row.clone()
         })?;
         let prompted = self.prompt(&row, parts, Reaching::Sending);
         if !matches!(prompted, Ok(true)) {
             self.change(id, |row| {
-                row.current_option = before.current_option;
-                row.previous_flows = before.previous_flows;
-                row.handover_option = before.handover_option;
-                row.draining = before.draining;
+                row.current_option = before.current_option.clone();
+                row.previous_flows = before.previous_flows.clone();
+                row.handover_option = before.handover_option.clone();
+                row.draining = before.draining.clone();
             })?;
             return prompted.and(down);
         }
@@ -231,7 +234,7 @@ impl Replacing for Flows {
         if draining.is_none()
             && let Some(before) = &before.current_option
         {
-            self.note(self.close(before));
+            self.note(self.finish(&taken, before));
         }
         Ok(())
     }

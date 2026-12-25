@@ -2,6 +2,7 @@
 ;
 ; Configure sets the Settings whole. The Nexus keeps them in its Matrix, and
 ; each travels inside the emission that needs it.
+; The With success is sent as Renewed.
 Signal
 [ :signal_flow:[ Address Model Effort FeatureName Root Tokens Refusal FlowId Handover Path ]
   :signal_curriculum_nexus:[ ModuleKind Target ] ]

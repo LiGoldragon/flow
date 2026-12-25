@@ -91,7 +91,7 @@ impl PublicServing for Public {
             flows: self.flows.clone(),
             caller,
         });
-        // Ethos 42 pairs inputs and outputs positionally. Both launch forms
+        // Ethos Zero pairs inputs and outputs positionally. Both launch forms
         // name the same result on the public surface.
         Reply::Once(match output {
             Output::StartedWith(flow) => Output::Started(flow),

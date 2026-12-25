@@ -8,8 +8,8 @@ impl Emittable for ReadHandover {
     type Outcome = Result<Text, Refusal>;
 
     fn emit(&self) -> Result<Self::Outcome, Unobserved> {
-        Ok(std::fs::read_to_string(&self.path.0)
+        Ok(std::fs::read_to_string(&self.0.0)
             .map(Text)
-            .map_err(|_| Refusal::NoHandoverFile(self.path.clone())))
+            .map_err(|_| Refusal::NoHandoverFile(self.0.clone())))
     }
 }

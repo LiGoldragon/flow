@@ -19,7 +19,7 @@ Emission
   Prompting.Result<Ending Refusal>
   Closing.Result<Ending Refusal>
   Noted
-  Read.Result<Text Refusal> ]
+  Reading.Result<Text Refusal> ]
 [ Ending.[ Made Gone ]
 
   ; Where every module is of the system's kinds, there is no UserText.
@@ -50,4 +50,4 @@ Emission
   Prompt.{ Herdr PaneId Before ⟦ Part ⟧ After }
 
   Close.{ Herdr PaneId Directory FlowId }
-  ReadHandover.{ Path } ]
+  ReadHandover.Path ]

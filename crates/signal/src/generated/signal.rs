@@ -167,10 +167,10 @@ pub struct Modules(pub alloc::vec::Vec<signal_curriculum_nexus::ModuleReference>
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 #[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct LeaveOut(pub alloc::string::String);
+pub struct FeatureName(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
-impl datom_codec::Keying for LeaveOut {
+impl datom_codec::Keying for FeatureName {
     fn as_word(&self) -> &str {
         datom_codec::Keying::as_word(&self.0)
     }
@@ -184,7 +184,25 @@ impl datom_codec::Keying for LeaveOut {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct LeaveOuts(pub alloc::vec::Vec<LeaveOut>);
+pub struct Features(pub alloc::vec::Vec<FeatureName>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct Root(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for Root {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -196,7 +214,8 @@ pub struct Configuration {
     pub effort: Effort,
     pub purpose: Purpose,
     pub modules: Modules,
-    pub leave_outs: LeaveOuts,
+    pub features: Features,
+    pub root_option: core::option::Option<Root>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -210,7 +229,8 @@ pub enum Edit {
     Effort(Effort),
     Purpose(Purpose),
     Modules(Modules),
-    LeaveOuts(LeaveOuts),
+    Features(Features),
+    Root(Root),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -299,6 +319,7 @@ pub enum Message {
     Notice(alloc::string::String),
     Task(Message_Task_Data),
     Done(Reply),
+    Withdrawal(Reply),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -400,6 +421,7 @@ pub enum Delivered {
     Notice(Said),
     Task(Delivered_Task_Data),
     Done(Said),
+    Withdrawal(Said),
     Reminder(Reminder_Data),
 }
 #[rustfmt::skip]
@@ -547,7 +569,7 @@ pub enum Refusal {
     UnknownPermaflow(PermaflowId),
     UnknownFlow(FlowId),
     UnknownModel(Model),
-    UnknownLeaveOut(LeaveOut),
+    UnknownFeature(FeatureName),
     AddressTaken(Address),
     NoAddress(PermaflowId),
     NoModel(PermaflowId),
@@ -786,7 +808,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(8157804713368300411i64),
+    ::signal::ContractDigest(-3793502193773468306i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

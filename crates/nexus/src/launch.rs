@@ -9,7 +9,7 @@ use signal_curriculum_nexus::{
     UserModules,
 };
 use signal_flow::{
-    Current, Effort, Flow, FlowId, HandoverState, LeaveOuts, Permaflow, PermaflowId, Refusal,
+    Current, Effort, Features, Flow, FlowId, HandoverState, Permaflow, PermaflowId, Refusal,
 };
 
 use crate::curriculum::Composing;
@@ -42,11 +42,14 @@ impl Launching for Flows {
         }
         let settings = self.settings()?;
         let (record, harness) = settings.chosen(&row)?;
-        let effects = harness.effects(&row.configuration.leave_outs)?;
+        let effects = harness.effects(&row.configuration.features)?;
         let texts = settings.composed(&row)?;
         let opened = match self.emit(Emission::Open(Open {
             herdr: settings.herdr.clone(),
-            root: settings.root.clone(),
+            root: row
+                .configuration
+                .root_option
+                .unwrap_or_else(|| settings.root.clone()),
             directory: settings.directory.clone(),
             socket_path: self.0.socket_path.clone(),
             address: address.clone(),
@@ -152,19 +155,19 @@ impl Replacing for Flows {
 
 /// What a harness does at a launch.
 trait Affecting {
-    /// What every launch has, then what each feature left out does.
-    fn effects(&self, leave_outs: &LeaveOuts) -> Result<Vec<Effect>, Refusal>;
+    /// What every launch has, then what each feature named adds.
+    fn effects(&self, features: &Features) -> Result<Vec<Effect>, Refusal>;
 }
 
 impl Affecting for Harness {
-    fn effects(&self, leave_outs: &LeaveOuts) -> Result<Vec<Effect>, Refusal> {
+    fn effects(&self, features: &Features) -> Result<Vec<Effect>, Refusal> {
         let mut effects = self.effect_vector.clone();
-        for leave_out in &leave_outs.0 {
+        for name in &features.0 {
             let feature = self
                 .feature_vector
                 .iter()
-                .find(|feature| feature.leave_out == *leave_out)
-                .ok_or_else(|| Refusal::UnknownLeaveOut(leave_out.clone()))?;
+                .find(|feature| feature.feature_name == *name)
+                .ok_or_else(|| Refusal::UnknownFeature(name.clone()))?;
             effects.extend(feature.effect_vector.iter().cloned());
         }
         Ok(effects)

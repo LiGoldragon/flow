@@ -8,7 +8,7 @@ use meta_signal_flow::{Harness, ModelRecord, PreviousFlowsKept, Settings, Socket
 use nexus_exchange::ValidAdmission;
 use nexus_serving::EmissionLane;
 use signal_flow::{
-    Address, Configuration, Current, Delivered, Edit, Effort, FlowId, Handover, LeaveOuts, Message,
+    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Handover, Message,
     Modules, Pending, Permaflow, PermaflowId, PreviousFlows, Purpose, Refusal, RequestId, Said,
 };
 use tokio::sync::{Mutex, MutexGuard};
@@ -120,7 +120,8 @@ impl Indexing for Flows {
                 effort: Effort::Default,
                 purpose: Purpose(String::new()),
                 modules: Modules(Vec::new()),
-                leave_outs: LeaveOuts(Vec::new()),
+                features: Features(Vec::new()),
+                root_option: None,
             },
             current_option: None,
             previous_flows: PreviousFlows(Vec::new()),
@@ -142,7 +143,8 @@ impl Indexing for Flows {
             Edit::Effort(effort) => row.configuration.effort = effort,
             Edit::Purpose(purpose) => row.configuration.purpose = purpose,
             Edit::Modules(modules) => row.configuration.modules = modules,
-            Edit::LeaveOuts(leave_outs) => row.configuration.leave_outs = leave_outs,
+            Edit::Features(features) => row.configuration.features = features,
+            Edit::Root(root) => row.configuration.root_option = Some(root),
         })
     }
 
@@ -236,7 +238,9 @@ impl Sent for Message {
     fn delivered(&self, address: &Address) -> (RequestId, Delivered) {
         let address = address.clone();
         let request_id = match self {
-            Self::Result(reply) | Self::Done(reply) => reply.request_id.clone(),
+            Self::Result(reply) | Self::Done(reply) | Self::Withdrawal(reply) => {
+                reply.request_id.clone()
+            }
             _ => RequestId(Drawn::drawn().0),
         };
         let id = request_id.clone();
@@ -251,6 +255,7 @@ impl Sent for Message {
             Self::Notice(string) => Delivered::Notice(said(string)),
             Self::Result(reply) => Delivered::Result(said(&reply.string)),
             Self::Done(reply) => Delivered::Done(said(&reply.string)),
+            Self::Withdrawal(reply) => Delivered::Withdrawal(said(&reply.string)),
             Self::Living(living) => Delivered::Living(signal_flow::Delivered_Living_Data {
                 address: address.clone(),
                 request_id: id.clone(),

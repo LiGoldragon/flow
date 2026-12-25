@@ -62,17 +62,21 @@ Signal
   Address.{ Role Domain }
 
   ; What a permaflow is started with. The modules' own kinds say which of the
-  ; two prompts each is in; a Default effort is the model's.
+  ; two prompts each is in; a Default effort is the model's. A feature does to
+  ; the launch what the settings say of its name. With no Root of its own, a
+  ; permaflow works in the settings' one.
   Model.String
   Effort.[ Default Native.String ]
   Purpose.String
   Modules.⟦ ModuleReference ⟧
-  LeaveOut.String
-  LeaveOuts.⟦ LeaveOut ⟧
-  Configuration.{ Option<Model> Effort Purpose Modules LeaveOuts }
-  Edit.[ Address Model Effort Purpose Modules LeaveOuts ]
+  FeatureName.String
+  Features.⟦ FeatureName ⟧
+  Root.String
+  Configuration.{ Option<Model> Effort Purpose Modules Features Option<Root> }
+  Edit.[ Address Model Effort Purpose Modules Features Root ]
 
-  ; What is sent.
+  ; What is sent. A Reply names what it is to: a Result a Question, a Done a
+  ; Task, and a Withdrawal the one of either that its sender asks no more.
   Context.String
   Verbatim.String
   Minutes.Integer
@@ -84,14 +88,15 @@ Signal
     Result.Reply
     Notice.String
     Task.{ Minutes String }
-    Done.Reply ]
+    Done.Reply
+    Withdrawal.Reply ]
   Sending.[
     ToOne.{ Address Message }
     ToSeveral.{ ⟦ Address ⟧ Message } ]
   Reached.[ Sent.RequestId Down.Address Refused.Refusal ]
 
-  ; What is delivered: the same, with its sender and its id. A Result or a
-  ; Done has the id of what it answers. A Reminder is the Nexus's own: one
+  ; What is delivered: the same, with its sender and its id, which for a reply
+  ; is that of what it is to. A Reminder is the Nexus's own: one
   ; asked for, or that of a Task whose minutes have passed, under the Task's
   ; id.
   Said.{ Address RequestId String }
@@ -103,6 +108,7 @@ Signal
     Notice.Said
     Task.{ Address RequestId Minutes String }
     Done.Said
+    Withdrawal.Said
     Reminder.{ RequestId String } ]
 
   ; The index: one row for each permaflow. Pending is what its next flow is
@@ -129,7 +135,7 @@ Signal
     UnknownPermaflow.PermaflowId
     UnknownFlow.FlowId
     UnknownModel.Model
-    UnknownLeaveOut.LeaveOut
+    UnknownFeature.FeatureName
     AddressTaken.Address
     NoAddress.PermaflowId
     NoModel.PermaflowId

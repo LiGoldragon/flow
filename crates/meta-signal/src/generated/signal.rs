@@ -116,23 +116,12 @@ impl datom_codec::Keying for Directory {
     }
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Root(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for Root {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
+pub struct Outsider(pub signal_flow::Address);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -383,7 +372,7 @@ pub enum Effect {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Feature {
-    pub leave_out: signal_flow::LeaveOut,
+    pub feature_name: signal_flow::FeatureName,
     pub effect_vector: alloc::vec::Vec<Effect>,
 }
 #[rustfmt::skip]
@@ -473,7 +462,8 @@ pub struct Settings {
     pub herdr: Herdr,
     pub curriculum: Curriculum,
     pub directory: Directory,
-    pub root: Root,
+    pub root: signal_flow::Root,
+    pub outsider: Outsider,
     pub system_kinds: SystemKinds,
     pub handover_request: HandoverRequest,
     pub previous_flows_kept: PreviousFlowsKept,
@@ -530,7 +520,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(4275453683697176233i64),
+    ::signal::ContractDigest(-6926812121448275740i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

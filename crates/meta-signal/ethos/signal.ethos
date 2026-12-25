@@ -3,7 +3,7 @@
 ; Configure sets the Settings whole. The Nexus keeps them in its Matrix, and
 ; each travels inside the emission that needs it.
 Signal
-[ :signal_flow:[ Model Effort LeaveOut Tokens Refusal ]
+[ :signal_flow:[ Address Model Effort FeatureName Root Tokens Refusal ]
   :signal_curriculum_nexus:[ ModuleKind Target ] ]
 [ Configure.Settings
   ReadSettings ]
@@ -22,9 +22,11 @@ Signal
 
   Curriculum.{ SocketPath CallTimeout }
 
-  ; Where each flow's socket link and system prompt are, and where it works.
+  ; Where each flow's socket link and system prompt are.
   Directory.String
-  Root.String
+
+  ; The address a message has where no flow sends it.
+  Outsider.Address
 
   ; The kinds of module that sit in the system prompt: the first prompt has
   ; the others.
@@ -36,8 +38,8 @@ Signal
   PreviousFlowsKept.Integer
 
   ; A harness, by the name Herdr knows it by: the words that carry what
-  ; differs from flow to flow, what every launch has, what leaving a feature
-  ; out does, and the keys that interrupt it.
+  ; differs from flow to flow, what every launch has, what each feature a
+  ; permaflow may name adds to it, and the keys that interrupt it.
   ;
   ; A Word is a flag, then a prefix and the value as one argument; one whose
   ; effort is the harness's own is left out. Lists of one flag are given it
@@ -58,7 +60,7 @@ Signal
     List.{ FlagName ⟦ Argument ⟧ }
     Environment.{ VariableName VariableValue }
     Property.{ PropertyName Json } ]
-  Feature.{ LeaveOut ⟦ Effect ⟧ }
+  Feature.{ FeatureName ⟦ Effect ⟧ }
   Key.String
   Keys.⟦ Key ⟧
   Harness.{ HarnessName Target ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Keys }
@@ -74,6 +76,7 @@ Signal
     Curriculum
     Directory
     Root
+    Outsider
     SystemKinds
     HandoverRequest
     PreviousFlowsKept

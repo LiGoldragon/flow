@@ -7,9 +7,9 @@
 ; the FlowId is that identifier's beginning. A pane that is not there any more
 ; is Gone; Refused is what Herdr said, as it said it.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId Effort Purpose Handover Delivered PaneId ]
+[ :signal_flow:[ Address PermaflowId FlowId Effort Purpose Root Handover Delivered PaneId ]
   :signal_curriculum_nexus:[ SystemText UserText ]
-  :meta_signal_flow:[ Herdr Directory Root SocketPath HandoverRequest HarnessName Word Effect Keys ModelId ] ]
+  :meta_signal_flow:[ Herdr Directory SocketPath HandoverRequest HarnessName Word Effect Keys ModelId ] ]
 [ Open Launch Look Prompt Interrupt Close ]
 [ Opening Launching.Ending Looking.Ending Prompting.Ending Interrupting.Ending Closing.Ending ]
 [ SessionId.String

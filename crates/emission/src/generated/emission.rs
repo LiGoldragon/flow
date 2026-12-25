@@ -44,7 +44,7 @@ pub enum Ending {
 )]
 pub struct Open {
     pub herdr: meta_signal_flow::Herdr,
-    pub root: meta_signal_flow::Root,
+    pub root: signal_flow::Root,
     pub directory: meta_signal_flow::Directory,
     pub socket_path: meta_signal_flow::SocketPath,
     pub address: signal_flow::Address,

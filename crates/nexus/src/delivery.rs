@@ -32,6 +32,10 @@ pub trait Delivering {
         reaching: Reaching,
     ) -> Result<Vec<RequestId>, Refusal>;
 
+    /// A request is open no more: the permaflow asked is not given it again,
+    /// and nobody is reminded of it.
+    fn forget(&self, asked: &PermaflowId, request: &RequestId) -> Result<(), Refusal>;
+
     /// Puts what is delivered to the running flow, and in what is pending.
     fn deliver(
         &self,
@@ -91,26 +95,39 @@ impl Delivering for Flows {
         messages: &[&Message],
         reaching: Reaching,
     ) -> Result<Vec<RequestId>, Refusal> {
-        let sender = self.row(By::Flow(sender.ok_or(Refusal::NoFlow)?))?;
-        let address = sender.address()?;
+        let sender = sender.map(|flow| self.row(By::Flow(flow))).transpose()?;
+        let address = match &sender {
+            Some(sender) => sender.address()?.clone(),
+            None => self.settings()?.outsider.0,
+        };
         let (ids, delivered): (Vec<_>, Vec<_>) = messages
             .iter()
-            .map(|message| message.delivered(address))
+            .map(|message| message.delivered(&address))
             .unzip();
+        let recipient = self.row(to)?.permaflow_id;
+        for delivered in &delivered {
+            if let Delivered::Withdrawal(said) = delivered {
+                self.forget(&recipient, &said.request_id)?;
+            }
+        }
         self.deliver(to, delivered.clone(), reaching)?;
         for delivered in delivered {
-            match delivered {
-                Delivered::Task(task) => {
+            match (delivered, &sender) {
+                (Delivered::Task(task), _) => {
                     self.remind(task.request_id, address.clone(), &task.minutes, task.string)?
                 }
-                Delivered::Result(said) | Delivered::Done(said) => {
-                    self.change(&sender.permaflow_id, |row| row.answer(&said.request_id))?;
-                    self.matrix().take::<Due>(&said.request_id.0)?;
+                (Delivered::Result(said) | Delivered::Done(said), Some(sender)) => {
+                    self.forget(&sender.permaflow_id, &said.request_id)?
                 }
                 _ => {}
             }
         }
         Ok(ids)
+    }
+
+    fn forget(&self, asked: &PermaflowId, request: &RequestId) -> Result<(), Refusal> {
+        self.change(asked, |row| row.answer(request))?;
+        self.matrix().take::<Due>(&request.0).map(drop)
     }
 
     fn deliver(

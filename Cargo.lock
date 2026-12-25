@@ -167,7 +167,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flow-emission"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "datom-codec",
  "meta-signal-flow",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "flow-nexus"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "flow-emission",
  "matrix-engine",
@@ -198,6 +198,7 @@ dependencies = [
  "rkyv",
  "rustix",
  "signal",
+ "signal-curriculum-nexus",
  "signal-flow",
  "tokio",
  "translator",
@@ -205,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "flow-translator"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "datom-codec",
  "flow-emission",
@@ -380,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "datom-codec",
  "protos",
@@ -688,8 +689,8 @@ dependencies = [
 
 [[package]]
 name = "signal-curriculum-nexus"
-version = "0.21.0"
-source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=fa7417b3ff30459dea58c8e43358259d1d0292c0#fa7417b3ff30459dea58c8e43358259d1d0292c0"
+version = "0.22.0"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=12e7cd0e5730884ee99b182d15523493258e6a6c#12e7cd0e5730884ee99b182d15523493258e6a6c"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -701,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "signal-flow"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "datom-codec",
  "nexus",

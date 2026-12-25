@@ -20,6 +20,7 @@ rkyv.workspace = true
 rustix.workspace = true
 shared-translator.workspace = true
 signal.workspace = true
+signal-curriculum-nexus.workspace = true
 signal-flow.workspace = true
 tokio.workspace = true
 

@@ -81,7 +81,7 @@ impl EngineRecord for Row {
 
 impl Tabled for Row {
     const TABLE: &'static str = "permaflows";
-    const FORMAT: &'static str = "permaflows 4";
+    const FORMAT: &'static str = "permaflows 5";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.rows
@@ -111,7 +111,7 @@ impl EngineRecord for Kept {
 
 impl Tabled for Kept {
     const TABLE: &'static str = "settings";
-    const FORMAT: &'static str = "settings 4";
+    const FORMAT: &'static str = "settings 5";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.kept

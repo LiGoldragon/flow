@@ -583,7 +583,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.4.0";
+        version = "1.5.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -667,7 +667,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.4.0";
+        version = "1.5.0";
         edition = "2024";
         crateBin = [
           {
@@ -728,6 +728,10 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "signal-curriculum-nexus";
+            packageId = "signal-curriculum-nexus";
+          }
+          {
             name = "signal-flow";
             packageId = "signal-flow";
           }
@@ -749,7 +753,7 @@ rec {
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.4.0";
+        version = "1.5.0";
         edition = "2024";
         crateBin = [
           {
@@ -1310,7 +1314,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.4.0";
+        version = "1.5.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -2387,13 +2391,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.21.0";
+        version = "0.22.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "fa7417b3ff30459dea58c8e43358259d1d0292c0";
-          sha256 = "1x7hj4blwwgr53i2q20di5zjbf38wvppjcfnp5gjn4xwpxkka2cz";
+          rev = "12e7cd0e5730884ee99b182d15523493258e6a6c";
+          sha256 = "13lfqz259vy6khi7rxy8b4ypzd2b1n5vpxzy77qg2jzk92vng6l7";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -2439,7 +2443,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.4.0";
+        version = "1.5.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";

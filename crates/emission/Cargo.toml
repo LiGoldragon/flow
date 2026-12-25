@@ -8,17 +8,24 @@ repository.workspace = true
 publish.workspace = true
 description = "What the Flow Nexus wants done in the world, and how each ended"
 
+# Making the calls is the translator's alone, under `emit`.
 [features]
 datom = ["dep:datom-codec", "dep:protos", "signal/datom", "signal-curriculum-nexus/datom", "signal-flow/datom", "meta-signal-flow/datom"]
+emit = ["datom", "dep:nexus", "dep:rustix", "dep:serde_json", "dep:shared-translator", "dep:translator-contract"]
 
 [dependencies]
 datom-codec = { workspace = true, optional = true }
 meta-signal-flow.workspace = true
+nexus = { workspace = true, optional = true }
 protos = { workspace = true, optional = true }
 rkyv.workspace = true
+rustix = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+shared-translator = { workspace = true, features = ["text"], optional = true }
 signal.workspace = true
 signal-curriculum-nexus.workspace = true
 signal-flow.workspace = true
+translator-contract = { workspace = true, features = ["process"], optional = true }
 
 [lints]
 workspace = true

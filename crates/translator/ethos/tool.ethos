@@ -1,0 +1,9 @@
+; What the MCP server shows of its one tool.
+Library
+[]
+[ ToolName.String
+  ToolDescription.String
+  RequestDescription.String
+  Tool.{ ToolName ToolDescription RequestDescription } ]
+[]
+[]

@@ -1,4 +1,4 @@
-//! The five emissions, each one call of Herdr's command. The words here are
+//! The emissions, each one call of Herdr's command. The words here are
 //! Herdr's own: its arguments, and the JSON it answers with.
 
 use meta_signal_flow::{Effect, Herdr};
@@ -13,7 +13,7 @@ use translator_contract::{
 use crate::harness::Worded;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
 use crate::{
-    Close, Emission, Ending, Interrupt, Launch, Open, Opened, Opening, Outcome, Part, Prompt,
+    Close, Emission, Ending, Interrupt, Launch, Look, Open, Opened, Opening, Outcome, Part, Prompt,
     SessionId, Written,
 };
 
@@ -24,6 +24,7 @@ impl Emittable for Emission {
         match self {
             Self::Open(open) => open.emit().map(Outcome::Opening),
             Self::Launch(launch) => launch.emit().map(Outcome::Launching),
+            Self::Look(look) => look.emit().map(Outcome::Looking),
             Self::Prompt(prompt) => prompt.emit().map(Outcome::Prompting),
             Self::Interrupt(interrupt) => interrupt.emit().map(Outcome::Interrupting),
             Self::Close(close) => close.emit().map(Outcome::Closing),
@@ -101,6 +102,16 @@ impl Emittable for Launch {
         words.extend(["--pane", &self.pane_id.0, "--timeout", &timeout, "--"]);
         words.extend(arguments.iter().map(String::as_str));
         self.herdr.call(&words, start).map(Ending::from)
+    }
+}
+
+impl Emittable for Look {
+    type Outcome = Ending;
+
+    fn emit(&self) -> Result<Ending, Unobserved> {
+        self.herdr
+            .call(&["agent", "get", &self.pane_id.0], 0)
+            .map(Ending::from)
     }
 }
 

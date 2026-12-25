@@ -11,8 +11,9 @@
 ; alone, and keeps nothing it was sent.
 ;
 ; Keep and Report are the calling flow's own. Keep gives the index its
-; handover, the only one. Refresh asks the flow for that handover; at the
-; rest after it, the next flow is started from it and takes its place.
+; handover, in the place of the one before. Refresh asks a flow for it, and so
+; does the Nexus once the flow rests past its size: at the rest after one that
+; was asked for, the next flow is started from it and takes its place.
 Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference ]
@@ -110,7 +111,8 @@ Signal
   Handover.String
   Flow.{ FlowId Option<Handover> }
   PaneId.String
-  Current.{ Flow PaneId }
+  HandoverState.[ Unasked Asked Given ]
+  Current.{ Flow PaneId HandoverState }
   PreviousFlows.⟦ Flow ⟧
   Pending.⟦ Delivered ⟧
   Permaflow.{ PermaflowId Option<Address> Configuration Option<Current> PreviousFlows Pending }

@@ -8,7 +8,9 @@ use signal_curriculum_nexus::{
     CallerFaculty, FacultyDomain, FacultyRole, StartupComposition, StartupSelection, SystemModules,
     UserModules,
 };
-use signal_flow::{Current, Effort, Flow, FlowId, LeaveOuts, Permaflow, PermaflowId, Refusal};
+use signal_flow::{
+    Current, Effort, Flow, FlowId, HandoverState, LeaveOuts, Permaflow, PermaflowId, Refusal,
+};
 
 use crate::curriculum::Composing;
 use crate::delivery::Calling;
@@ -60,6 +62,7 @@ impl Launching for Flows {
                 handover_option: None,
             },
             pane_id: opened.pane_id,
+            handover_state: HandoverState::Unasked,
         };
         let effort = match &row.configuration.effort {
             Effort::Default => record.effort.clone(),

@@ -2994,8 +2994,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "f8e9b97320c4f13b547ffe66c978ac7b27bb65b1";
-          sha256 = "18ak72miil7irl93q0i2wb8ph0bya5v8jf5v4gzqkh0xhh32ihgg";
+          rev = "b36cd0d0341ede4268787aadee3eb76ea04a956d";
+          sha256 = "0br3ivmpg3vaxjib85zi4i3wdiac12j7fcg6plsrcmds40mly5ms";
         };
         libName = "translator_client";
         dependencies = [
@@ -3040,13 +3040,13 @@ rec {
       };
       "translator-contract" = rec {
         crateName = "translator-contract";
-        version = "0.7.0";
+        version = "0.7.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "f8e9b97320c4f13b547ffe66c978ac7b27bb65b1";
-          sha256 = "18ak72miil7irl93q0i2wb8ph0bya5v8jf5v4gzqkh0xhh32ihgg";
+          rev = "b36cd0d0341ede4268787aadee3eb76ea04a956d";
+          sha256 = "0br3ivmpg3vaxjib85zi4i3wdiac12j7fcg6plsrcmds40mly5ms";
         };
         libName = "translator_contract";
         dependencies = [
@@ -3102,8 +3102,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "f8e9b97320c4f13b547ffe66c978ac7b27bb65b1";
-          sha256 = "18ak72miil7irl93q0i2wb8ph0bya5v8jf5v4gzqkh0xhh32ihgg";
+          rev = "b36cd0d0341ede4268787aadee3eb76ea04a956d";
+          sha256 = "0br3ivmpg3vaxjib85zi4i3wdiac12j7fcg6plsrcmds40mly5ms";
         };
         libName = "translator_serving";
         dependencies = [

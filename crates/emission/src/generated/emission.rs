@@ -97,6 +97,16 @@ pub struct Launch {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Look {
+    pub herdr: meta_signal_flow::Herdr,
+    pub pane_id: signal_flow::PaneId,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Part {
     UserText(signal_curriculum_nexus::UserText),
     Address(signal_flow::Address),
@@ -152,6 +162,7 @@ pub struct Close {
 pub enum Emission {
     Open(Open),
     Launch(Launch),
+    Look(Look),
     Prompt(Prompt),
     Interrupt(Interrupt),
     Close(Close),
@@ -165,6 +176,7 @@ pub enum Emission {
 pub enum Outcome {
     Opening(Opening),
     Launching(Ending),
+    Looking(Ending),
     Prompting(Ending),
     Interrupting(Ending),
     Closing(Ending),
@@ -179,6 +191,10 @@ impl Emitted for Open {
 }
 #[rustfmt::skip]
 impl Emitted for Launch {
+    type Outcome = Ending;
+}
+#[rustfmt::skip]
+impl Emitted for Look {
     type Outcome = Ending;
 }
 #[rustfmt::skip]

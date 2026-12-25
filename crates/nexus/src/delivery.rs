@@ -1,10 +1,12 @@
 //! What reaches a flow, and what its harness reports of it.
 
-use flow_emission::{Close, Emission, Ending, Interrupt, Outcome, Part, Prompt};
+use flow_emission::{Close, Emission, Ending, Interrupt, Look, Outcome, Part, Prompt};
 use meta_signal_flow::Settings;
 use nexus::Unobserved;
 use nexus_serving::Emitting;
-use signal_flow::{Current, Delivered, Event, FlowId, Message, PermaflowId, Refusal, RequestId};
+use signal_flow::{
+    Current, Delivered, Event, FlowId, HandoverState, Message, PermaflowId, Refusal, RequestId,
+};
 use tokio::sync::MutexGuard;
 
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Sent};
@@ -40,6 +42,10 @@ pub trait Delivering {
 
     /// Asks the running flow for its handover.
     fn ask_handover(&self, to: By<'_>) -> Result<FlowId, Refusal>;
+
+    /// Records the running flow as ended where its harness is there no more, as
+    /// after a restart of the machine.
+    fn look(&self, to: By<'_>) -> Result<(), Refusal>;
 
     /// Does what follows from what a flow's harness reports.
     fn report(&self, flow: &FlowId, event: &Event) -> Result<(), Refusal>;
@@ -122,15 +128,37 @@ impl Delivering for Flows {
     }
 
     fn ask_handover(&self, to: By<'_>) -> Result<FlowId, Refusal> {
-        let turn = self.turn(&self.row(to)?.permaflow_id);
+        let id = self.row(to)?.permaflow_id;
+        let turn = self.turn(&id);
         let held = turn.delivery.blocking_lock();
         let request = self.settings()?.handover_request;
+        self.change(&id, |row| {
+            if let Some(current) = &mut row.current_option {
+                current.handover_state = HandoverState::Asked;
+            }
+        })?;
         self.prompt(
             to,
             &held,
             vec![Part::HandoverRequest(request)],
             Reaching::Sending,
         )
+    }
+
+    fn look(&self, to: By<'_>) -> Result<(), Refusal> {
+        let turn = self.turn(&self.row(to)?.permaflow_id);
+        let held = turn.delivery.blocking_lock();
+        let row = self.row(to)?;
+        let settings = self.settings()?;
+        if let Some(current) = &row.current_option
+            && !self.made(Emission::Look(Look {
+                herdr: settings.herdr.clone(),
+                pane_id: current.pane_id.clone(),
+            }))?
+        {
+            self.end(&row.permaflow_id, &held, &settings, current)?;
+        }
+        Ok(())
     }
 
     fn report(&self, flow: &FlowId, event: &Event) -> Result<(), Refusal> {
@@ -142,7 +170,7 @@ impl Delivering for Flows {
         if row
             .current_option
             .as_ref()
-            .is_some_and(|current| current.flow.handover_option.is_some())
+            .is_some_and(|current| current.handover_state == HandoverState::Given)
         {
             return self.launch(&row.permaflow_id, Some(flow)).map(drop);
         }
@@ -180,6 +208,7 @@ impl Calling for Flows {
     fn made(&self, emission: Emission) -> Result<bool, Refusal> {
         match self.emit(emission)? {
             Outcome::Launching(ending)
+            | Outcome::Looking(ending)
             | Outcome::Prompting(ending)
             | Outcome::Interrupting(ending)
             | Outcome::Closing(ending) => match ending {

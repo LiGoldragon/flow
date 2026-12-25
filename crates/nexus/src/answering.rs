@@ -2,9 +2,9 @@
 
 use meta_signal_flow::Settings;
 use signal_flow::{
-    Address, EditPermaflow_Data, Event, FlowId, Handover, Interrupt_Data, Listing, Message, Output,
-    Permaflow, PermaflowId, Reached, Refusal, Remind_Data, RequestId, Send_Data, SendFlow_Data,
-    SendPermaflow_Data, Sending, State,
+    Address, EditPermaflow_Data, Event, FlowId, Handover, HandoverState, Interrupt_Data, Listing,
+    Message, Output, Permaflow, PermaflowId, Reached, Refusal, Remind_Data, RequestId, Send_Data,
+    SendFlow_Data, SendPermaflow_Data, Sending, State,
 };
 
 use crate::delivery::{Delivering, Reaching};
@@ -124,6 +124,7 @@ impl signal_flow::Answering for Asked {
 
     fn start(&self, address: &Address) -> Result<FlowId, Output> {
         let id = self.flows.row(By::Address(address))?.permaflow_id;
+        self.flows.look(By::Permaflow(&id))?;
         Ok(self.flows.launch(&id, None)?)
     }
 
@@ -141,6 +142,9 @@ impl signal_flow::Answering for Asked {
         self.flows.change(&id, |row| {
             if let Some(current) = &mut row.current_option {
                 current.flow.handover_option = Some(handover.clone());
+                if current.handover_state == HandoverState::Asked {
+                    current.handover_state = HandoverState::Given;
+                }
             }
         })?;
         Ok(caller.clone())

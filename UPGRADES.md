@@ -1,18 +1,17 @@
-# Flow 1.3.0 — next on the new Ethos
+# Flow 1.4.0 — handover per flow
 
-Deploy the Nexus, translator, pair, ordinary and meta clients, and MCP
-client together at `next`. Leave the running old Flow unchanged.
-`Refusal` names `CurriculumRefusal` and `MatrixFault` by their type. The terminal
-key settings remain text and are unchanged.
+Use the matched Nexus, translator, clients, hook and MCP at Next. Update the
+Next settings with them, not ahead of them. The running old Flow and the
+1.3.0 boot pin are not changed.
 
-The new Datom codec needs bare strings where possible, including the place
-and settings. A request with a redundant pair of guillemets is refused
-before delivery, with the Datom Codec's own sentence. Use the matched CLI,
-not the old client still named flow-next.
+On open, the Matrix evolves the permaflow and settings families from their
+1.3.0 definitions. The settings gain an unset investigator address. A kept
+text belongs to the current flow if its state was Given, and otherwise to
+its predecessor (the last flow where the faculty is down). The reminders
+family is unchanged. Do not reopen an upgraded Matrix with 1.3.0; keep a
+closed copy before upgrading a live store.
 
-Both of Flow's greetings change, ordinary and meta. Its call to the
-still-running Curriculum continues to use the unchanged authored Curriculum
-source greeting. The 0.21.0 prerequisite is not a runtime change to Curriculum.
-
-Flow reads `flow.memory` as it stands, with no change to the store format.
-Existing settings need not be set again.
+Keep now takes the running flow's address and Text or Path. It starts no
+flow. Start and Refresh use the predecessor's own handover; their With forms
+use the supplied handover for that start alone, or start without one. Renew
+and RenewWith are on meta. The translator reads a Path only for the start.

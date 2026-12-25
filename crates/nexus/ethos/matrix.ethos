@@ -2,12 +2,33 @@
 ; its PermaflowId; each reminder until it is due, under its id; and what a
 ; person set.
 Matrix
-[ :signal_flow:[ Permaflow RequestId Address ]
-  :meta_signal_flow:[ Settings ] ]
+[ :signal_flow:[ Permaflow PermaflowId Configuration Current FlowId Pending Root RequestId Address ]
+  :meta_signal_flow:[ Settings Herdr Curriculum Directory Outsider SystemKinds HandoverRequest GoOn PreviousFlowsKept HookProgram Tool Harness ModelRecord ] ]
 [ Row.Permaflow
   Due.{ RequestId Address Moment String }
-  Kept.Settings ]
+  Kept.Settings
+  OldRow.OldPermaflow
+  OldKept.OldSettings ]
 []
 []
 [ ; Seconds since the epoch.
-  Moment.Integer ]
+  Moment.Integer
+
+  ; Frozen stored shapes of 1.3.0.
+  OldHandover.String
+  OldFlows.⟦ FlowId ⟧
+  OldPermaflow.{ PermaflowId Option<Address> Configuration Option<OldHandover> Option<Current> OldFlows Pending }
+  OldSettings.{
+    Herdr
+    Curriculum
+    Directory
+    Root
+    Outsider
+    SystemKinds
+    HandoverRequest
+    GoOn
+    PreviousFlowsKept
+    HookProgram
+    Tool
+    ⟦ Harness ⟧
+    ⟦ ModelRecord ⟧ } ]

@@ -9,8 +9,9 @@ use nexus_exchange::ValidAdmission;
 use nexus_serving::EmissionLane;
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Message, Modules,
-    Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said,
+    Address, Configuration, Current, Delivered, Draining, Edit, Effort, Features, FlowId, Message,
+    Modules, Pending, Permaflow, PermaflowId, PreviousFlow, PreviousFlows, Refusal, RequestId,
+    Said,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 
@@ -94,7 +95,19 @@ impl Indexing for Flows {
         let found = rows.into_iter().find(|Row(row)| match by {
             By::Address(address) => row.address_option.as_ref() == Some(address),
             By::Permaflow(id) => row.permaflow_id == *id,
-            By::Flow(flow) => row.flow() == Some(flow) || row.previous_flows.0.contains(flow),
+            By::Flow(flow) => {
+                row.flow() == Some(flow)
+                    || row
+                        .draining
+                        .0
+                        .iter()
+                        .any(|current| current.flow_id == *flow)
+                    || row
+                        .previous_flows
+                        .0
+                        .iter()
+                        .any(|previous| previous.flow_id_option.as_ref() == Some(flow))
+            }
         });
         match (found, by) {
             (Some(Row(row)), _) => Ok(row),
@@ -138,6 +151,7 @@ impl Indexing for Flows {
             handover_option: None,
             current_option: None,
             previous_flows: PreviousFlows(Vec::new()),
+            draining: Draining(Vec::new()),
             pending: Pending(Vec::new()),
         }))?;
         Ok(id)
@@ -213,7 +227,13 @@ impl Continuing for Permaflow {
 
     fn end(&mut self, kept: &PreviousFlowsKept) {
         if let Some(current) = self.current_option.take() {
-            self.previous_flows.0.insert(0, current.flow_id);
+            self.previous_flows.0.insert(
+                0,
+                PreviousFlow {
+                    flow_id_option: Some(current.flow_id),
+                    handover_option: self.handover_option.take(),
+                },
+            );
             self.previous_flows
                 .0
                 .truncate(usize::try_from(kept.0).unwrap_or_default());

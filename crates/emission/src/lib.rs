@@ -7,6 +7,8 @@ mod curriculum;
 #[path = "generated/emission.rs"]
 mod generated;
 #[cfg(feature = "emit")]
+mod handover;
+#[cfg(feature = "emit")]
 mod harness;
 #[cfg(feature = "emit")]
 mod herdr;

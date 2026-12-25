@@ -95,10 +95,21 @@ pub enum Part {
     ModelId(meta_signal_flow::ModelId),
     Effort(signal_flow::Effort),
     Purpose(signal_flow::Purpose),
-    Handover(signal_flow::Handover),
+    Handover(signal_flow::Text),
     HandoverRequest(meta_signal_flow::HandoverRequest),
     GoOn(meta_signal_flow::GoOn),
+    RefreshFailed(RefreshFailed),
     Delivered(signal_flow::Delivered),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct RefreshFailed {
+    pub address: signal_flow::Address,
+    pub refusal: signal_flow::Refusal,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -131,6 +142,15 @@ pub struct Close {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct ReadHandover {
+    pub path: signal_flow::Path,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Emission {
     Compose(Compose),
     Open(Open),
@@ -138,6 +158,7 @@ pub enum Emission {
     Prompt(Prompt),
     Close(Close),
     Note(signal_flow::Refusal),
+    ReadHandover(ReadHandover),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -152,6 +173,7 @@ pub enum Outcome {
     Prompting(core::result::Result<Ending, signal_flow::Refusal>),
     Closing(core::result::Result<Ending, signal_flow::Refusal>),
     Noted,
+    Read(core::result::Result<signal_flow::Text, signal_flow::Refusal>),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -180,4 +202,8 @@ impl Emitted for Close {
 #[rustfmt::skip]
 impl Emitted for signal_flow::Refusal {
     type Outcome = ();
+}
+#[rustfmt::skip]
+impl Emitted for ReadHandover {
+    type Outcome = core::result::Result<signal_flow::Text, signal_flow::Refusal>;
 }

@@ -49,7 +49,7 @@ impl Reminding for Flows {
             self.wait(due);
         }
         for Row(row) in self.matrix().every()? {
-            let running = row.current_option.iter();
+            let running = row.current_option.iter().chain(&row.draining.0);
             running.for_each(|current| self.attend(&current.flow_id));
         }
         Ok(())

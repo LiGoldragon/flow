@@ -29,11 +29,13 @@ impl Named for FlowNexus {
     }
 }
 
-/// Down is an answer of its own; every other refusal is Refused.
+/// The refusals which are also answers of their own.
 impl From<Refusal> for Output {
     fn from(refusal: Refusal) -> Self {
         match refusal {
             Refusal::Down(address) => Self::Down(address),
+            Refusal::NoHandover => Self::NoHandover,
+            Refusal::NoHandoverFile(path) => Self::NoHandoverFile(path),
             refusal => Self::Refused(refusal),
         }
     }

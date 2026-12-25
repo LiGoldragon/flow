@@ -9,16 +9,17 @@
 ; beginning. Opened is up and ready to be prompted; one that does not come up
 ; is closed, and Down. A harness that is not there any more is Gone.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Modules Features Refusal ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Text Path Delivered PaneId Current Modules Features Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ Curriculum Herdr Directory SystemKinds HandoverRequest GoOn HookProgram Tool Harness Before After ModelId ] ]
-[ Compose Open Attend Prompt Close Note.Refusal ]
+[ Compose Open Attend Prompt Close Note.Refusal ReadHandover ]
 [ Composing.Result<Composed Refusal>
   Opening.Result<Opened Refusal>
   Attending.Result<Ending Refusal>
   Prompting.Result<Ending Refusal>
   Closing.Result<Ending Refusal>
-  Noted ]
+  Noted
+  Read.Result<Text Refusal> ]
 [ Ending.[ Made Gone ]
 
   ; Where every module is of the system's kinds, there is no UserText.
@@ -40,10 +41,13 @@ Emission
     ModelId
     Effort
     Purpose
-    Handover
+    Handover.Text
     HandoverRequest
     GoOn
+    RefreshFailed
     Delivered ]
+  RefreshFailed.{ Address Refusal }
   Prompt.{ Herdr PaneId Before ⟦ Part ⟧ After }
 
-  Close.{ Herdr PaneId Directory FlowId } ]
+  Close.{ Herdr PaneId Directory FlowId }
+  ReadHandover.{ Path } ]

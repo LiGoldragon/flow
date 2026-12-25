@@ -3,14 +3,15 @@
 use meta_signal_flow::Settings;
 use signal_flow::id::Id;
 use signal_flow::{
-    Activity, Address, EditPermaflow_Data, FlowId, Handover, HandoverState, Interrupt_Data,
-    Listing, Message, Output, Permaflow, PermaflowId, Reached, Refusal, Remind_Data, Report_Data,
-    RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending, State,
+    Activity, Address, EditPermaflow_Data, FlowId, HandoverState, Interrupt_Data, Keep_Data,
+    Listing, Message, Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refusal,
+    Remind_Data, Report_Data, RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending,
+    StartWith_Data, State,
 };
 
 use crate::delivery::{Calling, Delivering, Reaching};
-use crate::index::{By, Drawing, Flows, Indexing};
-use crate::launch::Launching;
+use crate::index::{By, Continuing, Drawing, Flows, Indexing};
+use crate::launch::{Departure, Launching, Using};
 use crate::matrix::{Kept, Remembering, Row};
 use crate::reminder::Reminding;
 use crate::reopening::Attending;
@@ -27,6 +28,8 @@ trait Calls {
 
     /// Sends one message, and gives its id.
     fn one(&self, to: By<'_>, message: &Message, reaching: Reaching) -> Result<RequestId, Refusal>;
+
+    fn fresh(&self, address: &Address, using: Using<'_>) -> Result<FlowId, Refusal>;
 }
 
 impl Calls for Asked {
@@ -39,6 +42,27 @@ impl Calls for Asked {
             .flows
             .send(self.caller.as_ref(), to, &[message], reaching)?;
         Ok(ids.remove(0))
+    }
+
+    fn fresh(&self, address: &Address, using: Using<'_>) -> Result<FlowId, Refusal> {
+        let row = self.flows.row(By::Address(address))?;
+        let current = &row.running()?.flow_id;
+        let result = self.flows.launch(
+            &row.permaflow_id,
+            Some(current),
+            using,
+            Departure::AfterTurn,
+        );
+        if matches!(using, Using::Kept)
+            && matches!(
+                result,
+                Err(Refusal::NoHandover | Refusal::NoHandoverFile(_))
+            )
+        {
+            self.flows
+                .note(self.flows.ask_handover(By::Flow(current)).map(drop));
+        }
+        result
     }
 }
 
@@ -126,10 +150,25 @@ impl signal_flow::Answering for Asked {
 
     fn start(&self, address: &Address) -> Result<FlowId, Output> {
         let row = self.flows.row(By::Address(address))?;
-        match row.current_option {
-            Some(current) if current.activity == Activity::Left => self.harness_reset(address),
-            _ => Ok(self.flows.launch(&row.permaflow_id, None)?),
+        if row
+            .current_option
+            .is_some_and(|current| current.activity == Activity::Left)
+        {
+            return self.harness_reset(address);
         }
+        Ok(self
+            .flows
+            .launch(&row.permaflow_id, None, Using::Kept, Departure::AtOnce)?)
+    }
+
+    fn start_with(&self, start: &StartWith_Data) -> Result<FlowId, Output> {
+        let row = self.flows.row(By::Address(&start.address))?;
+        Ok(self.flows.launch(
+            &row.permaflow_id,
+            None,
+            Using::Once(start.handover_option.as_ref()),
+            Departure::AtOnce,
+        )?)
     }
 
     fn take_down(&self, address: &Address) -> Result<FlowId, Output> {
@@ -137,7 +176,14 @@ impl signal_flow::Answering for Asked {
     }
 
     fn refresh(&self, address: &Address) -> Result<FlowId, Output> {
-        Ok(self.flows.ask_handover(By::Address(address))?)
+        Ok(self.fresh(address, Using::Kept)?)
+    }
+
+    fn refresh_with(&self, refresh: &RefreshWith_Data) -> Result<FlowId, Output> {
+        Ok(self.fresh(
+            &refresh.address,
+            Using::Once(refresh.handover_option.as_ref()),
+        )?)
     }
 
     fn harness_reset(&self, address: &Address) -> Result<FlowId, Output> {
@@ -145,23 +191,26 @@ impl signal_flow::Answering for Asked {
         Ok(self.flows.reopen(&taken, Vec::new())?)
     }
 
-    /// From the flow that was asked for it, the next one is started meanwhile.
-    fn keep(&self, handover: &Handover) -> Result<FlowId, Output> {
-        let caller = self.caller()?.clone();
-        let id = self.flows.row(By::Flow(&caller))?.permaflow_id;
-        let asked = self.flows.change(&id, |row| {
-            row.handover_option = Some(handover.clone());
-            let mut running = row.current_option.iter_mut();
-            let asked = running.find(|current| {
-                current.flow_id == caller && current.handover_state == HandoverState::Asked
-            });
-            asked.map(|current| current.handover_state = HandoverState::Given)
-        })?;
-        if asked.is_some() {
-            let (flows, flow) = (self.flows.clone(), caller.clone());
-            std::thread::spawn(move || flows.note(flows.launch(&id, Some(&flow)).map(drop)));
+    fn keep(&self, keep: &Keep_Data) -> Result<(), Output> {
+        let caller = self.caller()?;
+        let id = self.flows.row(By::Address(&keep.address))?.permaflow_id;
+        let turn = self.flows.turn(&id);
+        let _launch = turn.launch.blocking_lock();
+        let taken = self.flows.taken(By::Permaflow(&id))?;
+        let current = taken.row.running()?;
+        if current.flow_id != *caller {
+            return Err(Refusal::UnknownFlow(caller.clone()).into());
         }
-        Ok(caller)
+        self.flows.change(&id, |row| {
+            if current.handover_state != HandoverState::Asked {
+                row.settle();
+            }
+            row.handover_option = Some(keep.handover.clone());
+            if let Some(current) = &mut row.current_option {
+                current.handover_state = HandoverState::Given;
+            }
+        })?;
+        Ok(())
     }
 
     fn read(&self, address: &Address) -> Result<Permaflow, Output> {
@@ -196,9 +245,9 @@ impl signal_flow::Answering for Asked {
     /// meanwhile.
     fn report(&self, report: &Report_Data) -> Result<FlowId, Output> {
         let caller = self.caller()?.clone();
-        self.flows.row(By::Flow(&caller))?;
+        let id = self.flows.row(By::Flow(&caller))?.permaflow_id;
         let (flows, flow, report) = (self.flows.clone(), caller.clone(), report.clone());
-        std::thread::spawn(move || flows.note(flows.report(&flow, report)));
+        std::thread::spawn(move || flows.note(flows.report(&id, &flow, report)));
         Ok(caller)
     }
 }
@@ -214,6 +263,30 @@ impl meta_signal_flow::Answering for Flows {
     fn read_settings(&self) -> Result<Settings, meta_signal_flow::Output> {
         self.settings().map_err(Refused::refused)
     }
+
+    fn renew(&self, address: &Address) -> Result<FlowId, meta_signal_flow::Output> {
+        self.replacement(address, Using::Kept)
+            .map_err(Refused::refused)
+    }
+
+    fn renew_with(
+        &self,
+        renew: &meta_signal_flow::RenewWith_Data,
+    ) -> Result<FlowId, meta_signal_flow::Output> {
+        self.replacement(&renew.address, Using::Once(renew.handover_option.as_ref()))
+            .map_err(Refused::refused)
+    }
+}
+
+trait Renewing {
+    fn replacement(&self, address: &Address, using: Using<'_>) -> Result<FlowId, Refusal>;
+}
+
+impl Renewing for Flows {
+    fn replacement(&self, address: &Address, using: Using<'_>) -> Result<FlowId, Refusal> {
+        let row = self.row(By::Address(address))?;
+        self.launch(&row.permaflow_id, row.flow(), using, Departure::AtOnce)
+    }
 }
 
 /// A refusal, as the meta contract answers it.
@@ -223,6 +296,10 @@ trait Refused {
 
 impl Refused for Refusal {
     fn refused(self) -> meta_signal_flow::Output {
-        meta_signal_flow::Output::Refused(self)
+        match self {
+            Self::NoHandover => meta_signal_flow::Output::NoHandover,
+            Self::NoHandoverFile(path) => meta_signal_flow::Output::NoHandoverFile(path),
+            refusal => meta_signal_flow::Output::Refused(refusal),
+        }
     }
 }

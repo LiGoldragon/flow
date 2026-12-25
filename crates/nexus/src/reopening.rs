@@ -92,12 +92,28 @@ impl Outlasting for Flows {
             let current = row.current_option.clone();
             current.filter(|now| now.flow_id == *flow && now.activity != Activity::Left)
         };
-        let Some(before) = self.row(By::Flow(flow)).ok().as_ref().and_then(running) else {
+        let row = match self.row(By::Flow(flow)) {
+            Ok(row) => row,
+            Err(Refusal::UnknownFlow(_)) => return Ok(false),
+            Err(refusal) => return Err(refusal),
+        };
+        let find = |row: &Permaflow| {
+            row.draining
+                .0
+                .iter()
+                .find(|old| old.flow_id == *flow)
+                .cloned()
+        };
+        let Some(before) = running(&row).or_else(|| find(&row)) else {
             return Ok(false);
         };
         let pane_id = before.pane_id.clone();
         self.made(Emission::Attend(Attend { herdr, pane_id }))?;
-        let taken = self.taken(By::Flow(flow))?;
+        let taken = self.taken(By::Permaflow(&row.permaflow_id))?;
+        if let Some(old) = find(&taken.row) {
+            self.finish(&taken, &old)?;
+            return Ok(false);
+        }
         let Some(now) = running(&taken.row) else {
             return Ok(false);
         };

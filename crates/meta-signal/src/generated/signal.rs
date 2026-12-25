@@ -686,6 +686,13 @@ pub struct ModelRecord {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Investigator(pub signal_flow::Address);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Settings {
     pub herdr: Herdr,
     pub curriculum: Curriculum,
@@ -700,6 +707,17 @@ pub struct Settings {
     pub tool: Tool,
     pub harness_vector: alloc::vec::Vec<Harness>,
     pub model_record_vector: alloc::vec::Vec<ModelRecord>,
+    pub investigator_option: core::option::Option<Investigator>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct RenewWith_Data {
+    pub address: signal_flow::Address,
+    pub handover_option: core::option::Option<signal_flow::Handover>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -710,6 +728,8 @@ pub struct Settings {
 pub enum Input {
     Configure(Settings),
     ReadSettings,
+    Renew(signal_flow::Address),
+    RenewWith(RenewWith_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -720,6 +740,10 @@ pub enum Input {
 pub enum Output {
     Configured,
     Settings(Settings),
+    Renewed(signal_flow::FlowId),
+    RenewedWith(signal_flow::FlowId),
+    NoHandover,
+    NoHandoverFile(signal_flow::Path),
     Refused(signal_flow::Refusal),
 }
 #[rustfmt::skip]
@@ -727,6 +751,14 @@ pub enum Output {
 pub trait Answering {
     fn configure(&self, settings: &Settings) -> core::result::Result<(), Output>;
     fn read_settings(&self) -> core::result::Result<Settings, Output>;
+    fn renew(
+        &self,
+        address: &signal_flow::Address,
+    ) -> core::result::Result<signal_flow::FlowId, Output>;
+    fn renew_with(
+        &self,
+        renew_with: &RenewWith_Data,
+    ) -> core::result::Result<signal_flow::FlowId, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -746,12 +778,20 @@ impl Answerable for Input {
             Input::ReadSettings => {
                 nexus.read_settings().map_or_else(|refusal| refusal, Output::Settings)
             }
+            Input::Renew(carried) => {
+                nexus.renew(carried).map_or_else(|refusal| refusal, Output::Renewed)
+            }
+            Input::RenewWith(carried) => {
+                nexus
+                    .renew_with(carried)
+                    .map_or_else(|refusal| refusal, Output::RenewedWith)
+            }
         }
     }
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-1229690947578237264i64),
+    ::signal::ContractDigest(8898995058214267349i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

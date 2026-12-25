@@ -10,10 +10,9 @@
 ; Interrupt is Escape, then sending. A Down permaflow is started by Start
 ; alone, and keeps nothing it was sent.
 ;
-; Keep and Report are the calling flow's own. Keep gives the index its
-; handover, in the place of the one before. Refresh asks a flow for it, and so
-; does the Nexus once the flow rests past its size: from one that was asked
-; for, the next flow is started at once, and takes its place.
+; Keep gives the calling flow its one handover. Refresh uses it, or asks for
+; one and leaves the flow running. With takes a handover for this launch
+; only; None starts without one.
 ;
 ; HarnessReset ends a flow's harness and opens it again, on the same
 ; conversation. So does the Nexus where the harness fell, and where a message
@@ -32,10 +31,12 @@ Signal
   Interrupt.{ Address Message }
   Remind.{ Address Minutes String }
   Start.Address
+  StartWith.{ Address Option<Handover> }
   TakeDown.Address
   Refresh.Address
+  RefreshWith.{ Address Option<Handover> }
   HarnessReset.Address
-  Keep.Handover
+  Keep.{ Address Handover }
   Read.Address
   Metaflows
   MetaflowsWithIds
@@ -49,15 +50,19 @@ Signal
   Interrupted.RequestId
   Reminded.RequestId
   Started.FlowId
+  StartedWith.FlowId
   TakenDown.FlowId
-  Refreshing.FlowId
+  Refreshed.FlowId
+  RefreshedWith.FlowId
   Reopened.FlowId
-  Kept.FlowId
+  Kept
   Permaflow
   Listed.⟦ Address ⟧
   ListedWithIds.⟦ Listing ⟧
   Reported.FlowId
   Down.Address
+  NoHandover
+  NoHandoverFile.Path
   Refused.Refusal ]
 [ PermaflowId.Id
   FlowId.String
@@ -128,7 +133,7 @@ Signal
     Reminder.{ RequestId String }
     Typed.Verbatim ]
 
-  ; The index: one row for each permaflow. Its Handover is the last one given.
+  ; A flow owns its handover, current or in the retained previous flows.
   ; Pending is what its next flow is given after that, the oldest first: every
   ; request still open, and whatever came since its flow last rested or was
   ; asked for its handover.
@@ -136,15 +141,20 @@ Signal
   ; A flow's Session is the name its harness has for the conversation. A flow
   ; is Mended from when it is told that it fell until its turn is over, and
   ; Left when the living ended its harness alone.
-  Handover.String
+  Text.String
+  Path.String
+  Handover.[ Text Path ]
   SessionId.String
   PaneId.String
   HandoverState.[ Unasked Asked Given ]
   Activity.[ Working Mended Resting Left ]
   Current.{ FlowId SessionId PaneId HandoverState Activity }
-  PreviousFlows.⟦ FlowId ⟧
+  ; A predecessor ID can be absent for text brought over from the old store.
+  PreviousFlow.{ Option<FlowId> Option<Handover> }
+  PreviousFlows.⟦ PreviousFlow ⟧
+  Draining.⟦ Current ⟧
   Pending.⟦ Delivered ⟧
-  Permaflow.{ PermaflowId Option<Address> Configuration Option<Handover> Option<Current> PreviousFlows Pending }
+  Permaflow.{ PermaflowId Option<Address> Configuration Option<Handover> Option<Current> PreviousFlows Draining Pending }
   State.[ Awake.FlowId Asleep ]
   Listing.{ Address State }
 
@@ -167,6 +177,8 @@ Signal
     NoAddress.PermaflowId
     NoModel.PermaflowId
     NoFlow
+    NoHandover
+    NoHandoverFile.Path
     Running.Address
     Starting.Address
     Unconfigured

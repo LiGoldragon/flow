@@ -1,21 +1,42 @@
 //! A flow's harness, opened: a permaflow's next flow, given its first prompt
 //! and put in the running one's place.
 
-use flow_emission::{Compose, Emission, Open, Outcome, Part};
+use flow_emission::{Compose, Emission, Open, Outcome, Part, ReadHandover};
 use nexus::Unobserved;
 use signal_flow::{
-    Activity, Current, Effort, FlowId, HandoverState, Permaflow, PermaflowId, Refusal,
+    Activity, Current, Effort, FlowId, Handover, HandoverState, Permaflow, PermaflowId, Refusal,
+    Text,
 };
 
 use crate::delivery::{Calling, Reaching};
 use crate::index::{By, Chosen, Continuing, Flows, Indexing};
 use crate::reopening::Attending;
 
+/// Which handover to give the successor, without changing what its predecessor kept.
+#[derive(Clone, Copy)]
+pub enum Using<'a> {
+    Kept,
+    Once(Option<&'a Handover>),
+}
+
+/// When the old pane is closed, if it is still in a turn.
+#[derive(PartialEq, Eq)]
+pub enum Departure {
+    AfterTurn,
+    AtOnce,
+}
+
 pub trait Launching {
     /// Starts the flow that follows this one, or the first where none runs.
     /// The running flow is prompted as before until the next one is up. One
     /// that does not come up is closed, and the running one stays.
-    fn launch(&self, id: &PermaflowId, after: Option<&FlowId>) -> Result<FlowId, Refusal>;
+    fn launch(
+        &self,
+        id: &PermaflowId,
+        after: Option<&FlowId>,
+        using: Using<'_>,
+        departure: Departure,
+    ) -> Result<FlowId, Refusal>;
 
     /// Opens a harness in a pane of its own, for a new flow, or for this one
     /// on its conversation, and gives what a new flow is told of itself.
@@ -27,7 +48,13 @@ pub trait Launching {
 }
 
 impl Launching for Flows {
-    fn launch(&self, id: &PermaflowId, after: Option<&FlowId>) -> Result<FlowId, Refusal> {
+    fn launch(
+        &self,
+        id: &PermaflowId,
+        after: Option<&FlowId>,
+        using: Using<'_>,
+        departure: Departure,
+    ) -> Result<FlowId, Refusal> {
         let turn = self.turn(id);
         let launching = turn.launch.try_lock();
         let row = self.row(By::Permaflow(id))?;
@@ -38,10 +65,14 @@ impl Launching for Flows {
         if row.flow() != after {
             return Err(Refusal::Running(address.clone()));
         }
-        let (next, told) = self.open(&row, None)?;
-        let replaced = self.replace(id, after, &next, told);
+        let handover = self.handover(&row, using)?;
+        let (next, mut told) = self.open(&row, None)?;
+        if let Some(handover) = handover {
+            told.insert(0, Part::Handover(handover));
+        }
+        let replaced = self.replace(id, after, &next, told, departure);
         if replaced.is_err() {
-            self.close(&next)?;
+            self.note(self.close(&next));
         }
         replaced.map(|()| next.flow_id)
     }
@@ -108,6 +139,40 @@ impl Launching for Flows {
     }
 }
 
+trait HandingOver {
+    fn handover(&self, row: &Permaflow, using: Using<'_>) -> Result<Option<Text>, Refusal>;
+}
+
+impl HandingOver for Flows {
+    fn handover(&self, row: &Permaflow, using: Using<'_>) -> Result<Option<Text>, Refusal> {
+        let handover = match using {
+            Using::Once(handover) => handover,
+            Using::Kept => Some(
+                if row.current_option.is_some() {
+                    row.handover_option.as_ref()
+                } else {
+                    row.previous_flows
+                        .0
+                        .first()
+                        .and_then(|previous| previous.handover_option.as_ref())
+                }
+                .ok_or(Refusal::NoHandover)?,
+            ),
+        };
+        match handover {
+            None => Ok(None),
+            Some(Handover::Text(text)) => Ok(Some(text.clone())),
+            Some(Handover::Path(path)) => {
+                let read = Emission::ReadHandover(ReadHandover { path: path.clone() });
+                match self.emit(read)? {
+                    Outcome::Read(read) => read.map(Some),
+                    _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
+                }
+            }
+        }
+    }
+}
+
 /// The next flow, put in the running one's place.
 trait Replacing {
     /// Gives the next flow its first prompt: what it is told of itself, its
@@ -119,6 +184,7 @@ trait Replacing {
         after: Option<&FlowId>,
         next: &Current,
         told: Vec<Part>,
+        departure: Departure,
     ) -> Result<(), Refusal>;
 }
 
@@ -129,6 +195,7 @@ impl Replacing for Flows {
         after: Option<&FlowId>,
         next: &Current,
         mut parts: Vec<Part>,
+        departure: Departure,
     ) -> Result<(), Refusal> {
         let before = self.taken(By::Permaflow(id))?.row;
         let kept = self.settings()?.previous_flows_kept;
@@ -138,10 +205,14 @@ impl Replacing for Flows {
         }
         let purpose = before.configuration.purpose_option.clone();
         parts.extend(purpose.map(Part::Purpose));
-        parts.extend(before.handover_option.clone().map(Part::Handover));
         parts.extend(before.pending.0.iter().cloned().map(Part::Delivered));
+        let draining = before.current_option.as_ref().filter(|flow| {
+            departure == Departure::AfterTurn
+                && matches!(flow.activity, Activity::Working | Activity::Mended)
+        });
         let row = self.change(id, |row| {
             row.end(&kept);
+            row.draining.0.extend(draining.cloned());
             row.current_option = Some(next.clone());
             row.clone()
         })?;
@@ -150,12 +221,16 @@ impl Replacing for Flows {
             self.change(id, |row| {
                 row.current_option = before.current_option;
                 row.previous_flows = before.previous_flows;
+                row.handover_option = before.handover_option;
+                row.draining = before.draining;
             })?;
             return prompted.and(down);
         }
         self.change(id, Continuing::settle)?;
         self.attend(&next.flow_id);
-        if let Some(before) = &before.current_option {
+        if draining.is_none()
+            && let Some(before) = &before.current_option
+        {
             self.note(self.close(before));
         }
         Ok(())

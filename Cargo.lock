@@ -882,10 +882,8 @@ source = "git+https://github.com/LiGoldragon/translator?rev=b36cd0d0341ede426878
 dependencies = [
  "datom-codec",
  "nexus",
- "nix",
  "protos",
  "rkyv",
- "rustix",
  "signal",
 ]
 

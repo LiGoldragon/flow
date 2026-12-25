@@ -10,15 +10,13 @@ Signal
 [ Configured
   Settings
   Refused.Refusal ]
-[ Program.String
-  SocketPath.String
+[ SocketPath.String
 
-  ; Herdr, which holds the panes: the session the flows are in, the
-  ; milliseconds a call may take, and those an agent may take to be up.
-  SessionName.String
+  ; Herdr, which holds the panes: the socket of the session the flows are in,
+  ; the milliseconds a call may take, and those an agent may take to be up.
   CallTimeout.Integer
   StartTimeout.Integer
-  Herdr.{ Program SessionName CallTimeout StartTimeout }
+  Herdr.{ SocketPath CallTimeout StartTimeout }
 
   Curriculum.{ SocketPath CallTimeout }
 

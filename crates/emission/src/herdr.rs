@@ -1,14 +1,15 @@
-//! The emissions, each one call of Herdr's command. The words here are
-//! Herdr's own: its arguments, and the JSON it answers with.
+//! The emissions, each a request on the socket of Herdr's session. The words
+//! here are Herdr's own: its methods, their parameters, and what it answers.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 use meta_signal_flow::{Effect, Herdr};
 use nexus::Unobserved;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 use signal_flow::{FlowId, PaneId};
-use translator_contract::{
-    Argument, Arguments, Emittable, ExitCode, Milliseconds, ProcessCall, Program, StandardInput,
-    Timeout,
-};
+use translator_contract::Emittable;
 
 use crate::harness::Worded;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
@@ -41,48 +42,42 @@ impl Emittable for Open {
         if let Err(error) = self.directory.link(&flow, &self.socket_path) {
             return Ok(Opening::Refused(error.to_string()));
         }
-        let title = self.address.written();
-        let mut words = vec!["workspace", "create", "--no-focus"];
-        words.extend(["--cwd", &self.root.0, "--label", &title]);
-        let mut variables = vec![
-            format!("{FLOW_ID}={}", flow.0),
-            format!(
-                "{FLOW_SOCKET}={}",
-                self.directory.socket_link(&flow).display()
-            ),
-        ];
+        let mut variables = Map::new();
+        variables.insert(FLOW_ID.to_owned(), json!(flow.0));
+        variables.insert(
+            FLOW_SOCKET.to_owned(),
+            json!(self.directory.socket_link(&flow)),
+        );
         for effect in &self.effect_vector {
             if let Effect::Environment(variable) = effect {
-                variables.push(format!(
-                    "{}={}",
-                    variable.variable_name.0, variable.variable_value.0
-                ));
+                variables.insert(
+                    variable.variable_name.0.clone(),
+                    json!(variable.variable_value.0),
+                );
             }
         }
-        words.extend(variables.iter().flat_map(|variable| ["--env", variable]));
-        let called = self.herdr.call(&words, 0)?;
-        let pane = match &called {
-            Called::Made(answer) => answer
-                .pointer("/result/root_pane/pane_id")
-                .and_then(Value::as_str),
-            _ => None,
+        let workspace = json!({
+            "cwd": self.root.0,
+            "label": self.address.written(),
+            "env": variables,
+        });
+        let answer = match self.herdr.call("workspace.create", workspace, 0)? {
+            Called::Made(answer) => answer,
+            Called::Gone(said) | Called::Refused(said) => {
+                self.directory.clear(&flow);
+                return Ok(Opening::Refused(said));
+            }
         };
-        if let Some(pane) = pane {
-            return Ok(Opening::Opened(Opened {
-                flow_id: flow,
-                session_id: session,
-                pane_id: PaneId(pane.to_owned()),
-            }));
-        }
-        self.directory.clear(&flow);
-        Ok(Opening::Refused(match called {
-            Called::Made(answer) => answer.to_string(),
-            Called::Gone(said) | Called::Refused(said) => said,
+        let pane = answer["result"]["root_pane"]["pane_id"].as_str();
+        Ok(Opening::Opened(Opened {
+            flow_id: flow,
+            session_id: session,
+            pane_id: PaneId(pane.ok_or(Unobserved::Unanswered)?.to_owned()),
         }))
     }
 }
 
-/// Herdr answers once the harness is up and ready to be prompted.
+/// Made once the harness is up and ready to be prompted.
 impl Emittable for Launch {
     type Outcome = Ending;
 
@@ -95,13 +90,21 @@ impl Emittable for Launch {
             Ok(arguments) => arguments,
             Err(error) => return Ok(Ending::Refused(error.to_string())),
         };
-        let name = format!("flow-{}", flow.0);
         let start = self.herdr.start_timeout.0;
-        let timeout = start.to_string();
-        let mut words = vec!["agent", "start", &name, "--kind", &self.harness_name.0];
-        words.extend(["--pane", &self.pane_id.0, "--timeout", &timeout, "--"]);
-        words.extend(arguments.iter().map(String::as_str));
-        self.herdr.call(&words, start).map(Ending::from)
+        let agent = json!({
+            "name": format!("flow-{}", flow.0),
+            "kind": self.harness_name.0,
+            "pane_id": self.pane_id.0,
+            "timeout_ms": start,
+            "args": arguments,
+        });
+        match self.herdr.call("agent.start", agent, 0)? {
+            Called::Made(_) => {
+                let up = json!({ "target": self.pane_id.0, "timeout_ms": start });
+                self.herdr.call("agent.wait", up, start).map(Ending::from)
+            }
+            unmade => Ok(unmade.into()),
+        }
     }
 }
 
@@ -110,7 +113,7 @@ impl Emittable for Look {
 
     fn emit(&self) -> Result<Ending, Unobserved> {
         self.herdr
-            .call(&["agent", "get", &self.pane_id.0], 0)
+            .call("agent.get", json!({ "target": self.pane_id.0 }), 0)
             .map(Ending::from)
     }
 }
@@ -120,12 +123,8 @@ impl Emittable for Prompt {
 
     fn emit(&self) -> Result<Ending, Unobserved> {
         let parts: Vec<String> = self.part_vector.iter().map(Rendering::text).collect();
-        self.herdr
-            .call(
-                &["agent", "prompt", &self.pane_id.0, &parts.join("\n\n")],
-                0,
-            )
-            .map(Ending::from)
+        let prompt = json!({ "target": self.pane_id.0, "text": parts.join("\n\n") });
+        self.herdr.call("agent.prompt", prompt, 0).map(Ending::from)
     }
 }
 
@@ -133,9 +132,14 @@ impl Emittable for Interrupt {
     type Outcome = Ending;
 
     fn emit(&self) -> Result<Ending, Unobserved> {
-        let mut words = vec!["agent", "send-keys", &self.pane_id.0];
-        words.extend(self.keys.0.iter().map(|key| &*key.0));
-        self.herdr.call(&words, 0).map(Ending::from)
+        let keys: Vec<&str> = self.keys.0.iter().map(|key| &*key.0).collect();
+        self.herdr
+            .call(
+                "agent.send_keys",
+                json!({ "target": self.pane_id.0, "keys": keys }),
+                0,
+            )
+            .map(Ending::from)
     }
 }
 
@@ -143,7 +147,8 @@ impl Emittable for Close {
     type Outcome = Ending;
 
     fn emit(&self) -> Result<Ending, Unobserved> {
-        let closed = self.herdr.call(&["pane", "close", &self.pane_id.0], 0)?;
+        let pane = json!({ "pane_id": self.pane_id.0 });
+        let closed = self.herdr.call("pane.close", pane, 0)?;
         self.directory.clear(&self.flow_id);
         Ok(closed.into())
     }
@@ -181,39 +186,36 @@ impl From<Called> for Ending {
     }
 }
 
-/// One call of Herdr's command, in the session the settings name. It may take
-/// this many milliseconds past those of every call.
+/// One request: a line of JSON, answered with a line. It may take this many
+/// milliseconds past those of every call.
 trait Calling {
-    fn call(&self, words: &[&str], further: i64) -> Result<Called, Unobserved>;
+    fn call(&self, method: &str, parameters: Value, further: i64) -> Result<Called, Unobserved>;
 }
 
 impl Calling for Herdr {
-    fn call(&self, words: &[&str], further: i64) -> Result<Called, Unobserved> {
-        let session = ["--session", &self.session_name.0];
-        let returned = ProcessCall {
-            program: Program(self.program.0.clone()),
-            arguments: Arguments(
-                session
-                    .iter()
-                    .chain(words)
-                    .map(|word| Argument((*word).to_owned()))
-                    .collect(),
-            ),
-            standard_input: StandardInput::Null,
-            timeout: Timeout(Milliseconds(self.call_timeout.0 + further)),
-        }
-        .emit()?;
-        if returned.ending == translator_contract::Ending::Exited(ExitCode(0)) {
-            let answer = serde_json::from_str(&returned.standard_output.0);
-            return Ok(Called::Made(answer.unwrap_or_default()));
-        }
-        let said = returned.standard_error.0;
-        let fault: Value = serde_json::from_str(&said).unwrap_or_default();
-        let gone = fault
-            .pointer("/error/code")
-            .and_then(Value::as_str)
-            .is_some_and(|code| code.ends_with("_not_found"));
-        Ok(if gone {
+    fn call(&self, method: &str, parameters: Value, further: i64) -> Result<Called, Unobserved> {
+        let mut stream = match UnixStream::connect(&self.socket_path.0) {
+            Ok(stream) => stream,
+            Err(error) => {
+                return Ok(Called::Refused(format!("{}: {error}", self.socket_path.0)));
+            }
+        };
+        let request = json!({ "id": "flow", "method": method, "params": parameters });
+        let wait = Duration::from_millis(self.call_timeout.0.saturating_add(further) as u64);
+        let mut said = String::new();
+        stream
+            .set_read_timeout(Some(wait))
+            .and_then(|()| stream.set_write_timeout(Some(wait)))
+            .and_then(|()| stream.write_all(format!("{request}\n").as_bytes()))
+            .and_then(|()| BufReader::new(stream).read_line(&mut said))
+            .map_err(|_| Unobserved::Unanswered)?;
+        let answer: Value = serde_json::from_str(&said).map_err(|_| Unobserved::Unanswered)?;
+        let Some(error) = answer.get("error") else {
+            return Ok(Called::Made(answer));
+        };
+        let said = error["message"].as_str().unwrap_or_default().to_owned();
+        let code = error["code"].as_str().unwrap_or_default();
+        Ok(if code.ends_with("_not_found") {
             Called::Gone(said)
         } else {
             Called::Refused(said)

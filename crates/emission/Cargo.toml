@@ -24,7 +24,7 @@ serde_json = { workspace = true, optional = true }
 signal.workspace = true
 signal-curriculum-nexus.workspace = true
 signal-flow.workspace = true
-translator-contract = { workspace = true, features = ["process"], optional = true }
+translator-contract = { workspace = true, optional = true }
 
 [lints]
 workspace = true

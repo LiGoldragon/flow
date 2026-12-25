@@ -645,7 +645,6 @@ rec {
             packageId = "translator-contract";
             optional = true;
             usesDefaultFeatures = false;
-            features = [ "process" ];
           }
         ];
         features = {
@@ -3061,12 +3060,6 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "nix";
-            packageId = "nix";
-            optional = true;
-            features = [ "fs" "poll" "process" "signal" ];
-          }
-          {
             name = "protos";
             packageId = "protos";
             optional = true;
@@ -3078,12 +3071,6 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
-            name = "rustix";
-            packageId = "rustix";
-            optional = true;
-            features = [ "process" ];
-          }
-          {
             name = "signal";
             packageId = "signal";
             usesDefaultFeatures = false;
@@ -3093,7 +3080,7 @@ rec {
           "datom" = [ "dep:datom-codec" "dep:protos" ];
           "process" = [ "dep:nix" "dep:rustix" ];
         };
-        resolvedDefaultFeatures = [ "datom" "default" "process" ];
+        resolvedDefaultFeatures = [ "datom" "default" ];
       };
       "translator-serving" = rec {
         crateName = "translator-serving";

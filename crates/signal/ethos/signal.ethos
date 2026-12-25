@@ -147,9 +147,12 @@ Signal
   Handover.[ Text Path ]
   SessionId.String
   PaneId.String
+  ; AskAgain holds an unanswered ask from a turn that ended. An explicit
+  ; Refresh can repeat it; an automatic attempt does not.
   HandoverState.[ Unasked Asked Given AskAgain ]
   Activity.[ Working Mended Resting Left Waiting ]
-  Current.{ FlowId SessionId PaneId HandoverState Activity }
+  Investigation.[ Untold Told ]
+  Current.{ FlowId SessionId PaneId HandoverState Activity Investigation }
   ; A predecessor ID can be absent for text brought over from the old store.
   PreviousFlow.{ Option<FlowId> Option<Handover> }
   PreviousFlows.⟦ PreviousFlow ⟧

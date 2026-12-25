@@ -4,8 +4,8 @@
 use flow_emission::{Compose, Emission, Open, Outcome, Part, ReadHandover};
 use nexus::Unobserved;
 use signal_flow::{
-    Activity, Current, Effort, FlowId, Handover, HandoverState, Permaflow, PermaflowId, Refusal,
-    Text,
+    Activity, Current, Effort, FlowId, Handover, HandoverState, Investigation, Permaflow,
+    PermaflowId, Refusal, Text,
 };
 
 use crate::delivery::{Calling, Reaching};
@@ -126,6 +126,7 @@ impl Launching for Flows {
             handover_state: again
                 .map_or(HandoverState::Unasked, |flow| flow.handover_state.clone()),
             activity: Activity::Resting,
+            investigation: again.map_or(Investigation::Untold, |flow| flow.investigation.clone()),
         };
         let told = [
             Part::Address(address.clone()),

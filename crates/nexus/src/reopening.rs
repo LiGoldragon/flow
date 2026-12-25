@@ -62,8 +62,11 @@ impl Attending for Flows {
             again.activity = Activity::Mended;
             parts.insert(0, Part::GoOn(self.settings()?.go_on));
         }
-        if again.handover_state == HandoverState::Asked {
-            again.handover_state = HandoverState::AskAgain;
+        if matches!(
+            again.handover_state,
+            HandoverState::Asked | HandoverState::AskAgain
+        ) {
+            again.handover_state = HandoverState::Unasked;
         }
         let row = self.change(&of.row.permaflow_id, |row| {
             row.current_option = Some(again.clone());

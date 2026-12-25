@@ -5,8 +5,8 @@ use meta_signal_flow::{Before, Keys, Settings};
 use nexus::Unobserved;
 use nexus_serving::Emitting;
 use signal_flow::{
-    Activity, Current, Delivered, Event, FlowId, HandoverState, Message, Permaflow, PermaflowId,
-    Refusal, Report_Data, RequestId,
+    Activity, Current, Delivered, Event, FlowId, HandoverState, Investigation, Message, Permaflow,
+    PermaflowId, Refusal, Report_Data, RequestId,
 };
 
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Sent, Taken};
@@ -20,6 +20,12 @@ use crate::reopening::Attending;
 pub enum Reaching {
     Sending,
     Interrupting,
+}
+
+#[derive(PartialEq, Eq)]
+pub enum Asking {
+    Explicit,
+    AtSize,
 }
 
 pub trait Delivering {
@@ -42,7 +48,7 @@ pub trait Delivering {
 
     /// Asks the running flow for its handover. What reached it before is read
     /// by then, and what comes after is the next flow's.
-    fn ask_handover(&self, to: By<'_>) -> Result<FlowId, Refusal>;
+    fn ask_handover(&self, to: By<'_>, asking: Asking) -> Result<FlowId, Refusal>;
 
     /// Does what follows from what a flow's harness reports. What the living
     /// says to a flow that is followed already is said to the running one. A
@@ -129,7 +135,7 @@ impl Delivering for Flows {
         })
     }
 
-    fn ask_handover(&self, to: By<'_>) -> Result<FlowId, Refusal> {
+    fn ask_handover(&self, to: By<'_>, asking: Asking) -> Result<FlowId, Refusal> {
         let taken = self.taken(to)?;
         let current = taken.row.running()?;
         if let By::Flow(flow) = to
@@ -137,7 +143,9 @@ impl Delivering for Flows {
         {
             return Err(Refusal::UnknownFlow(flow.clone()));
         }
-        if current.handover_state == HandoverState::Asked {
+        if current.handover_state == HandoverState::Asked
+            || (asking == Asking::AtSize && current.handover_state == HandoverState::AskAgain)
+        {
             return Ok(current.flow_id.clone());
         }
         let request = self.settings()?.handover_request;
@@ -146,18 +154,16 @@ impl Delivering for Flows {
             vec![Part::HandoverRequest(request)],
             Reaching::Sending,
         );
-        self.change(&taken.row.permaflow_id, |row| {
-            if row.handover_option.is_none() {
-                row.settle();
-            }
-            if let Some(current) = &mut row.current_option {
-                current.handover_state = if reached.is_ok() {
-                    HandoverState::Asked
-                } else {
-                    HandoverState::AskAgain
-                };
-            }
-        })?;
+        if reached.is_ok() {
+            self.change(&taken.row.permaflow_id, |row| {
+                if row.handover_option.is_none() {
+                    row.settle();
+                }
+                if let Some(current) = &mut row.current_option {
+                    current.handover_state = HandoverState::Asked;
+                }
+            })?;
+        }
         reached
     }
 
@@ -310,6 +316,9 @@ impl Calling for Flows {
 
 trait AtSize {
     fn at_size(&self, row: &Permaflow, flow: &FlowId, settings: &Settings) -> Result<(), Refusal>;
+
+    /// Claims the investigator's one report for this flow, not the ask.
+    fn report_miss(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal>;
 }
 
 impl AtSize for Flows {
@@ -323,10 +332,7 @@ impl AtSize for Flows {
         match result {
             Ok(_) | Err(Refusal::Running(_) | Refusal::Starting(_)) => Ok(()),
             Err(failure @ (Refusal::NoHandover | Refusal::NoHandoverFile(_))) => {
-                if matches!(
-                    row.running()?.handover_state,
-                    HandoverState::Unasked | HandoverState::Given
-                ) {
+                if self.report_miss(&row.permaflow_id, flow)? {
                     if let Some(investigator) = &settings.investigator_option {
                         let notice = Part::RefreshFailed(RefreshFailed {
                             address: row.address()?.clone(),
@@ -342,10 +348,25 @@ impl AtSize for Flows {
                         self.note(Err(failure));
                     }
                 }
-                self.ask_handover(By::Flow(flow))?;
+                self.ask_handover(By::Flow(flow), Asking::AtSize)?;
                 Ok(())
             }
             Err(refusal) => Err(refusal),
         }
+    }
+
+    fn report_miss(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal> {
+        let taken = self.taken(By::Permaflow(id))?;
+        if !taken.row.current_option.as_ref().is_some_and(|current| {
+            current.flow_id == *flow && current.investigation == Investigation::Untold
+        }) {
+            return Ok(false);
+        }
+        self.change(id, |row| {
+            if let Some(current) = &mut row.current_option {
+                current.investigation = Investigation::Told;
+            }
+        })?;
+        Ok(true)
     }
 }

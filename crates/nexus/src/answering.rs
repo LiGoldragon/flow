@@ -9,7 +9,7 @@ use signal_flow::{
     StartWith_Data, State,
 };
 
-use crate::delivery::{Calling, Delivering, Reaching};
+use crate::delivery::{Asking, Calling, Delivering, Reaching};
 use crate::index::{By, Continuing, Drawing, Flows, Indexing};
 use crate::launch::{Departure, Launching, Using};
 use crate::matrix::{Kept, Remembering, Row};
@@ -61,7 +61,11 @@ impl Calls for Asked {
         {
             let (flows, current) = (self.flows.clone(), current.clone());
             std::thread::spawn(move || {
-                flows.note(flows.ask_handover(By::Flow(&current)).map(drop))
+                flows.note(
+                    flows
+                        .ask_handover(By::Flow(&current), Asking::Explicit)
+                        .map(drop),
+                )
             });
         }
         result

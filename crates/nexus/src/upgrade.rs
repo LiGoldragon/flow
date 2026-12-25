@@ -8,7 +8,8 @@ use matrix_engine::{
 };
 use meta_signal_flow::Settings;
 use signal_flow::{
-    Draining, Handover, HandoverState, Permaflow, PreviousFlow, PreviousFlows, Text,
+    Current, Draining, Handover, HandoverState, Investigation, Permaflow, PreviousFlow,
+    PreviousFlows, Text,
 };
 
 use super::{
@@ -53,7 +54,7 @@ impl UpgradeFrom<OldRow> for Row {
             .old_handover_option
             .map(|old| Handover::Text(Text(old.0)));
         let given = old
-            .current_option
+            .old_current_option
             .as_ref()
             .is_some_and(|flow| flow.handover_state == HandoverState::Given);
         if !given && let Some(handover) = handover.take() {
@@ -71,7 +72,14 @@ impl UpgradeFrom<OldRow> for Row {
             address_option: old.address_option,
             configuration: old.configuration,
             handover_option: handover,
-            current_option: old.current_option,
+            current_option: old.old_current_option.map(|flow| Current {
+                flow_id: flow.flow_id,
+                session_id: flow.session_id,
+                pane_id: flow.pane_id,
+                handover_state: flow.handover_state,
+                activity: flow.activity,
+                investigation: Investigation::Untold,
+            }),
             previous_flows: PreviousFlows(previous_flows),
             draining: Draining(Vec::new()),
             pending: old.pending,

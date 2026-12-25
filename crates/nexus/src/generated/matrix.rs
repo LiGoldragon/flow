@@ -85,12 +85,25 @@ pub struct OldFlows(pub alloc::vec::Vec<signal_flow::FlowId>);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct OldCurrent {
+    pub flow_id: signal_flow::FlowId,
+    pub session_id: signal_flow::SessionId,
+    pub pane_id: signal_flow::PaneId,
+    pub handover_state: signal_flow::HandoverState,
+    pub activity: signal_flow::Activity,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct OldPermaflow {
     pub permaflow_id: signal_flow::PermaflowId,
     pub address_option: core::option::Option<signal_flow::Address>,
     pub configuration: signal_flow::Configuration,
     pub old_handover_option: core::option::Option<OldHandover>,
-    pub current_option: core::option::Option<signal_flow::Current>,
+    pub old_current_option: core::option::Option<OldCurrent>,
     pub old_flows: OldFlows,
     pub pending: signal_flow::Pending,
 }

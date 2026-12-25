@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use meta_signal_flow::{Effect, FlagName, Held, JsonText, Value as Told};
+use meta_signal_flow::{Effect, FlagName, Held, JsonText, Value as Carried};
 use serde_json::{Value, from_str, json};
 use signal_flow::{Effort, FlowId, Refusal, SessionId};
 
@@ -104,12 +104,12 @@ impl Declaring for Open {
         let mut words = Vec::new();
         for word in opening.iter().chain(&self.harness.word_vector) {
             let value = match (&word.value, &self.effort) {
-                (Told::Title, _) => self.address.written(),
-                (Told::SystemPromptFile, _) => prompt.display().to_string(),
-                (Told::Session, _) => session.0.clone(),
-                (Told::ModelName, _) => self.model_id.0.clone(),
-                (Told::EffortLevel, Effort::Native(effort)) => effort.clone(),
-                (Told::EffortLevel, Effort::Default) => continue,
+                (Carried::Title, _) => self.address.written(),
+                (Carried::SystemPromptFile, _) => prompt.display().to_string(),
+                (Carried::Session, _) => session.0.clone(),
+                (Carried::ModelName, _) => self.model_id.0.clone(),
+                (Carried::EffortLevel, Effort::Native(effort)) => effort.clone(),
+                (Carried::EffortLevel, Effort::Default) => continue,
             };
             let value = format!("{}{value}", word.prefix.0);
             words.extend([word.flag_name.0.clone(), value]);

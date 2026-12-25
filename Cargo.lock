@@ -861,8 +861,8 @@ dependencies = [
 
 [[package]]
 name = "translator-client"
-version = "0.10.0"
-source = "git+https://github.com/LiGoldragon/translator?rev=60895d3bb26630420c28d72df706faf2836dbb9d#60895d3bb26630420c28d72df706faf2836dbb9d"
+version = "0.10.1"
+source = "git+https://github.com/LiGoldragon/translator?rev=0a98c37f02682986f1e307f1d09cfea648c1b4b4#0a98c37f02682986f1e307f1d09cfea648c1b4b4"
 dependencies = [
  "datom-codec",
  "nexus-exchange",
@@ -875,7 +875,7 @@ dependencies = [
 [[package]]
 name = "translator-contract"
 version = "0.7.1"
-source = "git+https://github.com/LiGoldragon/translator?rev=60895d3bb26630420c28d72df706faf2836dbb9d#60895d3bb26630420c28d72df706faf2836dbb9d"
+source = "git+https://github.com/LiGoldragon/translator?rev=0a98c37f02682986f1e307f1d09cfea648c1b4b4#0a98c37f02682986f1e307f1d09cfea648c1b4b4"
 dependencies = [
  "datom-codec",
  "nexus",
@@ -887,7 +887,7 @@ dependencies = [
 [[package]]
 name = "translator-serving"
 version = "0.16.0"
-source = "git+https://github.com/LiGoldragon/translator?rev=60895d3bb26630420c28d72df706faf2836dbb9d#60895d3bb26630420c28d72df706faf2836dbb9d"
+source = "git+https://github.com/LiGoldragon/translator?rev=0a98c37f02682986f1e307f1d09cfea648c1b4b4#0a98c37f02682986f1e307f1d09cfea648c1b4b4"
 dependencies = [
  "datom-codec",
  "nexus",

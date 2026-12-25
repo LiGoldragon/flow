@@ -21,4 +21,4 @@ pub use herdr::Opener;
 #[cfg(feature = "emit")]
 pub use link::{FLOW_ID, FLOW_SOCKET};
 #[cfg(feature = "emit")]
-pub use written::Written;
+pub use written::{Shown, Written};

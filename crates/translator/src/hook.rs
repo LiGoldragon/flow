@@ -1,10 +1,10 @@
 //! What a harness tells its hook, as what it is to the Nexus. The names here
 //! are the harness's own.
 
-use flow_emission::Part;
+use flow_emission::Shown;
 use meta_signal_flow::{Beginning, Prompted_Data, Told};
 use serde_json::Value;
-use signal_flow::{Delivered, Event, Report_Data, SessionId, Tokens, Verbatim};
+use signal_flow::{Event, Report_Data, SessionId, Tokens, Verbatim};
 
 use crate::read::Read;
 
@@ -52,8 +52,8 @@ impl Telling for Value {
 /// A harness, by the words of its own in a prompt.
 trait Judging {
     /// What the living typed: the prompt without the lines the harness puts
-    /// around it. Nothing, where it is the harness's own, or ends with a whole
-    /// part of what the Nexus prompts with.
+    /// around it. Nothing, where it is the harness's own, or whole parts of
+    /// what the Nexus prompts with and no more.
     fn typed(&self, prompt: &str) -> Option<Verbatim>;
 }
 
@@ -65,11 +65,7 @@ impl Judging for Prompted_Data {
         };
         let lines = prompt.lines().filter(|line| !begins(line, &self.around.0));
         let typed = lines.collect::<Vec<_>>().join("\n").trim().to_owned();
-        let lines = typed.rmatch_indices('\n').map(|(end, _)| end + 1);
-        let sent = lines.chain([0]).any(|start| {
-            let rest = &typed[start..];
-            Delivered::read(rest).is_ok() || Part::read(rest).is_ok()
-        });
+        let sent = Vec::<Shown>::read(&format!("[ {typed} ]")).is_ok();
         (!sent && !begins(&typed, &self.own.0)).then_some(Verbatim(typed))
     }
 }

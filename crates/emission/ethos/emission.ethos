@@ -29,8 +29,8 @@ Emission
 
   Attend.{ Herdr PaneId }
 
-  ; What a prompt is made of. Curriculum's text is put as it is; every other
-  ; part is a datom, under the name of its type.
+  ; What a prompt is made of: datoms, and nothing between them. What is
+  ; delivered goes by its own name, every other part by that of its type.
   Part.[
     UserText
     Address

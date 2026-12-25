@@ -15,7 +15,7 @@ use translator_contract::Emittable;
 
 use crate::harness::Starting;
 use crate::link::Linking;
-use crate::{Attend, Close, Ending, Open, Opened, Part, Prompt, Written};
+use crate::{Attend, Close, Ending, Open, Opened, Prompt, Shown, Written};
 
 /// An Open, and the translator's own socket, where the flow's link leads.
 pub struct Opener<'emission> {
@@ -127,7 +127,8 @@ impl Emittable for Prompt {
         if !matches!(pressed, Called::Made(_)) {
             return Ok(pressed.into());
         }
-        let parts: Vec<String> = self.part_vector.iter().map(Rendering::text).collect();
+        let parts = self.part_vector.iter().cloned();
+        let parts: Vec<String> = parts.map(|part| Shown(part).written()).collect();
         let prompt = json!({ "target": self.pane_id.0, "text": parts.join("\n\n") });
         let prompted = self.herdr.call("agent.prompt", prompt, 0)?;
         if let Called::Made(_) = prompted {
@@ -145,21 +146,6 @@ impl Emittable for Close {
         let closed = self.herdr.call("pane.close", pane, 0)?;
         self.directory.clear(&self.flow_id);
         Ok(closed.into())
-    }
-}
-
-/// What a flow reads of a part.
-trait Rendering {
-    fn text(&self) -> String;
-}
-
-impl Rendering for Part {
-    fn text(&self) -> String {
-        match self {
-            Self::UserText(text) => text.0.clone(),
-            Self::Delivered(delivered) => delivered.written(),
-            part => part.written(),
-        }
     }
 }
 

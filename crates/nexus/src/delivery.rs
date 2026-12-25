@@ -5,8 +5,8 @@ use meta_signal_flow::{Before, Keys};
 use nexus::Unobserved;
 use nexus_serving::Emitting;
 use signal_flow::{
-    Activity, Context, Current, Delivered, Event, FlowId, HandoverState, Message,
-    Message_Living_Data, Permaflow, PermaflowId, Refusal, Report_Data, RequestId,
+    Activity, Current, Delivered, Event, FlowId, HandoverState, Message, Permaflow, PermaflowId,
+    Refusal, Report_Data, RequestId,
 };
 
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Sent, Taken};
@@ -54,6 +54,9 @@ pub trait Delivering {
 /// The calls on a flow's pane.
 pub trait Calling {
     fn emit(&self, emission: Emission) -> Result<Outcome, Refusal>;
+
+    /// Writes a refusal in the journal, where nobody waits for it.
+    fn note(&self, done: Result<(), Refusal>);
 
     /// Makes a call that only ends: false where the harness is there no more.
     fn made(&self, emission: Emission) -> Result<bool, Refusal>;
@@ -141,19 +144,15 @@ impl Delivering for Flows {
         let (to, settings) = (By::Flow(flow), self.settings()?);
         let taken = self.taken(to)?;
         let id = taken.row.permaflow_id.clone();
-        let said = match &report.event {
-            Event::Prompted(Some(verbatim)) => Some(Message::Living(Message_Living_Data {
-                context: Context(String::new()),
-                verbatim: verbatim.clone(),
-            })),
+        let typed = match &report.event {
+            Event::Prompted(verbatim) => verbatim.clone().map(Delivered::Typed),
             _ => None,
         };
         if taken.row.flow() != Some(flow) {
             drop(taken);
-            if let Some(said) = said {
-                self.send(None, to, &[&said], Reaching::Sending)?;
-            }
-            return Ok(());
+            return typed.map_or(Ok(()), |typed| {
+                self.deliver(to, vec![typed], Reaching::Sending)
+            });
         }
         if report.event == Event::Left && report.session_id != taken.row.running()?.session_id {
             return Ok(());
@@ -168,8 +167,7 @@ impl Delivering for Flows {
                     (Event::Left, _) => Activity::Left,
                 };
             }
-            let said = said.map(|said| said.delivered(&settings.outsider.0).1);
-            row.pending.0.extend(said);
+            row.pending.0.extend(typed);
             row.clone()
         })?;
         match report.event {
@@ -205,17 +203,18 @@ impl Calling for Flows {
             .map_err(Refusal::Unobserved)
     }
 
+    fn note(&self, done: Result<(), Refusal>) {
+        if let Err(refusal) = done {
+            let _ = self.emit(Emission::Note(refusal));
+        }
+    }
+
     fn made(&self, emission: Emission) -> Result<bool, Refusal> {
         match self.emit(emission)? {
-            Outcome::Launching(ending)
-            | Outcome::Attending(ending)
-            | Outcome::Prompting(ending)
-            | Outcome::Closing(ending) => match ending {
-                Ending::Made => Ok(true),
-                Ending::Gone => Ok(false),
-                Ending::Refused(said) => Err(Refusal::Herdr(said)),
-            },
-            Outcome::Opening(_) => Err(Refusal::Unobserved(Unobserved::Unanswered)),
+            Outcome::Attending(ended) | Outcome::Prompting(ended) | Outcome::Closing(ended) => {
+                Ok(ended? == Ending::Made)
+            }
+            _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
         }
     }
 

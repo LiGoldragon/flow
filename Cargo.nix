@@ -583,7 +583,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.1.3";
+        version = "1.2.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -601,6 +601,18 @@ rec {
           {
             name = "nexus";
             packageId = "nexus";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "nexus-exchange";
+            packageId = "nexus-exchange";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "nexus-querying";
+            packageId = "nexus-querying";
             optional = true;
             usesDefaultFeatures = false;
           }
@@ -649,13 +661,13 @@ rec {
         ];
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-curriculum-nexus/datom" "signal-flow/datom" "meta-signal-flow/datom" ];
-          "emit" = [ "datom" "dep:nexus" "dep:rustix" "dep:serde_json" "dep:translator-contract" ];
+          "emit" = [ "datom" "dep:nexus" "dep:nexus-exchange" "dep:nexus-querying" "dep:rustix" "dep:serde_json" "dep:translator-contract" ];
         };
         resolvedDefaultFeatures = [ "datom" "emit" ];
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.1.3";
+        version = "1.2.0";
         edition = "2024";
         crateBin = [
           {
@@ -690,11 +702,6 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "nexus-querying";
-            packageId = "nexus-querying";
-            usesDefaultFeatures = false;
-          }
-          {
             name = "nexus-serving";
             packageId = "nexus-serving";
             usesDefaultFeatures = false;
@@ -721,10 +728,6 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "signal-curriculum-nexus";
-            packageId = "signal-curriculum-nexus";
-          }
-          {
             name = "signal-flow";
             packageId = "signal-flow";
           }
@@ -746,7 +749,7 @@ rec {
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.1.3";
+        version = "1.2.0";
         edition = "2024";
         crateBin = [
           {
@@ -809,22 +812,6 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "nexus-querying";
-            packageId = "nexus-querying";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
             name = "serde_json";
             packageId = "serde_json";
           }
@@ -864,10 +851,7 @@ rec {
             features = [ "text" ];
           }
         ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
+
       };
       "fnv" = rec {
         crateName = "fnv";
@@ -1326,7 +1310,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.1.3";
+        version = "1.2.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -2455,7 +2439,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.1.3";
+        version = "1.2.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";
@@ -2463,7 +2447,6 @@ rec {
           {
             name = "datom-codec";
             packageId = "datom-codec";
-            optional = true;
             features = [ "rkyv" ];
           }
           {
@@ -2499,7 +2482,7 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "nexus/datom" "signal-curriculum-nexus/datom" ];
+          "datom" = [ "dep:protos" "signal/datom" "nexus/datom" "signal-curriculum-nexus/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
@@ -2988,13 +2971,13 @@ rec {
       };
       "translator-client" = rec {
         crateName = "translator-client";
-        version = "0.9.0";
+        version = "0.10.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "b36cd0d0341ede4268787aadee3eb76ea04a956d";
-          sha256 = "0br3ivmpg3vaxjib85zi4i3wdiac12j7fcg6plsrcmds40mly5ms";
+          rev = "60895d3bb26630420c28d72df706faf2836dbb9d";
+          sha256 = "0a72pmlhjbfdphgkzyhgkqx4b6siw61az0a040iifcc8qpwdxi6x";
         };
         libName = "translator_client";
         dependencies = [
@@ -3044,8 +3027,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "b36cd0d0341ede4268787aadee3eb76ea04a956d";
-          sha256 = "0br3ivmpg3vaxjib85zi4i3wdiac12j7fcg6plsrcmds40mly5ms";
+          rev = "60895d3bb26630420c28d72df706faf2836dbb9d";
+          sha256 = "0a72pmlhjbfdphgkzyhgkqx4b6siw61az0a040iifcc8qpwdxi6x";
         };
         libName = "translator_contract";
         dependencies = [
@@ -3084,13 +3067,13 @@ rec {
       };
       "translator-serving" = rec {
         crateName = "translator-serving";
-        version = "0.15.0";
+        version = "0.16.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "b36cd0d0341ede4268787aadee3eb76ea04a956d";
-          sha256 = "0br3ivmpg3vaxjib85zi4i3wdiac12j7fcg6plsrcmds40mly5ms";
+          rev = "60895d3bb26630420c28d72df706faf2836dbb9d";
+          sha256 = "0a72pmlhjbfdphgkzyhgkqx4b6siw61az0a040iifcc8qpwdxi6x";
         };
         libName = "translator_serving";
         dependencies = [

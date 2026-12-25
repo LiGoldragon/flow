@@ -9,7 +9,6 @@ use signal_flow::{Activity, FlowId, Permaflow, Refusal};
 use crate::delivery::{Calling, Reaching};
 use crate::index::{By, Continuing, Flows, Indexing, Taken};
 use crate::launch::Launching;
-use crate::reminder::Noted;
 
 pub trait Attending {
     /// Stays by the running flow, on a thread of its own, and opens it again
@@ -33,7 +32,7 @@ impl Attending for Flows {
                     Ok(true) => {}
                     Ok(false) => return,
                     Err(refusal) => {
-                        Err(refusal).noted();
+                        flows.note(Err(refusal));
                         let pause = settings.herdr.call_timeout.0;
                         std::thread::sleep(Duration::from_millis(pause as u64));
                     }

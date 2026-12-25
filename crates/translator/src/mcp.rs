@@ -1,23 +1,19 @@
-//! A flow's MCP server: one tool, which takes a flow datom, sends it to the
-//! Nexus in Signal and gives back the answer's datom. JSON-RPC 2.0, one
-//! message to a line.
+//! A flow's MCP server: one tool, which gives the translator the text of a
+//! request and gives back the text it answers. JSON-RPC 2.0, one message to a
+//! line.
 
 use std::io::{self, BufRead, Write};
 
-use flow_emission::Written;
+use meta_signal_flow::Tool;
 use serde_json::{Value, json};
-use signal_flow::Input;
-
-use crate::generated::Tool;
-use crate::own::{Own, Reaching};
-use crate::read::Read;
+use translator_client::{TextClient, TextRequesting};
 
 const PARSE_ERROR: i64 = -32700;
 const METHOD_NOT_FOUND: i64 = -32601;
 
 pub struct ToolServer {
     pub tool: Tool,
-    pub own: Own,
+    pub client: TextClient,
 }
 
 pub trait Serving {
@@ -42,9 +38,6 @@ trait Answering {
     fn answered(&self, line: &str) -> Option<Value>;
 
     fn listing(&self) -> Value;
-
-    /// The Nexus's answer to a request, or why there is none.
-    fn called(&self, request: &str) -> Result<String, String>;
 }
 
 impl Answering for ToolServer {
@@ -71,9 +64,9 @@ impl Answering for ToolServer {
             "tools/list" => json!({ "tools": [self.listing()] }),
             "tools/call" => {
                 let request = parameters["arguments"]["request"].as_str();
-                let answer = self.called(request.unwrap_or_default());
+                let answer = self.client.request(request.unwrap_or_default());
                 let failed = answer.is_err();
-                let text = answer.unwrap_or_else(|reason| reason);
+                let text = answer.unwrap_or_else(|error| error.to_string());
                 json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
             }
             method => {
@@ -100,12 +93,5 @@ impl Answering for ToolServer {
                 "additionalProperties": false
             }
         })
-    }
-
-    fn called(&self, request: &str) -> Result<String, String> {
-        self.own
-            .ask(Input::read(request)?, &self.tool.answer_timeout)
-            .map(|output| output.written())
-            .map_err(|error| error.to_string())
     }
 }

@@ -1,6 +1,8 @@
 //! What the Flow Nexus wants done in the world, generated from
 //! `ethos/emission.ethos`, and, under `emit`, the call that does each.
 
+#[cfg(feature = "emit")]
+mod curriculum;
 #[rustfmt::skip]
 #[path = "generated/emission.rs"]
 mod generated;
@@ -14,6 +16,8 @@ mod link;
 mod written;
 
 pub use generated::*;
+#[cfg(feature = "emit")]
+pub use herdr::Opener;
 #[cfg(feature = "emit")]
 pub use link::{FLOW_ID, FLOW_SOCKET};
 #[cfg(feature = "emit")]

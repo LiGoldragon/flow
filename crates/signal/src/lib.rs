@@ -10,6 +10,7 @@ pub mod call;
 #[rustfmt::skip]
 #[path = "generated/signal.rs"]
 mod generated;
+pub mod id;
 
 pub use generated::*;
 

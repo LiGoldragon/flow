@@ -1,134 +1,109 @@
-//! The emissions, each a request on the socket of Herdr's session. The words
-//! here are Herdr's own: its methods, their parameters, and what it answers.
+//! The emissions made on Herdr, each a request on the socket of its session.
+//! The words here are Herdr's own: its methods, their parameters, and what it
+//! answers.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::time::Duration;
 
-use meta_signal_flow::{Effect, Herdr, Keys};
+use meta_signal_flow::{Herdr, Keys};
 use nexus::Unobserved;
-use serde_json::{Map, Value, json};
-use signal_flow::{FlowId, PaneId, SessionId};
+use serde_json::{Value, json};
+use signal_flow::{FlowId, PaneId, Refusal, SessionId};
 use translator_contract::Emittable;
 
-use crate::harness::Worded;
-use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
-use crate::{
-    Attend, Close, Emission, Ending, Launch, Open, Opened, Opening, Outcome, Part, Prompt, Written,
-};
+use crate::harness::Starting;
+use crate::link::Linking;
+use crate::{Attend, Close, Ending, Open, Opened, Part, Prompt, Written};
 
-impl Emittable for Emission {
-    type Outcome = Outcome;
-
-    fn emit(&self) -> Result<Outcome, Unobserved> {
-        match self {
-            Self::Open(open) => open.emit().map(Outcome::Opening),
-            Self::Launch(launch) => launch.emit().map(Outcome::Launching),
-            Self::Attend(attend) => attend.emit().map(Outcome::Attending),
-            Self::Prompt(prompt) => prompt.emit().map(Outcome::Prompting),
-            Self::Close(close) => close.emit().map(Outcome::Closing),
-        }
-    }
+/// An Open, and the translator's own socket, where the flow's link leads.
+pub struct Opener<'emission> {
+    pub open: &'emission Open,
+    pub socket: &'emission Path,
 }
 
-impl Emittable for Open {
-    type Outcome = Opening;
+/// The pane's shell shows its prompt before the harness is started: a line
+/// typed before that is cut at 4,095 characters.
+impl Emittable for Opener<'_> {
+    type Outcome = Result<Opened, Refusal>;
 
-    fn emit(&self) -> Result<Opening, Unobserved> {
-        let (flow, session) = match &self.current_option {
+    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
+        let Open { herdr, address, .. } = self.open;
+        let (flow, session) = match &self.open.current_option {
             Some(current) => (current.flow_id.clone(), current.session_id.clone()),
             None => {
                 let session = SessionId::drawn();
                 (FlowId(session.0[..6].to_owned()), session)
             }
         };
-        if let Err(error) = self.directory.link(&flow, &self.socket_path) {
-            return Ok(Opening::Refused(error.to_string()));
-        }
-        let mut variables = Map::new();
-        variables.insert(FLOW_ID.to_owned(), json!(flow.0));
-        variables.insert(
-            FLOW_SOCKET.to_owned(),
-            json!(self.directory.socket_link(&flow)),
-        );
-        for effect in &self.effect_vector {
-            if let Effect::Environment(variable) = effect {
-                variables.insert(
-                    variable.variable_name.0.clone(),
-                    json!(variable.variable_value.0),
-                );
-            }
-        }
+        let start = match self.open.start(&flow, &session, self.socket) {
+            Ok(start) => start,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
         let workspace = json!({
-            "cwd": self.root.0,
-            "label": self.address.written(),
-            "env": variables,
+            "cwd": self.open.root.0,
+            "label": address.written(),
+            "env": start.variables,
         });
-        let answer = match self.herdr.call("workspace.create", workspace, 0)? {
-            Called::Made(answer) => answer,
-            Called::Gone(said) | Called::Refused(said) => {
-                self.directory.clear(&flow);
-                return Ok(Opening::Refused(said));
-            }
+        let refused = |called| match called {
+            Called::Refused(said) => Err(Refusal::Herdr(said)),
+            _ => Err(Refusal::Down(address.clone())),
+        };
+        let created = herdr.call("workspace.create", workspace, 0);
+        let Ok(Called::Made(answer)) = &created else {
+            self.open.directory.clear(&flow);
+            return created.map(refused);
         };
         let pane = answer["result"]["root_pane"]["pane_id"].as_str();
-        Ok(Opening::Opened(Opened {
+        let opened = Opened {
             flow_id: flow,
             session_id: session,
             pane_id: PaneId(pane.ok_or(Unobserved::Unanswered)?.to_owned()),
-        }))
-    }
-}
-
-/// Made once the harness is up and ready to be prompted. The pane's shell shows
-/// its prompt first: a line typed before that is cut at 4,095 characters.
-impl Emittable for Launch {
-    type Outcome = Ending;
-
-    fn emit(&self) -> Result<Ending, Unobserved> {
-        let flow = &self.flow_id;
-        if let Err(error) = self.directory.write_prompt(flow, &self.system_text) {
-            return Ok(Ending::Refused(error.to_string()));
-        }
-        let arguments = match self.words(&self.directory.system_prompt(flow)) {
-            Ok(arguments) => arguments,
-            Err(error) => return Ok(Ending::Refused(error.to_string())),
         };
-        let (pane, start) = (&self.pane_id.0, self.herdr.start_timeout.0);
+        let (pane, wait) = (&opened.pane_id.0, herdr.start_timeout.0);
         let shown = json!({
             "pane_id": pane,
             "source": "visible",
             "match": { "type": "regex", "value": r"\S" },
-            "timeout_ms": start,
+            "timeout_ms": wait,
         });
         let agent = json!({
-            "name": format!("flow-{}", flow.0),
-            "kind": self.harness_name.0,
+            "name": format!("flow-{}", opened.flow_id.0),
+            "kind": self.open.harness.target.written().to_lowercase(),
             "pane_id": pane,
-            "timeout_ms": start,
-            "args": arguments,
+            "timeout_ms": wait,
+            "args": start.arguments,
         });
-        let up = json!({ "target": pane, "timeout_ms": start });
-        for (method, parameters) in [
+        let up = json!({ "target": pane, "timeout_ms": wait });
+        let started = [
             ("pane.wait_for_output", shown),
             ("agent.start", agent),
             ("agent.wait", up),
-        ] {
-            let called = self.herdr.call(method, parameters, start)?;
-            if !matches!(called, Called::Made(_)) {
-                return Ok(called.into());
-            }
-        }
-        Ok(Ending::Made)
+        ]
+        .into_iter()
+        .map(|(method, parameters)| herdr.call(method, parameters, wait))
+        .find(|called| !matches!(called, Ok(Called::Made(_))));
+        let Some(ended) = started else {
+            return Ok(Ok(opened));
+        };
+        let close = Close {
+            herdr: herdr.clone(),
+            pane_id: opened.pane_id,
+            directory: self.open.directory.clone(),
+            flow_id: opened.flow_id,
+        };
+        let _ = close.emit();
+        ended.map(refused)
     }
 }
 
 /// Made for as long as the harness is there: Herdr waits for one status of it,
 /// then for any other, and says so when it ends.
 impl Emittable for Attend {
-    type Outcome = Ending;
+    type Outcome = Result<Ending, Refusal>;
 
-    fn emit(&self) -> Result<Ending, Unobserved> {
+    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
         let statuses = [
             json!(["blocked"]),
             json!(["idle", "working", "done", "unknown"]),
@@ -140,14 +115,14 @@ impl Emittable for Attend {
                 return Ok(ended.into());
             }
         }
-        Ok(Ending::Gone)
+        Ok(Ok(Ending::Gone))
     }
 }
 
 impl Emittable for Prompt {
-    type Outcome = Ending;
+    type Outcome = Result<Ending, Refusal>;
 
-    fn emit(&self) -> Result<Ending, Unobserved> {
+    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
         let pressed = self.herdr.press(&self.pane_id, &self.before.0)?;
         if !matches!(pressed, Called::Made(_)) {
             return Ok(pressed.into());
@@ -163,9 +138,9 @@ impl Emittable for Prompt {
 }
 
 impl Emittable for Close {
-    type Outcome = Ending;
+    type Outcome = Result<Ending, Refusal>;
 
-    fn emit(&self) -> Result<Ending, Unobserved> {
+    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
         let pane = json!({ "pane_id": self.pane_id.0 });
         let closed = self.herdr.call("pane.close", pane, 0)?;
         self.directory.clear(&self.flow_id);
@@ -188,19 +163,20 @@ impl Rendering for Part {
     }
 }
 
-/// How Herdr answered: what it said of a call it made, or why it made none.
+/// How Herdr answered: what it said of a call it made, that there is no such
+/// harness, or why it made none.
 enum Called {
     Made(Value),
-    Gone(String),
+    Gone,
     Refused(String),
 }
 
-impl From<Called> for Ending {
+impl From<Called> for Result<Ending, Refusal> {
     fn from(called: Called) -> Self {
         match called {
-            Called::Made(_) => Self::Made,
-            Called::Gone(_) => Self::Gone,
-            Called::Refused(said) => Self::Refused(said),
+            Called::Made(_) => Ok(Ending::Made),
+            Called::Gone => Ok(Ending::Gone),
+            Called::Refused(said) => Err(Refusal::Herdr(said)),
         }
     }
 }
@@ -234,12 +210,11 @@ impl Calling for Herdr {
         let Some(error) = answer.get("error") else {
             return Ok(Called::Made(answer));
         };
-        let said = error["message"].as_str().unwrap_or_default().to_owned();
-        let code = error["code"].as_str().unwrap_or_default();
-        Ok(match code {
-            "agent_not_running" => Called::Gone(said),
-            code if code.ends_with("_not_found") => Called::Gone(said),
-            _ => Called::Refused(said),
+        let said = error["message"].as_str().unwrap_or_default();
+        Ok(match error["code"].as_str().unwrap_or_default() {
+            "agent_not_running" => Called::Gone,
+            code if code.ends_with("_not_found") => Called::Gone,
+            _ => Called::Refused(said.to_owned()),
         })
     }
 

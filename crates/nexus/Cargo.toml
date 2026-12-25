@@ -14,14 +14,12 @@ matrix-engine.workspace = true
 meta-signal-flow.workspace = true
 nexus.workspace = true
 nexus-exchange.workspace = true
-nexus-querying.workspace = true
 nexus-serving.workspace = true
 nix.workspace = true
 rkyv.workspace = true
 rustix.workspace = true
 shared-translator.workspace = true
 signal.workspace = true
-signal-curriculum-nexus.workspace = true
 signal-flow.workspace = true
 tokio.workspace = true
 

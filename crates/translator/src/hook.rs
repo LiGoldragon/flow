@@ -1,10 +1,12 @@
 //! What a harness tells its hook, as what it is to the Nexus. The names here
 //! are the harness's own.
 
+use flow_emission::Part;
+use meta_signal_flow::Told;
 use serde_json::Value;
-use signal_flow::{Event, Report_Data, SessionId, Tokens, Verbatim};
+use signal_flow::{Delivered, Event, Report_Data, SessionId, Tokens, Verbatim};
 
-use crate::generated::Told;
+use crate::read::Read;
 
 pub trait Telling {
     /// What the Nexus is told: nothing of a turn that goes on, with a prompt
@@ -15,13 +17,9 @@ pub trait Telling {
 impl Telling for Value {
     fn report(&self, told: &Told) -> Option<Report_Data> {
         let event = match told {
-            Told::Prompted(beginnings) => {
+            Told::Prompted => {
                 let prompt = self["prompt"].as_str().unwrap_or_default();
-                let sent = beginnings.iter().any(|beginning| {
-                    let mut lines = prompt.lines();
-                    lines.any(|line| line.starts_with(&beginning.0))
-                });
-                Event::Prompted((!sent).then(|| Verbatim(prompt.to_owned())))
+                Event::Prompted((!prompt.sent()).then(|| Verbatim(prompt.to_owned())))
             }
             Told::Rested => {
                 let transcript = self["transcript_path"]
@@ -43,11 +41,29 @@ impl Telling for Value {
             }
             Told::Ended => Event::Ended,
             Told::Left => Event::Left,
+            Told::Reopened(_) => return None,
         };
         Some(Report_Data {
             session_id: SessionId(self["session_id"].as_str()?.to_owned()),
             event,
         })
+    }
+}
+
+/// A prompt.
+trait Judging {
+    /// Whether it is not of the living's own words: it ends with a whole part
+    /// of what the Nexus prompts with, or is the harness's own.
+    fn sent(&self) -> bool;
+}
+
+impl Judging for str {
+    fn sent(&self) -> bool {
+        let prompt = self.trim_end();
+        let lines = prompt.rmatch_indices('\n').map(|(end, _)| end + 1);
+        let mut last = lines.chain([0]).map(|start| &prompt[start..]);
+        prompt.starts_with("<task-notification>")
+            || last.any(|text| Delivered::read(text).is_ok() || Part::read(text).is_ok())
     }
 }
 

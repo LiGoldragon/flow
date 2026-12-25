@@ -1,25 +1,31 @@
-; What the Flow Nexus wants done in the world: a flow's pane opened, its
-; harness launched there, attended until it ends, and prompted, and the pane
-; closed. Each emission is made on Herdr by the translator, and has one
-; outcome, in the same order.
+; What the Flow Nexus wants done in the world: a permaflow's two prompts
+; composed, a flow's harness opened in a pane of its own, attended until it
+; ends, and prompted, and the pane closed; and a refusal noted in the journal,
+; where nobody waits for it. Each emission is made by the translator, on
+; Curriculum or on Herdr, and has one outcome, in the same order.
 ;
 ; Open names the flow, unless it is given one to open again: the translator
 ; draws its session's identifier, and the FlowId is that identifier's
-; beginning. A harness that is not there any more is Gone; Refused is what
-; Herdr said, as it said it.
+; beginning. Opened is up and ready to be prompted; one that does not come up
+; is closed, and Down. A harness that is not there any more is Gone.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current ]
-  :signal_curriculum_nexus:[ SystemText UserText ]
-  :meta_signal_flow:[ Herdr Directory SocketPath HandoverRequest GoOn HarnessName Word Effect Before After ModelId ] ]
-[ Open Launch Attend Prompt Close ]
-[ Opening Launching.Ending Attending.Ending Prompting.Ending Closing.Ending ]
-[ Ending.[ Made Gone Refused.String ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Modules Features Refusal ]
+  :signal_curriculum_nexus:[ SystemText UserText Target ]
+  :meta_signal_flow:[ Curriculum Herdr Directory SystemKinds HandoverRequest GoOn HookProgram Tool Harness Before After ModelId ] ]
+[ Compose Open Attend Prompt Close Note.Refusal ]
+[ Composing.Result<Composed Refusal>
+  Opening.Result<Opened Refusal>
+  Attending.Result<Ending Refusal>
+  Prompting.Result<Ending Refusal>
+  Closing.Result<Ending Refusal>
+  Noted ]
+[ Ending.[ Made Gone ]
 
-  Open.{ Herdr Root Directory SocketPath Address ⟦ Effect ⟧ Option<Current> }
+  Compose.{ Curriculum Address Target SystemKinds Modules }
+  Composed.{ SystemText UserText }
+
+  Open.{ Herdr Directory Root Address Option<Current> ModelId Effort Harness Features HookProgram Tool SystemText }
   Opened.{ FlowId SessionId PaneId }
-  Opening.[ Opened Refused.String ]
-
-  Launch.{ Herdr PaneId Directory Address FlowId ModelId Effort SessionId SystemText HarnessName ⟦ Word ⟧ ⟦ Effect ⟧ }
 
   Attend.{ Herdr PaneId }
 

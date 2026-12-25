@@ -1,19 +1,20 @@
 //! The index: the permaflows, each found by its address, its ID or its flow,
 //! and what a row becomes as its flows go by.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use meta_signal_flow::{Harness, ModelRecord, PreviousFlowsKept, Settings, SocketPath};
+use meta_signal_flow::{Harness, ModelRecord, PreviousFlowsKept, Settings};
 use nexus_exchange::ValidAdmission;
 use nexus_serving::EmissionLane;
+use signal_flow::id::Id;
 use signal_flow::{
     Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Message, Modules,
-    Pending, Permaflow, PermaflowId, PreviousFlows, Purpose, Refusal, RequestId, Said,
+    Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 
-use crate::matrix::{Kept, Matrix, Remembering, Row, Tabled};
+use crate::matrix::{Kept, Matrix, Remembering, Row, SETTINGS};
 
 /// The permaflows and their flows, held once and shared.
 #[derive(Clone)]
@@ -21,10 +22,8 @@ pub struct Flows(pub(crate) Arc<Held>);
 
 pub struct Held {
     pub(crate) matrix: Mutex<Matrix>,
-    pub(crate) turns: Mutex<BTreeMap<PermaflowId, Arc<Turn>>>,
+    pub(crate) turns: Mutex<HashMap<PermaflowId, Arc<Turn>>>,
     pub(crate) translator: EmissionLane,
-    /// The Nexus's own socket, where every flow's link leads.
-    pub(crate) socket_path: SocketPath,
     pub(crate) admission: ValidAdmission,
 }
 
@@ -113,7 +112,7 @@ impl Indexing for Flows {
     }
 
     fn settings(&self) -> Result<Settings, Refusal> {
-        match self.matrix().one::<Kept>(Kept::TABLE)? {
+        match self.matrix().one::<Kept>(&SETTINGS)? {
             Some(Kept(settings)) => Ok(settings),
             None => Err(Refusal::Unconfigured),
         }
@@ -121,9 +120,9 @@ impl Indexing for Flows {
 
     fn mint(&self) -> Result<PermaflowId, Refusal> {
         let matrix = self.matrix();
-        let mut id = PermaflowId(Drawn::drawn().0);
+        let mut id = PermaflowId(Id::drawn());
         while matrix.one::<Row>(&id.0)?.is_some() {
-            id = PermaflowId(Drawn::drawn().0);
+            id = PermaflowId(Id::drawn());
         }
         matrix.write(Row(Permaflow {
             permaflow_id: id.clone(),
@@ -131,7 +130,7 @@ impl Indexing for Flows {
             configuration: Configuration {
                 model_option: None,
                 effort: Effort::Default,
-                purpose: Purpose(String::new()),
+                purpose_option: None,
                 modules: Modules(Vec::new()),
                 features: Features(Vec::new()),
                 root_option: None,
@@ -155,7 +154,7 @@ impl Indexing for Flows {
             Edit::Address(address) => row.address_option = Some(address),
             Edit::Model(model) => row.configuration.model_option = Some(model),
             Edit::Effort(effort) => row.configuration.effort = effort,
-            Edit::Purpose(purpose) => row.configuration.purpose = purpose,
+            Edit::Purpose(purpose) => row.configuration.purpose_option = Some(purpose),
             Edit::Modules(modules) => row.configuration.modules = modules,
             Edit::Features(features) => row.configuration.features = features,
             Edit::Root(root) => row.configuration.root_option = Some(root),
@@ -248,7 +247,7 @@ impl Sent for Message {
             Self::Result(reply) | Self::Done(reply) | Self::Withdrawal(reply) => {
                 reply.request_id.clone()
             }
-            _ => RequestId(Drawn::drawn().0),
+            _ => RequestId(Id::drawn()),
         };
         let id = request_id.clone();
         let said = |string: &String| Said {
@@ -298,33 +297,22 @@ impl Chosen for Settings {
             .and_then(|record| {
                 self.harness_vector
                     .iter()
-                    .find(|harness| harness.harness_name == record.harness_name)
+                    .find(|harness| harness.target == record.target)
                     .map(|harness| (record, harness))
             })
             .ok_or_else(|| Refusal::UnknownModel(model.clone()))
     }
 }
 
-/// An id of the Nexus's own: a letter, a digit, and again.
-pub struct Drawn(pub String);
-
 pub trait Drawing {
     fn drawn() -> Self;
 }
 
-impl Drawing for Drawn {
+impl Drawing for Id {
     fn drawn() -> Self {
-        const LETTERS: &[u8] = b"abcdefghjkmnpqrstuvwxyz";
-        const DIGITS: &[u8] = b"23456789";
         let mut random = [0u8; 4];
         rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
             .expect("the kernel gives four bytes at random");
-        Self(
-            random
-                .iter()
-                .zip([LETTERS, DIGITS, LETTERS, DIGITS])
-                .map(|(byte, set)| char::from(set[usize::from(*byte) % set.len()]))
-                .collect(),
-        )
+        Self(u32::from_le_bytes(random) % Self::COUNT)
     }
 }

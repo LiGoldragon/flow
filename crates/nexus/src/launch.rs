@@ -1,21 +1,14 @@
 //! A flow's harness, opened: a permaflow's next flow, given its first prompt
 //! and put in the running one's place.
 
-use flow_emission::{Emission, Launch, Open, Opening, Outcome, Part};
-use meta_signal_flow::{Effect, Harness, Settings};
+use flow_emission::{Compose, Emission, Open, Outcome, Part};
 use nexus::Unobserved;
-use signal_curriculum_nexus::{
-    CallerFaculty, FacultyDomain, FacultyRole, StartupComposition, StartupSelection, SystemModules,
-    UserModules,
-};
 use signal_flow::{
-    Activity, Current, Effort, Features, FlowId, HandoverState, Permaflow, PermaflowId, Refusal,
+    Activity, Current, Effort, FlowId, HandoverState, Permaflow, PermaflowId, Refusal,
 };
 
-use crate::curriculum::Composing;
 use crate::delivery::{Calling, Reaching};
 use crate::index::{By, Chosen, Continuing, Flows, Indexing};
-use crate::reminder::Noted;
 use crate::reopening::Attending;
 
 pub trait Launching {
@@ -25,8 +18,7 @@ pub trait Launching {
     fn launch(&self, id: &PermaflowId, after: Option<&FlowId>) -> Result<FlowId, Refusal>;
 
     /// Opens a harness in a pane of its own, for a new flow, or for this one
-    /// on its conversation, and gives what a new flow is told of itself. One
-    /// that does not come up is closed.
+    /// on its conversation, and gives what a new flow is told of itself.
     fn open(
         &self,
         row: &Permaflow,
@@ -62,53 +54,48 @@ impl Launching for Flows {
         let settings = self.settings()?;
         let address = row.address()?;
         let (record, harness) = settings.chosen(row)?;
-        let effects = harness.effects(&row.configuration.features)?;
-        let texts = settings.composed(row)?;
-        let root = row.configuration.root_option.as_ref();
-        let flow = match self.emit(Emission::Open(Open {
-            herdr: settings.herdr.clone(),
-            root: root.unwrap_or(&settings.root).clone(),
-            directory: settings.directory.clone(),
-            socket_path: self.0.socket_path.clone(),
-            address: address.clone(),
-            effect_vector: effects.clone(),
-            current_option: again.cloned(),
-        }))? {
-            Outcome::Opening(Opening::Opened(opened)) => Current {
-                flow_id: opened.flow_id,
-                session_id: opened.session_id,
-                pane_id: opened.pane_id,
-                handover_state: again
-                    .map_or(HandoverState::Unasked, |flow| flow.handover_state.clone()),
-                activity: Activity::Resting,
-            },
-            Outcome::Opening(Opening::Refused(said)) => return Err(Refusal::Herdr(said)),
-            _ => return Err(Refusal::Unobserved(Unobserved::Unanswered)),
-        };
         let effort = match &row.configuration.effort {
             Effort::Default => &record.effort,
             effort => effort,
         };
-        let words = again.map_or(&harness.new.0, |_| &harness.again.0);
-        let launched = self.made(Emission::Launch(Launch {
-            herdr: settings.herdr.clone(),
-            pane_id: flow.pane_id.clone(),
-            directory: settings.directory.clone(),
+        let composed = Emission::Compose(Compose {
+            curriculum: settings.curriculum.clone(),
             address: address.clone(),
-            flow_id: flow.flow_id.clone(),
+            target: record.target.clone(),
+            system_kinds: settings.system_kinds.clone(),
+            modules: row.configuration.modules.clone(),
+        });
+        let Outcome::Composing(composed) = self.emit(composed)? else {
+            return Err(Refusal::Unobserved(Unobserved::Unanswered));
+        };
+        let texts = composed?;
+        let root = row.configuration.root_option.as_ref();
+        let opened = Emission::Open(Open {
+            herdr: settings.herdr.clone(),
+            directory: settings.directory.clone(),
+            root: root.unwrap_or(&settings.root).clone(),
+            address: address.clone(),
+            current_option: again.cloned(),
             model_id: record.model_id.clone(),
             effort: effort.clone(),
-            session_id: flow.session_id.clone(),
+            harness: harness.clone(),
+            features: row.configuration.features.clone(),
+            hook_program: settings.hook_program.clone(),
+            tool: settings.tool.clone(),
             system_text: texts.system_text,
-            harness_name: harness.harness_name.clone(),
-            word_vector: words.iter().chain(&harness.word_vector).cloned().collect(),
-            effect_vector: effects,
-        }));
-        if !matches!(launched, Ok(true)) {
-            self.close(&flow)?;
-            launched?;
-            return Err(Refusal::Down(address.clone()));
-        }
+        });
+        let Outcome::Opening(opened) = self.emit(opened)? else {
+            return Err(Refusal::Unobserved(Unobserved::Unanswered));
+        };
+        let opened = opened?;
+        let flow = Current {
+            flow_id: opened.flow_id,
+            session_id: opened.session_id,
+            pane_id: opened.pane_id,
+            handover_state: again
+                .map_or(HandoverState::Unasked, |flow| flow.handover_state.clone()),
+            activity: Activity::Resting,
+        };
         let told = vec![
             Part::UserText(texts.user_text),
             Part::Address(address.clone()),
@@ -149,7 +136,8 @@ impl Replacing for Flows {
         if before.flow() != after {
             return down;
         }
-        parts.push(Part::Purpose(before.configuration.purpose.clone()));
+        let purpose = before.configuration.purpose_option.clone();
+        parts.extend(purpose.map(Part::Purpose));
         parts.extend(before.handover_option.clone().map(Part::Handover));
         parts.extend(before.pending.0.iter().cloned().map(Part::Delivered));
         let row = self.change(id, |row| {
@@ -168,57 +156,8 @@ impl Replacing for Flows {
         self.change(id, Continuing::settle)?;
         self.attend(&next.flow_id);
         if let Some(before) = &before.current_option {
-            self.close(before).noted();
+            self.note(self.close(before));
         }
         Ok(())
-    }
-}
-
-/// What a harness does at a launch.
-trait Affecting {
-    /// What every launch has, then what each feature named adds.
-    fn effects(&self, features: &Features) -> Result<Vec<Effect>, Refusal>;
-}
-
-impl Affecting for Harness {
-    fn effects(&self, features: &Features) -> Result<Vec<Effect>, Refusal> {
-        let mut effects = self.effect_vector.clone();
-        for name in &features.0 {
-            let feature = self
-                .feature_vector
-                .iter()
-                .find(|feature| feature.feature_name == *name)
-                .ok_or_else(|| Refusal::UnknownFeature(name.clone()))?;
-            effects.extend(feature.effect_vector.iter().cloned());
-        }
-        Ok(effects)
-    }
-}
-
-/// A permaflow's modules, composed as its two prompts.
-trait Composed {
-    fn composed(&self, row: &Permaflow) -> Result<StartupComposition, Refusal>;
-}
-
-impl Composed for Settings {
-    fn composed(&self, row: &Permaflow) -> Result<StartupComposition, Refusal> {
-        let address = row.address()?;
-        let (system, user) = row
-            .configuration
-            .modules
-            .0
-            .iter()
-            .cloned()
-            .partition(|module| self.system_kinds.0.contains(&module.module_kind));
-        self.curriculum.compose(StartupSelection {
-            caller_faculty: CallerFaculty {
-                faculty_role: FacultyRole(address.role.0.clone()),
-                faculty_domain: FacultyDomain(address.domain.0.clone()),
-            },
-            target: self.chosen(row)?.1.target.clone(),
-            system_modules: SystemModules(system),
-            user_modules: UserModules(user),
-            flow_id_vector: Vec::new(),
-        })
     }
 }

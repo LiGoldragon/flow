@@ -8,23 +8,12 @@
 #[rustfmt::skip]
 extern crate alloc;
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct PermaflowId(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for PermaflowId {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
+pub struct PermaflowId(pub crate::id::Id);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
@@ -44,58 +33,105 @@ impl datom_codec::Keying for FlowId {
     }
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct RequestId(pub alloc::string::String);
-#[cfg(feature = "datom")]
+pub struct RequestId(pub crate::id::Id);
 #[rustfmt::skip]
-impl datom_codec::Keying for RequestId {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash, datom_codec::OpenEnum)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum Role {
+    Direction,
+    Design,
+    Code,
+    Audit,
+    Operation,
+    Assistance,
+    Exchange,
+    SimpleDesign,
+    Outside,
+    Added(datom_codec::OpenEnumAdded<Role, ()>),
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash, datom_codec::OpenEnum)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Role(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for Role {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Domain(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for Domain {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
+pub enum Domain {
+    Accounting,
+    Auxiliary,
+    Book,
+    Buzz,
+    Caller,
+    Canary,
+    Capsule,
+    Claude,
+    ClaudeDesktop,
+    Code,
+    Codex,
+    CodexServer,
+    Commit,
+    Communication,
+    ContextModules,
+    ContextNexus,
+    CriomOS,
+    Criome,
+    Curriculum,
+    Design,
+    DiskSpace,
+    Energy,
+    Ethos,
+    EthosAdoption,
+    EthosSecondEdition,
+    EthosZero,
+    FirstLabor,
+    Flow,
+    FlowNexus,
+    FlowTranslator,
+    FlowZero,
+    Gathering,
+    General,
+    Harness,
+    Heartbeat,
+    Hermes,
+    Implementation,
+    Listener,
+    Lojix,
+    Loom,
+    Mail,
+    Mapping,
+    MediaCenter,
+    Messenger,
+    ModuleCode,
+    ModuleLanding,
+    Nexus,
+    NexusCore,
+    Ontology,
+    Opus,
+    Orchestrate,
+    PageBuilder,
+    Relay,
+    Research,
+    SecondEthos,
+    SecondLabor,
+    Sema,
+    Sol,
+    Sonnet,
+    System,
+    ThirdLabor,
+    VideoEditing,
+    Vision,
+    Visualization,
+    Weaving,
+    Workspace,
+    ZeusScreen,
+    Added(datom_codec::OpenEnumAdded<Domain, ()>),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -108,22 +144,20 @@ pub struct Address {
     pub domain: Domain,
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Model(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for Model {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
+pub enum Model {
+    Fable,
+    Opus,
+    Sonnet,
+    Haiku,
+    Astra,
+    Sol,
+    Luna,
+    Terra,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -212,7 +246,7 @@ impl datom_codec::Keying for Root {
 pub struct Configuration {
     pub model_option: core::option::Option<Model>,
     pub effort: Effort,
-    pub purpose: Purpose,
+    pub purpose_option: core::option::Option<Purpose>,
     pub modules: Modules,
     pub features: Features,
     pub root_option: core::option::Option<Root>,
@@ -423,6 +457,7 @@ pub enum Delivered {
     Done(Said),
     Withdrawal(Said),
     Reminder(Reminder_Data),
+    Typed(Verbatim),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -589,6 +624,16 @@ pub enum Event {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub enum MatrixFault {
+    Unread,
+    Unwritten,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Refusal {
     Down(Address),
     UnknownAddress(Address),
@@ -607,7 +652,7 @@ pub enum Refusal {
     Herdr(alloc::string::String),
     Curriculum(signal_curriculum_nexus::Refusal),
     CurriculumUnread(alloc::string::String),
-    Matrix(alloc::string::String),
+    Matrix(MatrixFault),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -852,7 +897,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-1047145022542805392i64),
+    ::signal::ContractDigest(1417708847661584112i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

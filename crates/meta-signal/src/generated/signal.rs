@@ -142,16 +142,160 @@ pub struct PreviousFlowsKept(pub i64);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 #[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct HarnessName(pub alloc::string::String);
+pub struct HookProgram(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
-impl datom_codec::Keying for HarnessName {
+impl datom_codec::Keying for HookProgram {
     fn as_word(&self) -> &str {
         datom_codec::Keying::as_word(&self.0)
     }
     fn from_word(word: &str) -> Self {
         Self(datom_codec::Keying::from_word(word))
     }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct EventName(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for EventName {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct Matcher(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for Matcher {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum Told {
+    Prompted,
+    Rested,
+    Ended,
+    Left,
+    Reopened(alloc::string::String),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Hook {
+    pub event_name: EventName,
+    pub matcher_option: core::option::Option<Matcher>,
+    pub told: Told,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct ToolProgram(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for ToolProgram {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct ToolName(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for ToolName {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct ToolDescription(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for ToolDescription {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct RequestDescription(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for RequestDescription {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Tool {
+    pub tool_program: ToolProgram,
+    pub tool_name: ToolName,
+    pub tool_description: ToolDescription,
+    pub request_description: RequestDescription,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -201,7 +345,6 @@ pub enum Value {
     Session,
     ModelName,
     EffortLevel,
-    Properties,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -293,16 +436,27 @@ impl datom_codec::Keying for PropertyName {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 #[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Json(pub alloc::string::String);
+pub struct JsonText(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
-impl datom_codec::Keying for Json {
+impl datom_codec::Keying for JsonText {
     fn as_word(&self) -> &str {
         datom_codec::Keying::as_word(&self.0)
     }
     fn from_word(word: &str) -> Self {
         Self(datom_codec::Keying::from_word(word))
     }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum Held {
+    JsonText(JsonText),
+    Hooks(alloc::vec::Vec<Hook>),
+    Server(JsonText),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -330,9 +484,21 @@ pub struct Environment_Data {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Property_Data {
+pub struct Json_Data {
+    pub flag_name: FlagName,
     pub property_name: PropertyName,
-    pub json: Json,
+    pub held: Held,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Toml_Data {
+    pub flag_name: FlagName,
+    pub property_name: PropertyName,
+    pub held: Held,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -344,7 +510,8 @@ pub enum Effect {
     Arguments(alloc::vec::Vec<Argument>),
     List(List_Data),
     Environment(Environment_Data),
-    Property(Property_Data),
+    Json(Json_Data),
+    Toml(Toml_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -423,7 +590,6 @@ pub struct After(pub Keys);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Harness {
-    pub harness_name: HarnessName,
     pub target: signal_curriculum_nexus::Target,
     pub new: New,
     pub again: Again,
@@ -467,7 +633,7 @@ pub struct RefreshSize(pub signal_flow::Tokens);
 )]
 pub struct ModelRecord {
     pub model: signal_flow::Model,
-    pub harness_name: HarnessName,
+    pub target: signal_curriculum_nexus::Target,
     pub model_id: ModelId,
     pub effort: signal_flow::Effort,
     pub refresh_size: RefreshSize,
@@ -488,6 +654,8 @@ pub struct Settings {
     pub handover_request: HandoverRequest,
     pub go_on: GoOn,
     pub previous_flows_kept: PreviousFlowsKept,
+    pub hook_program: HookProgram,
+    pub tool: Tool,
     pub harness_vector: alloc::vec::Vec<Harness>,
     pub model_record_vector: alloc::vec::Vec<ModelRecord>,
 }
@@ -541,7 +709,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(353046931856321535i64),
+    ::signal::ContractDigest(5673758675006821120i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

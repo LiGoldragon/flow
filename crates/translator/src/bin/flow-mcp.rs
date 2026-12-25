@@ -1,9 +1,11 @@
-use flow_translator::{Own, Reaching, Read, Serving, Tool, ToolServer};
+use flow_translator::{Reaching, Read, Serving, ToolServer};
+use meta_signal_flow::Tool;
+use translator_client::TextClient;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = ToolServer {
         tool: Tool::from_argument()?,
-        own: Own::of_process()?,
+        client: TextClient::of_process()?,
     };
     server.serve(std::io::stdin().lock(), std::io::stdout().lock())?;
     Ok(())

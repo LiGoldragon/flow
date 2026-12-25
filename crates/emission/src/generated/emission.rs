@@ -16,7 +16,29 @@ extern crate alloc;
 pub enum Ending {
     Made,
     Gone,
-    Refused(alloc::string::String),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Compose {
+    pub curriculum: meta_signal_flow::Curriculum,
+    pub address: signal_flow::Address,
+    pub target: signal_curriculum_nexus::Target,
+    pub system_kinds: meta_signal_flow::SystemKinds,
+    pub modules: signal_flow::Modules,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Composed {
+    pub system_text: signal_curriculum_nexus::SystemText,
+    pub user_text: signal_curriculum_nexus::UserText,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -26,12 +48,17 @@ pub enum Ending {
 )]
 pub struct Open {
     pub herdr: meta_signal_flow::Herdr,
-    pub root: signal_flow::Root,
     pub directory: meta_signal_flow::Directory,
-    pub socket_path: meta_signal_flow::SocketPath,
+    pub root: signal_flow::Root,
     pub address: signal_flow::Address,
-    pub effect_vector: alloc::vec::Vec<meta_signal_flow::Effect>,
     pub current_option: core::option::Option<signal_flow::Current>,
+    pub model_id: meta_signal_flow::ModelId,
+    pub effort: signal_flow::Effort,
+    pub harness: meta_signal_flow::Harness,
+    pub features: signal_flow::Features,
+    pub hook_program: meta_signal_flow::HookProgram,
+    pub tool: meta_signal_flow::Tool,
+    pub system_text: signal_curriculum_nexus::SystemText,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -43,36 +70,6 @@ pub struct Opened {
     pub flow_id: signal_flow::FlowId,
     pub session_id: signal_flow::SessionId,
     pub pane_id: signal_flow::PaneId,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum Opening {
-    Opened(Opened),
-    Refused(alloc::string::String),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Launch {
-    pub herdr: meta_signal_flow::Herdr,
-    pub pane_id: signal_flow::PaneId,
-    pub directory: meta_signal_flow::Directory,
-    pub address: signal_flow::Address,
-    pub flow_id: signal_flow::FlowId,
-    pub model_id: meta_signal_flow::ModelId,
-    pub effort: signal_flow::Effort,
-    pub session_id: signal_flow::SessionId,
-    pub system_text: signal_curriculum_nexus::SystemText,
-    pub harness_name: meta_signal_flow::HarnessName,
-    pub word_vector: alloc::vec::Vec<meta_signal_flow::Word>,
-    pub effect_vector: alloc::vec::Vec<meta_signal_flow::Effect>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -135,11 +132,12 @@ pub struct Close {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Emission {
+    Compose(Compose),
     Open(Open),
-    Launch(Launch),
     Attend(Attend),
     Prompt(Prompt),
     Close(Close),
+    Note(signal_flow::Refusal),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -148,33 +146,38 @@ pub enum Emission {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Outcome {
-    Opening(Opening),
-    Launching(Ending),
-    Attending(Ending),
-    Prompting(Ending),
-    Closing(Ending),
+    Composing(core::result::Result<Composed, signal_flow::Refusal>),
+    Opening(core::result::Result<Opened, signal_flow::Refusal>),
+    Attending(core::result::Result<Ending, signal_flow::Refusal>),
+    Prompting(core::result::Result<Ending, signal_flow::Refusal>),
+    Closing(core::result::Result<Ending, signal_flow::Refusal>),
+    Noted,
 }
 #[rustfmt::skip]
 pub trait Emitted {
     type Outcome;
 }
 #[rustfmt::skip]
-impl Emitted for Open {
-    type Outcome = Opening;
+impl Emitted for Compose {
+    type Outcome = core::result::Result<Composed, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
-impl Emitted for Launch {
-    type Outcome = Ending;
+impl Emitted for Open {
+    type Outcome = core::result::Result<Opened, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
 impl Emitted for Attend {
-    type Outcome = Ending;
+    type Outcome = core::result::Result<Ending, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
 impl Emitted for Prompt {
-    type Outcome = Ending;
+    type Outcome = core::result::Result<Ending, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
 impl Emitted for Close {
-    type Outcome = Ending;
+    type Outcome = core::result::Result<Ending, signal_flow::Refusal>;
+}
+#[rustfmt::skip]
+impl Emitted for signal_flow::Refusal {
+    type Outcome = ();
 }

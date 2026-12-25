@@ -1,12 +1,12 @@
 //! The Flow Nexus's sockets, served by the serving every Nexus shares.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
 
-use meta_signal_flow::{Answerable as _, SocketPath};
+use meta_signal_flow::Answerable as _;
 use nexus_exchange::{MemoryPlacing, Named, SocketPaths, ValidAdmission};
 use nexus_serving::{
     ConnectionServing, EmissionLane, Listeners, Listening, MetaAnswering, MetaConnection,
@@ -19,6 +19,7 @@ use tokio::runtime::Builder;
 use tokio::sync::Mutex;
 
 use crate::answering::Asked;
+use crate::delivery::Calling;
 use crate::index::{Flows, Held};
 use crate::matrix::{Matrix, Remembering};
 use crate::reminder::Reminding;
@@ -146,8 +147,7 @@ impl Running for NexusBootstrap {
         let matrix = self.place.memory_path(FlowNexus::name());
         let flows = Flows(Arc::new(Held {
             matrix: Mutex::new(Matrix::open(&matrix)?),
-            turns: Mutex::new(BTreeMap::new()),
-            socket_path: SocketPath(paths.public.display().to_string()),
+            turns: Mutex::new(HashMap::new()),
             translator: EmissionLane::from(paths.translator),
             admission,
         }));
@@ -173,7 +173,7 @@ impl Running for NexusBootstrap {
             std::process::exit(1);
         });
 
-        flows.resume().map_err(|refusal| format!("{refusal:?}"))?;
+        flows.note(flows.resume());
         let public = Public {
             flows,
             transport: Arc::new(Transport(admission)),

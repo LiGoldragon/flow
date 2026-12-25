@@ -21,7 +21,8 @@
 Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference ]
-  :signal_curriculum_nexus:CurriculumRefusal.Refusal ]
+  :signal_curriculum_nexus:CurriculumRefusal.Refusal
+  :crate:id:[ Id ] ]
 [ MintPermaflow
   EditPermaflow.{ PermaflowId Edit }
   Send.{ Address Message }
@@ -58,27 +59,36 @@ Signal
   Reported.FlowId
   Down.Address
   Refused.Refusal ]
-[ PermaflowId.String
+[ PermaflowId.Id
   FlowId.String
-  RequestId.String
+  RequestId.Id
 
-  ; Who is spoken to.
-  Role.String
-  Domain.String
+  ; Who is spoken to. A word added while it runs begins with a small letter.
+  Role.( Direction Design Code Audit Operation Assistance Exchange SimpleDesign Outside )
+  Domain.(
+    Accounting Auxiliary Book Buzz Caller Canary Capsule Claude ClaudeDesktop
+    Code Codex CodexServer Commit Communication ContextModules ContextNexus
+    CriomOS Criome Curriculum Design DiskSpace Energy Ethos EthosAdoption
+    EthosSecondEdition EthosZero FirstLabor Flow FlowNexus FlowTranslator
+    FlowZero Gathering General Harness Heartbeat Hermes Implementation
+    Listener Lojix Loom Mail Mapping MediaCenter Messenger ModuleCode
+    ModuleLanding Nexus NexusCore Ontology Opus Orchestrate PageBuilder Relay
+    Research SecondEthos SecondLabor Sema Sol Sonnet System ThirdLabor
+    VideoEditing Vision Visualization Weaving Workspace ZeusScreen )
   Address.{ Role Domain }
 
   ; What a permaflow is started with. The modules' own kinds say which of the
   ; two prompts each is in; a Default effort is the model's. A feature does to
   ; the launch what the settings say of its name. With no Root of its own, a
   ; permaflow works in the settings' one.
-  Model.String
+  Model.[ Fable Opus Sonnet Haiku Astra Sol Luna Terra ]
   Effort.[ Default Native.String ]
   Purpose.String
   Modules.⟦ ModuleReference ⟧
   FeatureName.String
   Features.⟦ FeatureName ⟧
   Root.String
-  Configuration.{ Option<Model> Effort Purpose Modules Features Option<Root> }
+  Configuration.{ Option<Model> Effort Option<Purpose> Modules Features Option<Root> }
   Edit.[ Address Model Effort Purpose Modules Features Root ]
 
   ; What is sent. A Reply names what it is to: a Result a Question, a Done a
@@ -104,7 +114,7 @@ Signal
   ; What is delivered: the same, with its sender and its id, which for a reply
   ; is that of what it is to. A Reminder is the Nexus's own: one
   ; asked for, or that of a Task whose minutes have passed, under the Task's
-  ; id.
+  ; id. Typed is what the living typed in a flow himself.
   Said.{ Address RequestId String }
   Delivered.[
     Order.Said
@@ -115,7 +125,8 @@ Signal
     Task.{ Address RequestId Minutes String }
     Done.Said
     Withdrawal.Said
-    Reminder.{ RequestId String } ]
+    Reminder.{ RequestId String }
+    Typed.Verbatim ]
 
   ; The index: one row for each permaflow. Its Handover is the last one given.
   ; Pending is what its next flow is given after that, the oldest first: every
@@ -144,6 +155,7 @@ Signal
   Tokens.Integer
   Event.[ Prompted.Option<Verbatim> Rested.Tokens Waiting.Tokens Ended Left ]
 
+  MatrixFault.[ Unread Unwritten ]
   Refusal.[
     Down.Address
     UnknownAddress.Address
@@ -162,4 +174,4 @@ Signal
     Herdr.String
     Curriculum.CurriculumRefusal
     CurriculumUnread.String
-    Matrix.String ] ]
+    Matrix.MatrixFault ] ]

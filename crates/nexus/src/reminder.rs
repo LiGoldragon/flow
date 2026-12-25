@@ -2,10 +2,9 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use nexus_exchange::Named;
-use signal_flow::{Address, Delivered, FlowNexus, Minutes, Refusal, Reminder_Data, RequestId};
+use signal_flow::{Address, Delivered, Minutes, Refusal, Reminder_Data, RequestId};
 
-use crate::delivery::{Delivering, Reaching};
+use crate::delivery::{Calling, Delivering, Reaching};
 use crate::index::{By, Flows, Indexing};
 use crate::matrix::{Due, Moment, Remembering, Row};
 use crate::reopening::Attending;
@@ -70,7 +69,7 @@ impl Waiting for Flows {
         std::thread::spawn(move || {
             let left = due.moment.0 - Moment::now().0;
             std::thread::sleep(Duration::from_secs(u64::try_from(left).unwrap_or_default()));
-            flows.give(&due).noted();
+            flows.note(flows.give(&due));
         });
     }
 
@@ -96,19 +95,5 @@ impl Telling for Moment {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
         Self(i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
-    }
-}
-
-/// What is done with nobody waiting for its answer: a refusal is written in
-/// the Nexus's journal.
-pub trait Noted {
-    fn noted(self);
-}
-
-impl Noted for Result<(), Refusal> {
-    fn noted(self) {
-        if let Err(refusal) = self {
-            eprintln!("{}: {refusal:?}", FlowNexus::title().0);
-        }
     }
 }

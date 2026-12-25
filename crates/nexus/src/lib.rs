@@ -1,0 +1,15 @@
+//! The Flow Nexus: the index of permaflows, and what is done with their flows.
+//!
+//! It takes and gives Signal alone. What it wants done in the world is an
+//! emission, which its translator makes; what a person sets is in its Matrix.
+
+mod answering;
+mod curriculum;
+mod delivery;
+mod index;
+mod launch;
+mod matrix;
+mod reminder;
+mod server;
+
+pub use server::Running;

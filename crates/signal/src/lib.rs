@@ -3,6 +3,7 @@
 
 extern crate self as signal_flow;
 
+#[allow(clippy::wrong_self_convention)]
 #[rustfmt::skip]
 #[path = "generated/call.rs"]
 pub mod call;
@@ -24,5 +25,24 @@ impl Named for FlowNexus {
 
     fn title() -> ComponentTitle {
         ComponentTitle("Flow".into())
+    }
+}
+
+/// Down is an answer of its own; every other refusal is Refused.
+impl From<Refusal> for Output {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Down(address) => Self::Down(address),
+            refusal => Self::Refused(refusal),
+        }
+    }
+}
+
+impl From<Refusal> for Reached {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Down(address) => Self::Down(address),
+            refusal => Self::Refused(refusal),
+        }
     }
 }

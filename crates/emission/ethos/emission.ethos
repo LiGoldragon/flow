@@ -10,8 +10,9 @@ Emission
   :signal_curriculum_nexus:[ SystemText UserText ]
   :meta_signal_flow:[ Herdr Directory Root SocketPath HandoverRequest HarnessName Word Effect Keys ModelId ] ]
 [ Open Launch Prompt Interrupt Close ]
-[ Opening Launching Prompting Interrupting Closing ]
+[ Opening Launching.Ending Prompting.Ending Interrupting.Ending Closing.Ending ]
 [ SessionId.String
+  Ending.[ Made Gone Refused.String ]
 
   Open.{ Herdr Root Directory SocketPath Address ⟦ Effect ⟧ }
   Opened.{ FlowId SessionId PaneId }
@@ -20,16 +21,11 @@ Emission
   ; What a flow is told of itself.
   Identity.{ Address PermaflowId FlowId ModelId Effort }
   Launch.{ Herdr PaneId Directory Identity SessionId SystemText HarnessName ⟦ Word ⟧ ⟦ Effect ⟧ }
-  Launching.[ Launched Refused.String ]
 
   ; What a prompt is made of. Curriculum's text is put as it is; every other
   ; part is the datom of its type.
   Part.[ UserText Identity Purpose Handover HandoverRequest Delivered ]
   Prompt.{ Herdr PaneId ⟦ Part ⟧ }
-  Prompting.[ Prompted Gone Refused.String ]
 
   Interrupt.{ Herdr PaneId Keys }
-  Interrupting.[ Interrupted Gone Refused.String ]
-
-  Close.{ Herdr PaneId Directory FlowId }
-  Closing.[ Closed Gone Refused.String ] ]
+  Close.{ Herdr PaneId Directory FlowId } ]

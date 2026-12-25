@@ -31,6 +31,17 @@ impl datom_codec::Keying for SessionId {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub enum Ending {
+    Made,
+    Gone,
+    Refused(alloc::string::String),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Open {
     pub herdr: meta_signal_flow::Herdr,
     pub root: meta_signal_flow::Root,
@@ -96,16 +107,6 @@ pub struct Launch {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum Launching {
-    Launched,
-    Refused(alloc::string::String),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Part {
     UserText(signal_curriculum_nexus::UserText),
     Identity(Identity),
@@ -131,32 +132,10 @@ pub struct Prompt {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum Prompting {
-    Prompted,
-    Gone,
-    Refused(alloc::string::String),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub struct Interrupt {
     pub herdr: meta_signal_flow::Herdr,
     pub pane_id: signal_flow::PaneId,
     pub keys: meta_signal_flow::Keys,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum Interrupting {
-    Interrupted,
-    Gone,
-    Refused(alloc::string::String),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -169,17 +148,6 @@ pub struct Close {
     pub pane_id: signal_flow::PaneId,
     pub directory: meta_signal_flow::Directory,
     pub flow_id: signal_flow::FlowId,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum Closing {
-    Closed,
-    Gone,
-    Refused(alloc::string::String),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -202,10 +170,10 @@ pub enum Emission {
 )]
 pub enum Outcome {
     Opening(Opening),
-    Launching(Launching),
-    Prompting(Prompting),
-    Interrupting(Interrupting),
-    Closing(Closing),
+    Launching(Ending),
+    Prompting(Ending),
+    Interrupting(Ending),
+    Closing(Ending),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -217,17 +185,17 @@ impl Emitted for Open {
 }
 #[rustfmt::skip]
 impl Emitted for Launch {
-    type Outcome = Launching;
+    type Outcome = Ending;
 }
 #[rustfmt::skip]
 impl Emitted for Prompt {
-    type Outcome = Prompting;
+    type Outcome = Ending;
 }
 #[rustfmt::skip]
 impl Emitted for Interrupt {
-    type Outcome = Interrupting;
+    type Outcome = Ending;
 }
 #[rustfmt::skip]
 impl Emitted for Close {
-    type Outcome = Closing;
+    type Outcome = Ending;
 }

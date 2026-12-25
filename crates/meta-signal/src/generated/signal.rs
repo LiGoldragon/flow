@@ -229,8 +229,8 @@ pub enum Value {
     Title,
     SystemPromptFile,
     Session,
-    ModelId(ModelId),
-    Effort(signal_flow::Effort),
+    ModelName,
+    EffortLevel,
     Properties,
 }
 #[rustfmt::skip]
@@ -469,30 +469,13 @@ pub struct ModelRecord {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum Setting {
-    Herdr(Herdr),
-    Curriculum(Curriculum),
-    Directory(Directory),
-    Root(Root),
-    SystemKinds(SystemKinds),
-    HandoverRequest(HandoverRequest),
-    PreviousFlowsKept(PreviousFlowsKept),
-    Harness(Harness),
-    ModelRecord(ModelRecord),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub struct Settings {
-    pub herdr_option: core::option::Option<Herdr>,
-    pub curriculum_option: core::option::Option<Curriculum>,
-    pub directory_option: core::option::Option<Directory>,
-    pub root_option: core::option::Option<Root>,
+    pub herdr: Herdr,
+    pub curriculum: Curriculum,
+    pub directory: Directory,
+    pub root: Root,
     pub system_kinds: SystemKinds,
-    pub handover_request_option: core::option::Option<HandoverRequest>,
+    pub handover_request: HandoverRequest,
     pub previous_flows_kept: PreviousFlowsKept,
     pub harness_vector: alloc::vec::Vec<Harness>,
     pub model_record_vector: alloc::vec::Vec<ModelRecord>,
@@ -504,7 +487,7 @@ pub struct Settings {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Input {
-    Configure(alloc::vec::Vec<Setting>),
+    Configure(Settings),
     ReadSettings,
 }
 #[rustfmt::skip]
@@ -516,15 +499,12 @@ pub enum Input {
 pub enum Output {
     Configured,
     Settings(Settings),
-    Failed(alloc::string::String),
+    Refused(signal_flow::Refusal),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
 pub trait Answering {
-    fn configure(
-        &self,
-        setting_vector: &alloc::vec::Vec<Setting>,
-    ) -> core::result::Result<(), Output>;
+    fn configure(&self, settings: &Settings) -> core::result::Result<(), Output>;
     fn read_settings(&self) -> core::result::Result<Settings, Output>;
 }
 #[rustfmt::skip]
@@ -550,7 +530,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(1624362320680859309i64),
+    ::signal::ContractDigest(4275453683697176233i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

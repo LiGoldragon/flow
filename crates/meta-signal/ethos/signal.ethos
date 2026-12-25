@@ -1,16 +1,15 @@
-; The Flow Nexus's meta contract: every value a person sets.
+; The Flow Nexus's meta contract: what a person sets.
 ;
-; Configure sets each setting it is given and leaves the others as they are; a
-; Harness or a ModelRecord takes the place of the one of its name. The Nexus
-; keeps them in its Matrix, and each travels inside the emission that needs it.
+; Configure sets the Settings whole. The Nexus keeps them in its Matrix, and
+; each travels inside the emission that needs it.
 Signal
-[ :signal_flow:[ Model Effort LeaveOut Tokens ]
+[ :signal_flow:[ Model Effort LeaveOut Tokens Refusal ]
   :signal_curriculum_nexus:[ ModuleKind Target ] ]
-[ Configure.⟦ Setting ⟧
+[ Configure.Settings
   ReadSettings ]
 [ Configured
   Settings
-  Failed.String ]
+  Refused.Refusal ]
 [ Program.String
   SocketPath.String
 
@@ -47,7 +46,7 @@ Signal
   HarnessName.String
   FlagName.String
   Prefix.String
-  Value.[ Title SystemPromptFile Session ModelId Effort Properties ]
+  Value.[ Title SystemPromptFile Session ModelName EffortLevel Properties ]
   Word.{ FlagName Prefix Value }
   Argument.String
   VariableName.String
@@ -70,23 +69,13 @@ Signal
   RefreshSize.Tokens
   ModelRecord.{ Model HarnessName ModelId Effort RefreshSize }
 
-  Setting.[
+  Settings.{
     Herdr
     Curriculum
     Directory
     Root
     SystemKinds
     HandoverRequest
-    PreviousFlowsKept
-    Harness
-    ModelRecord ]
-  Settings.{
-    Option<Herdr>
-    Option<Curriculum>
-    Option<Directory>
-    Option<Root>
-    SystemKinds
-    Option<HandoverRequest>
     PreviousFlowsKept
     ⟦ Harness ⟧
     ⟦ ModelRecord ⟧ } ]

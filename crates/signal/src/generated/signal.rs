@@ -535,6 +535,7 @@ pub enum Refusal {
     UnknownPermaflow(PermaflowId),
     UnknownFlow(FlowId),
     UnknownModel(Model),
+    UnknownLeaveOut(LeaveOut),
     AddressTaken(Address),
     NoAddress(PermaflowId),
     NoModel(PermaflowId),
@@ -773,7 +774,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-5125179880036262103i64),
+    ::signal::ContractDigest(8302011857385453753i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

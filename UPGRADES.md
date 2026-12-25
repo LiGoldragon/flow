@@ -10,6 +10,9 @@ and settings. A request with a redundant pair of guillemets is refused
 before delivery, with the Datom Codec's own sentence. Use the matched CLI,
 not the old client still named flow-next.
 
-Flow's composed greeting changes. Its call to the still-running Curriculum
-continues to use the unchanged authored Curriculum source greeting. The
-0.18.0 prerequisite is not a runtime change to Curriculum.
+Both of Flow's greetings change, ordinary and meta. Its call to the
+still-running Curriculum continues to use the unchanged authored Curriculum
+source greeting. The 0.21.0 prerequisite is not a runtime change to Curriculum.
+
+Flow reads `flow.memory` as it stands, with no change to the store format.
+Existing settings need not be set again.

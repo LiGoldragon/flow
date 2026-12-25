@@ -10,7 +10,11 @@ mod harness;
 mod herdr;
 #[cfg(feature = "emit")]
 mod link;
+#[cfg(feature = "emit")]
+mod written;
 
 pub use generated::*;
 #[cfg(feature = "emit")]
 pub use link::{FLOW_ID, FLOW_SOCKET};
+#[cfg(feature = "emit")]
+pub use written::Written;

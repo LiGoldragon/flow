@@ -4,10 +4,9 @@ use std::path::Path;
 
 use meta_signal_flow::{Argument, Effect, FlagName, Value};
 use serde_json::{Map, from_str};
-use shared_translator::encode;
 use signal_flow::Effort;
 
-use crate::Launch;
+use crate::{Launch, Written};
 
 pub trait Worded {
     fn words(&self, system_prompt: &Path) -> Result<Vec<String>, serde_json::Error>;
@@ -18,7 +17,7 @@ impl Worded for Launch {
         let mut words = Vec::new();
         for word in &self.word_vector {
             let value = match (&word.value, &self.effort) {
-                (Value::Title, _) => encode(&self.address),
+                (Value::Title, _) => self.address.written(),
                 (Value::SystemPromptFile, _) => system_prompt.display().to_string(),
                 (Value::Session, _) => self.session_id.0.clone(),
                 (Value::ModelName, _) => self.model_id.0.clone(),

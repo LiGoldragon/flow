@@ -641,14 +641,6 @@ rec {
             packageId = "signal-flow";
           }
           {
-            name = "translator";
-            packageId = "translator";
-            rename = "shared-translator";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "unix" "text" ];
-          }
-          {
             name = "translator-contract";
             packageId = "translator-contract";
             optional = true;
@@ -658,7 +650,7 @@ rec {
         ];
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-curriculum-nexus/datom" "signal-flow/datom" "meta-signal-flow/datom" ];
-          "emit" = [ "datom" "dep:nexus" "dep:rustix" "dep:serde_json" "dep:shared-translator" "dep:translator-contract" ];
+          "emit" = [ "datom" "dep:nexus" "dep:rustix" "dep:serde_json" "dep:translator-contract" ];
         };
         resolvedDefaultFeatures = [ "datom" "emit" ];
       };

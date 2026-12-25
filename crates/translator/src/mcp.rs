@@ -4,8 +4,9 @@
 
 use std::io::{self, BufRead, Write};
 
+use flow_emission::Written;
 use serde_json::{Value, json};
-use shared_translator::{decode, encode};
+use shared_translator::decode;
 use signal_flow::Input;
 use translator_serving::{Budgeting, ValidTextBudget};
 
@@ -116,6 +117,6 @@ impl Answering for ToolServer {
         let input: Input = decode(request, &mut ValidTextBudget::MAXIMUM.budget())
             .map_err(|error| format!("{error:?}"))?;
         let output = self.own.ask(input).map_err(|error| error.to_string())?;
-        Ok(encode(&output))
+        Ok(output.written())
     }
 }

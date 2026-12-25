@@ -4,7 +4,6 @@
 use meta_signal_flow::{Effect, Herdr};
 use nexus::Unobserved;
 use serde_json::Value;
-use shared_translator::encode;
 use signal_flow::{FlowId, PaneId};
 use translator_contract::{
     Argument, Arguments, Emittable, ExitCode, Milliseconds, ProcessCall, Program, StandardInput,
@@ -15,7 +14,7 @@ use crate::harness::Worded;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
 use crate::{
     Close, Emission, Ending, Interrupt, Launch, Open, Opened, Opening, Outcome, Part, Prompt,
-    SessionId,
+    SessionId, Written,
 };
 
 impl Emittable for Emission {
@@ -41,7 +40,7 @@ impl Emittable for Open {
         if let Err(error) = self.directory.link(&flow, &self.socket_path) {
             return Ok(Opening::Refused(error.to_string()));
         }
-        let title = encode(&self.address);
+        let title = self.address.written();
         let mut words = vec!["workspace", "create", "--no-focus"];
         words.extend(["--cwd", &self.root.0, "--label", &title]);
         let mut variables = vec![
@@ -148,8 +147,8 @@ impl Rendering for Part {
     fn text(&self) -> String {
         match self {
             Self::UserText(text) => text.0.clone(),
-            Self::Delivered(delivered) => encode(delivered),
-            part => encode(part),
+            Self::Delivered(delivered) => delivered.written(),
+            part => part.written(),
         }
     }
 }

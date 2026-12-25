@@ -179,7 +179,6 @@ dependencies = [
  "signal",
  "signal-curriculum-nexus",
  "signal-flow",
- "translator",
  "translator-contract",
 ]
 

@@ -4,7 +4,7 @@
   inputs = {
     base.url = "github:LiGoldragon/build-base/a019d3d7daedec5f799fbd11ec85b432a36eb15a";
     ethos-zero = {
-      url = "github:LiGoldragon/ethos-zero/ab7a180db70193a0e6cd0a6e4467b49aab977e74";
+      url = "github:LiGoldragon/ethos-zero/75fa8a10689914efbead641e12c85e787e719a79";
       inputs.base.follows = "base";
     };
   };

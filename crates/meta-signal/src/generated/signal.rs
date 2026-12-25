@@ -758,3 +758,7 @@ pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
 impl ::signal::Contracted for Input {
     const CONTRACT_DIGEST: ::signal::ContractDigest = DIGEST;
 }
+#[rustfmt::skip]
+impl ::signal::Greeting for Input {
+    const GREETING: ::signal::ContractDigest = DIGEST;
+}

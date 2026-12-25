@@ -164,7 +164,7 @@ impl Remembering for Matrix {
         } else {
             self.engine.mutate(Mutation::new(table, record)).map(drop)
         };
-        written.map_err(|_| Refusal::Matrix(MatrixFault::Unwritten))
+        written.map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten))
     }
 
     fn take<Record: Tabled>(&self, id: &Id) -> Result<Option<Record>, Refusal> {
@@ -172,7 +172,7 @@ impl Remembering for Matrix {
         if taken.is_some() {
             self.engine
                 .retract(Retraction::new(Record::table(self), id.key()))
-                .map_err(|_| Refusal::Matrix(MatrixFault::Unwritten))?;
+                .map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten))?;
         }
         Ok(taken)
     }
@@ -188,7 +188,7 @@ impl Finding for Matrix {
         let snapshot = self
             .engine
             .match_records(plan)
-            .map_err(|_| Refusal::Matrix(MatrixFault::Unread))?;
+            .map_err(|_| Refusal::MatrixFault(MatrixFault::Unread))?;
         Ok(snapshot.records().to_vec())
     }
 }

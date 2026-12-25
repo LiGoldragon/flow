@@ -650,9 +650,9 @@ pub enum Refusal {
     Unconfigured,
     Unobserved(nexus::Unobserved),
     Herdr(alloc::string::String),
-    Curriculum(signal_curriculum_nexus::Refusal),
+    CurriculumRefusal(signal_curriculum_nexus::Refusal),
     CurriculumUnread(alloc::string::String),
-    Matrix(MatrixFault),
+    MatrixFault(MatrixFault),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -897,10 +897,14 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(1417708847661584112i64),
+    ::signal::ContractDigest(-4036113839445240564i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]
 impl ::signal::Contracted for Input {
     const CONTRACT_DIGEST: ::signal::ContractDigest = DIGEST;
+}
+#[rustfmt::skip]
+impl ::signal::Greeting for Input {
+    const GREETING: ::signal::ContractDigest = DIGEST;
 }

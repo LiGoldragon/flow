@@ -172,6 +172,6 @@ Signal
     Unconfigured
     Unobserved
     Herdr.String
-    Curriculum.CurriculumRefusal
+    CurriculumRefusal
     CurriculumUnread.String
-    Matrix.MatrixFault ] ]
+    MatrixFault ] ]

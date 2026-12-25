@@ -8,7 +8,7 @@ use datom_codec::OpenEnum;
 use nexus::Unobserved;
 use nexus_exchange::ExchangeError;
 use nexus_querying::{ExchangeFollowing, Patience, Querying, QueryingConnection};
-use signal::{ContractDigest, Contracted, FrameCapacity, Handshake};
+use signal::{ContractDigest, FrameCapacity, Greeting, Handshake};
 use signal_curriculum_nexus::{
     CallerFaculty, ETHOS, FacultyDomain, FacultyRole, Input, Output, StartupSelection,
     SystemModules, UserModules,
@@ -23,8 +23,8 @@ use crate::{Compose, Composed};
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 struct Call(Input);
 
-impl Contracted for Call {
-    const CONTRACT_DIGEST: ContractDigest = Handshake::of_source(ETHOS).contract_digest;
+impl Greeting for Call {
+    const GREETING: ContractDigest = Handshake::of_source(ETHOS).contract_digest;
 }
 
 impl Emittable for Compose {
@@ -49,7 +49,7 @@ impl Emittable for Compose {
                 system_text: composition.system_text,
                 user_text_option: Some(composition.user_text).filter(|text| !text.0.is_empty()),
             })),
-            Ok(Some(Output::Rejected(refusal))) => Ok(Err(Refusal::Curriculum(refusal))),
+            Ok(Some(Output::Rejected(refusal))) => Ok(Err(Refusal::CurriculumRefusal(refusal))),
             Ok(_) => Err(Unobserved::Unanswered),
             Err(error) => Ok(Err(Refusal::CurriculumUnread(error.to_string()))),
         }

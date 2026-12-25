@@ -1,12 +1,12 @@
 //! A permaflow's next flow: opened, launched, given its first prompt, and put
 //! in the running one's place.
 
-use flow_emission::{Emission, Identity, Launch, Open, Opening, Outcome, Part, Prompt};
+use flow_emission::{Emission, Launch, Open, Opening, Outcome, Part, Prompt};
 use meta_signal_flow::{Effect, Harness, Settings};
 use nexus::Unobserved;
 use signal_curriculum_nexus::{
     CallerFaculty, FacultyDomain, FacultyRole, StartupComposition, StartupSelection, SystemModules,
-    UserModules, UserText,
+    UserModules,
 };
 use signal_flow::{Current, Effort, Flow, FlowId, LeaveOuts, Permaflow, PermaflowId, Refusal};
 
@@ -61,21 +61,26 @@ impl Launching for Flows {
             },
             pane_id: opened.pane_id,
         };
-        let identity = Identity {
-            address,
-            permaflow_id: id.clone(),
-            flow_id: opened.flow_id.clone(),
-            model_id: record.model_id.clone(),
-            effort: match &row.configuration.effort {
-                Effort::Default => record.effort.clone(),
-                effort => effort.clone(),
-            },
+        let effort = match &row.configuration.effort {
+            Effort::Default => record.effort.clone(),
+            effort => effort.clone(),
         };
+        let told = vec![
+            Part::UserText(texts.user_text),
+            Part::Address(address.clone()),
+            Part::PermaflowId(id.clone()),
+            Part::FlowId(opened.flow_id.clone()),
+            Part::ModelId(record.model_id.clone()),
+            Part::Effort(effort.clone()),
+        ];
         let launch = Launch {
             herdr: settings.herdr.clone(),
             pane_id: next.pane_id.clone(),
             directory: settings.directory.clone(),
-            identity: identity.clone(),
+            address: address.clone(),
+            flow_id: opened.flow_id.clone(),
+            model_id: record.model_id.clone(),
+            effort,
             session_id: opened.session_id,
             system_text: texts.system_text,
             harness_name: harness.harness_name.clone(),
@@ -84,9 +89,9 @@ impl Launching for Flows {
         };
         let up = self.made(Emission::Launch(launch)).and_then(|launched| {
             if !launched {
-                return Err(Refusal::Down(identity.address.clone()));
+                return Err(Refusal::Down(address));
             }
-            self.replace(&turn, &settings, identity, texts.user_text, &next)
+            self.replace(&turn, &settings, id, told, &next)
         });
         if up.is_err() {
             self.close(&settings, &next)?;
@@ -97,15 +102,15 @@ impl Launching for Flows {
 
 /// The next flow, put in the running one's place.
 trait Replacing {
-    /// Gives the next flow its first prompt, with the last handover and all
-    /// that is pending; from then on every message is the next flow's, and the
-    /// one before is closed.
+    /// Gives the next flow its first prompt: what it is told of itself, its
+    /// purpose, the last handover and all that is pending. From then on every
+    /// message is the next flow's, and the one before is closed.
     fn replace(
         &self,
         turn: &Turn,
         settings: &Settings,
-        identity: Identity,
-        user_text: UserText,
+        id: &PermaflowId,
+        told: Vec<Part>,
         next: &Current,
     ) -> Result<(), Refusal>;
 }
@@ -115,19 +120,14 @@ impl Replacing for Flows {
         &self,
         turn: &Turn,
         settings: &Settings,
-        identity: Identity,
-        user_text: UserText,
+        id: &PermaflowId,
+        told: Vec<Part>,
         next: &Current,
     ) -> Result<(), Refusal> {
         let _held = turn.delivery.blocking_lock();
-        let id = identity.permaflow_id.clone();
-        let address = identity.address.clone();
-        let row = self.row(By::Permaflow(&id))?;
-        let mut parts = vec![
-            Part::UserText(user_text),
-            Part::Identity(identity),
-            Part::Purpose(row.configuration.purpose.clone()),
-        ];
+        let row = self.row(By::Permaflow(id))?;
+        let mut parts = told;
+        parts.push(Part::Purpose(row.configuration.purpose.clone()));
         parts.extend(row.handover().cloned().map(Part::Handover));
         parts.extend(row.pending.0.iter().cloned().map(Part::Delivered));
         if !self.made(Emission::Prompt(Prompt {
@@ -135,9 +135,9 @@ impl Replacing for Flows {
             pane_id: next.pane_id.clone(),
             part_vector: parts,
         }))? {
-            return Err(Refusal::Down(address));
+            return Err(Refusal::Down(row.address()?.clone()));
         }
-        self.change(&id, |row| {
+        self.change(id, |row| {
             row.succeed(next.clone(), &settings.previous_flows_kept);
         })?;
         match &row.current_option {

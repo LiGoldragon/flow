@@ -77,24 +77,14 @@ pub enum Opening {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Identity {
-    pub address: signal_flow::Address,
-    pub permaflow_id: signal_flow::PermaflowId,
-    pub flow_id: signal_flow::FlowId,
-    pub model_id: meta_signal_flow::ModelId,
-    pub effort: signal_flow::Effort,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub struct Launch {
     pub herdr: meta_signal_flow::Herdr,
     pub pane_id: signal_flow::PaneId,
     pub directory: meta_signal_flow::Directory,
-    pub identity: Identity,
+    pub address: signal_flow::Address,
+    pub flow_id: signal_flow::FlowId,
+    pub model_id: meta_signal_flow::ModelId,
+    pub effort: signal_flow::Effort,
     pub session_id: SessionId,
     pub system_text: signal_curriculum_nexus::SystemText,
     pub harness_name: meta_signal_flow::HarnessName,
@@ -109,7 +99,11 @@ pub struct Launch {
 )]
 pub enum Part {
     UserText(signal_curriculum_nexus::UserText),
-    Identity(Identity),
+    Address(signal_flow::Address),
+    PermaflowId(signal_flow::PermaflowId),
+    FlowId(signal_flow::FlowId),
+    ModelId(meta_signal_flow::ModelId),
+    Effort(signal_flow::Effort),
     Purpose(signal_flow::Purpose),
     Handover(signal_flow::Handover),
     HandoverRequest(meta_signal_flow::HandoverRequest),

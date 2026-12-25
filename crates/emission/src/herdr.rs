@@ -87,7 +87,7 @@ impl Emittable for Launch {
     type Outcome = Ending;
 
     fn emit(&self) -> Result<Ending, Unobserved> {
-        let flow = &self.identity.flow_id;
+        let flow = &self.flow_id;
         if let Err(error) = self.directory.write_prompt(flow, &self.system_text) {
             return Ok(Ending::Refused(error.to_string()));
         }

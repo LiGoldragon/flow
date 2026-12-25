@@ -17,11 +17,11 @@ impl Worded for Launch {
     fn words(&self, system_prompt: &Path) -> Result<Vec<String>, serde_json::Error> {
         let mut words = Vec::new();
         for word in &self.word_vector {
-            let value = match (&word.value, &self.identity.effort) {
-                (Value::Title, _) => encode(&self.identity.address),
+            let value = match (&word.value, &self.effort) {
+                (Value::Title, _) => encode(&self.address),
                 (Value::SystemPromptFile, _) => system_prompt.display().to_string(),
                 (Value::Session, _) => self.session_id.0.clone(),
-                (Value::ModelName, _) => self.identity.model_id.0.clone(),
+                (Value::ModelName, _) => self.model_id.0.clone(),
                 (Value::EffortLevel, Effort::Native(effort)) => effort.clone(),
                 (Value::EffortLevel, Effort::Default) => continue,
                 (Value::Properties, _) => self.properties()?,

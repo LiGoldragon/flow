@@ -18,13 +18,21 @@ Emission
   Opened.{ FlowId SessionId PaneId }
   Opening.[ Opened Refused.String ]
 
-  ; What a flow is told of itself.
-  Identity.{ Address PermaflowId FlowId ModelId Effort }
-  Launch.{ Herdr PaneId Directory Identity SessionId SystemText HarnessName ⟦ Word ⟧ ⟦ Effect ⟧ }
+  Launch.{ Herdr PaneId Directory Address FlowId ModelId Effort SessionId SystemText HarnessName ⟦ Word ⟧ ⟦ Effect ⟧ }
 
   ; What a prompt is made of. Curriculum's text is put as it is; every other
-  ; part is the datom of its type.
-  Part.[ UserText Identity Purpose Handover HandoverRequest Delivered ]
+  ; part is a datom, under the name of its type.
+  Part.[
+    UserText
+    Address
+    PermaflowId
+    FlowId
+    ModelId
+    Effort
+    Purpose
+    Handover
+    HandoverRequest
+    Delivered ]
   Prompt.{ Herdr PaneId ⟦ Part ⟧ }
 
   Interrupt.{ Herdr PaneId Keys }

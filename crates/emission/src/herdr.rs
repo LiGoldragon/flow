@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use meta_signal_flow::{Effect, Herdr, Keys};
 use nexus::Unobserved;
@@ -66,7 +66,7 @@ impl Emittable for Open {
         });
         let answer = match self.herdr.call("workspace.create", workspace, 0)? {
             Called::Made(answer) => answer,
-            Called::Gone(said) | Called::Refused(said) => {
+            Called::Gone(said) | Called::Busy(said) | Called::Refused(said) => {
                 self.directory.clear(&flow);
                 return Ok(Opening::Refused(said));
             }
@@ -80,7 +80,9 @@ impl Emittable for Open {
     }
 }
 
-/// Made once the harness is up and ready to be prompted.
+/// Made once the harness is up and ready to be prompted. Where the pane's shell
+/// is not at its prompt yet, the start is asked for again, each time after as
+/// long as has passed.
 impl Emittable for Launch {
     type Outcome = Ending;
 
@@ -101,7 +103,17 @@ impl Emittable for Launch {
             "timeout_ms": start,
             "args": arguments,
         });
-        match self.herdr.call("agent.start", agent, 0)? {
+        let began = Instant::now();
+        let started = loop {
+            let started = self.herdr.call("agent.start", agent.clone(), 0)?;
+            let waited = began.elapsed();
+            let busy = matches!(started, Called::Busy(_));
+            if !busy || waited > Duration::from_millis(start as u64) {
+                break started;
+            }
+            std::thread::sleep(waited);
+        };
+        match started {
             Called::Made(_) => {
                 let up = json!({ "target": self.pane_id.0, "timeout_ms": start });
                 self.herdr.call("agent.wait", up, start).map(Ending::from)
@@ -180,6 +192,7 @@ impl Rendering for Part {
 enum Called {
     Made(Value),
     Gone(String),
+    Busy(String),
     Refused(String),
 }
 
@@ -188,7 +201,7 @@ impl From<Called> for Ending {
         match called {
             Called::Made(_) => Self::Made,
             Called::Gone(_) => Self::Gone,
-            Called::Refused(said) => Self::Refused(said),
+            Called::Busy(said) | Called::Refused(said) => Self::Refused(said),
         }
     }
 }
@@ -224,13 +237,12 @@ impl Calling for Herdr {
         };
         let said = error["message"].as_str().unwrap_or_default().to_owned();
         let code = error["code"].as_str().unwrap_or_default();
-        Ok(
-            if code.ends_with("_not_found") || code == "agent_not_running" {
-                Called::Gone(said)
-            } else {
-                Called::Refused(said)
-            },
-        )
+        Ok(match code {
+            "agent_pane_busy" => Called::Busy(said),
+            "agent_not_running" => Called::Gone(said),
+            code if code.ends_with("_not_found") => Called::Gone(said),
+            _ => Called::Refused(said),
+        })
     }
 
     fn press(&self, pane: &PaneId, keys: &Keys) -> Result<Called, Unobserved> {

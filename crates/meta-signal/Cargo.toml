@@ -1,0 +1,23 @@
+[package]
+name = "meta-signal-flow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The Flow Nexus's meta contract: every value a person sets"
+
+[features]
+datom = ["dep:datom-codec", "dep:protos", "signal/datom", "signal-curriculum-nexus/datom", "signal-flow/datom"]
+
+[dependencies]
+datom-codec = { workspace = true, optional = true }
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+signal.workspace = true
+signal-curriculum-nexus.workspace = true
+signal-flow.workspace = true
+
+[lints]
+workspace = true

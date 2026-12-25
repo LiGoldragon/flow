@@ -1,0 +1,141 @@
+; The Flow Nexus's ordinary contract: what it is asked, and what it answers.
+;
+; The n-th output answers the n-th input. Down and Refused, past the last
+; input, may answer any of them.
+;
+; Send names an address, which the Nexus turns into a permaflow ID. The two
+; raw forms name the permaflow, or one flow, by its ID. Send, SendPermaflow and
+; SendFlow each have an output of their own because an output answers one
+; input; all three carry the id the Nexus minted for the message.
+; Interrupt is Escape, then sending. A Down permaflow is started by Start
+; alone, and keeps nothing it was sent.
+;
+; Keep and Report are the calling flow's own. Keep gives the index its
+; handover, the only one. Refresh asks the flow for that handover; at the
+; rest after it, the next flow is started from it and takes its place.
+Signal
+[ :nexus:[ Unobserved ]
+  :signal_curriculum_nexus:[ ModuleReference ]
+  :signal_curriculum_nexus:CurriculumRefusal.Refusal ]
+[ MintPermaflow
+  EditPermaflow.{ PermaflowId Edit }
+  Send.{ Address Message }
+  SendPermaflow.{ PermaflowId Message }
+  SendFlow.{ FlowId Message }
+  SendSeveral.⟦ Sending ⟧
+  Interrupt.{ Address Message }
+  Remind.{ Address Minutes String }
+  Start.Address
+  TakeDown.Address
+  Refresh.Address
+  Keep.Handover
+  Read.Address
+  Metaflows
+  MetaflowsWithIds
+  Report.Event ]
+[ Minted.PermaflowId
+  Edited.PermaflowId
+  Sent.RequestId
+  SentToPermaflow.RequestId
+  SentToFlow.RequestId
+  SentSeveral.⟦ Reached ⟧
+  Interrupted.RequestId
+  Reminded.RequestId
+  Started.FlowId
+  TakenDown.FlowId
+  Refreshing.FlowId
+  Kept.FlowId
+  Permaflow
+  Listed.⟦ Address ⟧
+  ListedWithIds.⟦ Listing ⟧
+  Reported.FlowId
+  Down.Address
+  Refused.Refusal ]
+[ PermaflowId.String
+  FlowId.String
+  RequestId.String
+
+  ; Who is spoken to.
+  Role.String
+  Domain.String
+  Address.{ Role Domain }
+
+  ; What a permaflow is started with. The modules' own kinds say which of the
+  ; two prompts each is in; a Default effort is the model's.
+  Model.String
+  Effort.[ Default Native.String ]
+  Purpose.String
+  Modules.⟦ ModuleReference ⟧
+  LeaveOut.String
+  LeaveOuts.⟦ LeaveOut ⟧
+  Configuration.{ Option<Model> Effort Purpose Modules LeaveOuts }
+  Edit.[ Address Model Effort Purpose Modules LeaveOuts ]
+
+  ; What is sent.
+  Context.String
+  Verbatim.String
+  Minutes.Integer
+  Reply.{ RequestId String }
+  Message.[
+    Order.String
+    Question.String
+    Living.{ Context Verbatim }
+    Result.Reply
+    Notice.String
+    Task.{ Minutes String }
+    Done.Reply ]
+  Sending.[
+    ToOne.{ Address Message }
+    ToSeveral.{ ⟦ Address ⟧ Message } ]
+  Reached.[ Sent.RequestId Down.Address Refused.Refusal ]
+
+  ; What is delivered: the same, with its sender and its id. A Result or a
+  ; Done has the id of what it answers. A Reminder is the Nexus's own: one
+  ; asked for, or that of a Task whose minutes have passed, under the Task's
+  ; id.
+  Said.{ Address RequestId String }
+  Delivered.[
+    Order.Said
+    Question.Said
+    Living.{ Address RequestId Context Verbatim }
+    Result.Said
+    Notice.Said
+    Task.{ Address RequestId Minutes String }
+    Done.Said
+    Reminder.{ RequestId String } ]
+
+  ; The index: one row for each permaflow. Pending is what its next flow is
+  ; given after the handover, the oldest first: every request still open, and
+  ; whatever came since its flow last rested with no handover given.
+  Handover.String
+  Flow.{ FlowId Option<Handover> }
+  PaneId.String
+  Current.{ Flow PaneId }
+  PreviousFlows.⟦ Flow ⟧
+  Pending.⟦ Delivered ⟧
+  Permaflow.{ PermaflowId Option<Address> Configuration Option<Current> PreviousFlows Pending }
+  State.[ Awake.FlowId Asleep ]
+  Listing.{ Address State }
+
+  ; What a flow's harness reports of it.
+  Tokens.Integer
+  Event.[ Rested.Tokens Ended ]
+
+  Refusal.[
+    Down.Address
+    UnknownAddress.Address
+    UnknownPermaflow.PermaflowId
+    UnknownFlow.FlowId
+    UnknownModel.Model
+    AddressTaken.Address
+    NoAddress.PermaflowId
+    NoModel.PermaflowId
+    NoFlow
+    Running.Address
+    Starting.Address
+    Unconfigured
+    Unobserved
+    Herdr.String
+    Curriculum.CurriculumRefusal
+    CurriculumUnread.String
+    Matrix.String ] ]

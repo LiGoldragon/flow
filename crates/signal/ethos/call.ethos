@@ -1,0 +1,9 @@
+; What travels on the Flow Nexus's public socket: one input of its ordinary
+; contract, with the FlowId of the flow it is from, or none where no flow
+; sends it.
+Signal
+[ :signal_flow:[ FlowId ]
+  :signal_flow:Query.Input ]
+[ FromFlowId.{ Option<FlowId> Query } ]
+[ Answered.:signal_flow:Output ]
+[]

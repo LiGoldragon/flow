@@ -1,0 +1,13 @@
+; What the Flow Nexus remembers: the index, one row for each permaflow under
+; its PermaflowId; each reminder until it is due, under its id; and what a
+; person set.
+Matrix
+[ :signal_flow:[ Permaflow RequestId Address ]
+  :meta_signal_flow:[ Settings ] ]
+[ Row.Permaflow
+  Due.{ RequestId Address Moment String }
+  Kept.Settings ]
+[]
+[]
+[ ; Seconds since the epoch.
+  Moment.Integer ]

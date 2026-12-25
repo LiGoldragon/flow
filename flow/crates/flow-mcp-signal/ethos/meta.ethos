@@ -1,8 +1,0 @@
-Library
-[ :meta_signal_flow:[ Input Output ]
-  :flow_ethos:[ FlowId ] ]
-[ FromFlowId.{ FlowId Input }
-  Reply.[ Answered.Output
-          UnknownFlow.FlowId ] ]
-[]
-[]

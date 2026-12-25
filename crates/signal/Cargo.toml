@@ -1,0 +1,24 @@
+[package]
+name = "signal-flow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The Flow Nexus's ordinary contract, and what travels on its public socket"
+
+[features]
+datom = ["dep:datom-codec", "dep:protos", "signal/datom", "nexus/datom", "signal-curriculum-nexus/datom"]
+
+[dependencies]
+datom-codec = { workspace = true, optional = true }
+nexus.workspace = true
+nexus-exchange.workspace = true
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+signal.workspace = true
+signal-curriculum-nexus.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,35 @@
+; What the Flow Nexus wants done in the world: a flow's pane opened, its
+; harness launched there, prompted, interrupted and closed. Each emission is one
+; call on Herdr, made by the translator, and has one outcome, in the same order.
+;
+; Open names the flow: the translator draws its session's identifier, and
+; the FlowId is that identifier's beginning. A pane that is not there any more
+; is Gone; Refused is what Herdr said, as it said it.
+Emission
+[ :signal_flow:[ Address PermaflowId FlowId Effort Purpose Handover Delivered PaneId ]
+  :signal_curriculum_nexus:[ SystemText UserText ]
+  :meta_signal_flow:[ Herdr Directory Root SocketPath HandoverRequest HarnessName Word Effect Keys ModelId ] ]
+[ Open Launch Prompt Interrupt Close ]
+[ Opening Launching Prompting Interrupting Closing ]
+[ SessionId.String
+
+  Open.{ Herdr Root Directory SocketPath Address ⟦ Effect ⟧ }
+  Opened.{ FlowId SessionId PaneId }
+  Opening.[ Opened Refused.String ]
+
+  ; What a flow is told of itself.
+  Identity.{ Address PermaflowId FlowId ModelId Effort }
+  Launch.{ Herdr PaneId Directory Identity SessionId SystemText HarnessName ⟦ Word ⟧ ⟦ Effect ⟧ }
+  Launching.[ Launched Refused.String ]
+
+  ; What a prompt is made of. Curriculum's text is put as it is; every other
+  ; part is the datom of its type.
+  Part.[ UserText Identity Purpose Handover HandoverRequest Delivered ]
+  Prompt.{ Herdr PaneId ⟦ Part ⟧ }
+  Prompting.[ Prompted Gone Refused.String ]
+
+  Interrupt.{ Herdr PaneId Keys }
+  Interrupting.[ Interrupted Gone Refused.String ]
+
+  Close.{ Herdr PaneId Directory FlowId }
+  Closing.[ Closed Gone Refused.String ] ]

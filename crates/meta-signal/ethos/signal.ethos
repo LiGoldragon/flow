@@ -1,0 +1,92 @@
+; The Flow Nexus's meta contract: every value a person sets.
+;
+; Configure sets each setting it is given and leaves the others as they are; a
+; Harness or a ModelRecord takes the place of the one of its name. The Nexus
+; keeps them in its Matrix, and each travels inside the emission that needs it.
+Signal
+[ :signal_flow:[ Model Effort LeaveOut Tokens ]
+  :signal_curriculum_nexus:[ ModuleKind Target ] ]
+[ Configure.⟦ Setting ⟧
+  ReadSettings ]
+[ Configured
+  Settings
+  Failed.String ]
+[ Program.String
+  SocketPath.String
+
+  ; Herdr, which holds the panes: the session the flows are in, the
+  ; milliseconds a call may take, and those an agent may take to be up.
+  SessionName.String
+  CallTimeout.Integer
+  StartTimeout.Integer
+  Herdr.{ Program SessionName CallTimeout StartTimeout }
+
+  Curriculum.{ SocketPath CallTimeout }
+
+  ; Where each flow's socket link and system prompt are, and where it works.
+  Directory.String
+  Root.String
+
+  ; The kinds of module that sit in the system prompt: the first prompt has
+  ; the others.
+  SystemKinds.⟦ ModuleKind ⟧
+
+  ; What a flow is asked when its handover is due, and how many of its previous
+  ; flows a permaflow keeps.
+  HandoverRequest.String
+  PreviousFlowsKept.Integer
+
+  ; A harness, by the name Herdr knows it by: the words that carry what
+  ; differs from flow to flow, what every launch has, what leaving a feature
+  ; out does, and the keys that interrupt it.
+  ;
+  ; A Word is a flag, then a prefix and the value as one argument; one whose
+  ; effort is the harness's own is left out. Lists of one flag are given it
+  ; once, with their values together, and Properties are given together, as one
+  ; JSON object, as the Properties of a Word.
+  HarnessName.String
+  FlagName.String
+  Prefix.String
+  Value.[ Title SystemPromptFile Session ModelId Effort Properties ]
+  Word.{ FlagName Prefix Value }
+  Argument.String
+  VariableName.String
+  VariableValue.String
+  PropertyName.String
+  Json.String
+  Effect.[
+    Arguments.⟦ Argument ⟧
+    List.{ FlagName ⟦ Argument ⟧ }
+    Environment.{ VariableName VariableValue }
+    Property.{ PropertyName Json } ]
+  Feature.{ LeaveOut ⟦ Effect ⟧ }
+  Key.String
+  Keys.⟦ Key ⟧
+  Harness.{ HarnessName Target ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Keys }
+
+  ; A model: its harness, the name the harness knows it by, its own effort, and
+  ; the size, in tokens of context, a flow of it is refreshed at.
+  ModelId.String
+  RefreshSize.Tokens
+  ModelRecord.{ Model HarnessName ModelId Effort RefreshSize }
+
+  Setting.[
+    Herdr
+    Curriculum
+    Directory
+    Root
+    SystemKinds
+    HandoverRequest
+    PreviousFlowsKept
+    Harness
+    ModelRecord ]
+  Settings.{
+    Option<Herdr>
+    Option<Curriculum>
+    Option<Directory>
+    Option<Root>
+    SystemKinds
+    Option<HandoverRequest>
+    PreviousFlowsKept
+    ⟦ Harness ⟧
+    ⟦ ModelRecord ⟧ } ]

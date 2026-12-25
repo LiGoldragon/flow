@@ -6,7 +6,9 @@ use std::io::{self, BufRead, Write};
 
 use meta_signal_flow::Tool;
 use serde_json::{Value, json};
-use translator_client::{TextClient, TextRequesting};
+use translator_client::TextClient;
+
+use crate::own::Reaching;
 
 const PARSE_ERROR: i64 = -32700;
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -64,7 +66,7 @@ impl Answering for ToolServer {
             "tools/list" => json!({ "tools": [self.listing()] }),
             "tools/call" => {
                 let request = parameters["arguments"]["request"].as_str();
-                let answer = self.client.request(request.unwrap_or_default());
+                let answer = self.client.answered(request.unwrap_or_default());
                 let failed = answer.is_err();
                 let text = answer.unwrap_or_else(|error| error.to_string());
                 json!({ "content": [{ "type": "text", "text": text }], "isError": failed })

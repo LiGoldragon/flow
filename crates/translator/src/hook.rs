@@ -2,7 +2,7 @@
 //! are the harness's own.
 
 use flow_emission::Part;
-use meta_signal_flow::Told;
+use meta_signal_flow::{Beginning, Prompted_Data, Told};
 use serde_json::Value;
 use signal_flow::{Delivered, Event, Report_Data, SessionId, Tokens, Verbatim};
 
@@ -17,9 +17,8 @@ pub trait Telling {
 impl Telling for Value {
     fn report(&self, told: &Told) -> Option<Report_Data> {
         let event = match told {
-            Told::Prompted => {
-                let prompt = self["prompt"].as_str().unwrap_or_default().unmarked();
-                Event::Prompted((!prompt.sent()).then_some(Verbatim(prompt)))
+            Told::Prompted(harness) => {
+                Event::Prompted(harness.typed(self["prompt"].as_str().unwrap_or_default()))
             }
             Told::Rested => {
                 let transcript = self["transcript_path"]
@@ -50,31 +49,28 @@ impl Telling for Value {
     }
 }
 
-/// What the lines begin with that a harness puts around what was pasted.
-const PASTED: [&str; 2] = ["<pasted_content ", "</pasted_content "];
-
-/// A prompt.
+/// A harness, by the words of its own in a prompt.
 trait Judging {
-    /// It without what the harness puts around it.
-    fn unmarked(&self) -> String;
-
-    /// Whether it is not of the living's own words: it ends with a whole part
-    /// of what the Nexus prompts with, or is the harness's own.
-    fn sent(&self) -> bool;
+    /// What the living typed: the prompt without the lines the harness puts
+    /// around it. Nothing, where it is the harness's own, or ends with a whole
+    /// part of what the Nexus prompts with.
+    fn typed(&self, prompt: &str) -> Option<Verbatim>;
 }
 
-impl Judging for str {
-    fn unmarked(&self) -> String {
-        let marked = |line: &&str| PASTED.iter().any(|mark| line.starts_with(mark));
-        let lines: Vec<&str> = self.lines().filter(|line| !marked(line)).collect();
-        lines.join("\n").trim().to_owned()
-    }
-
-    fn sent(&self) -> bool {
-        let lines = self.rmatch_indices('\n').map(|(end, _)| end + 1);
-        let mut last = lines.chain([0]).map(|start| &self[start..]);
-        self.starts_with("<task-notification>")
-            || last.any(|text| Delivered::read(text).is_ok() || Part::read(text).is_ok())
+impl Judging for Prompted_Data {
+    fn typed(&self, prompt: &str) -> Option<Verbatim> {
+        let begins = |text: &str, beginnings: &[Beginning]| {
+            let mut beginnings = beginnings.iter();
+            beginnings.any(|beginning| text.starts_with(&beginning.0))
+        };
+        let lines = prompt.lines().filter(|line| !begins(line, &self.around.0));
+        let typed = lines.collect::<Vec<_>>().join("\n").trim().to_owned();
+        let lines = typed.rmatch_indices('\n').map(|(end, _)| end + 1);
+        let sent = lines.chain([0]).any(|start| {
+            let rest = &typed[start..];
+            Delivered::read(rest).is_ok() || Part::read(rest).is_ok()
+        });
+        (!sent && !begins(&typed, &self.own.0)).then_some(Verbatim(typed))
     }
 }
 

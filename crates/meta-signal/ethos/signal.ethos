@@ -40,10 +40,16 @@ Signal
   ; at an event, or at those of it that match, with what is told there: to the
   ; Nexus, or, of a conversation Reopened, to its thread. The tool is a program
   ; that is given the Tool.
+  ;
+  ; A harness has words of its own in a prompt: a prompt that is its Own begins
+  ; with one of them, and so does a line it puts Around what is pasted.
   HookProgram.String
   EventName.String
   Matcher.String
-  Told.[ Prompted Rested Ended Left Reopened.String ]
+  Beginning.String
+  Own.⟦ Beginning ⟧
+  Around.⟦ Beginning ⟧
+  Told.[ Prompted.{ Own Around } Rested Ended Left Reopened.String ]
   Hook.{ EventName Option< Matcher > Told }
   ToolProgram.String
   ToolName.String

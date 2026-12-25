@@ -2,16 +2,17 @@
 
 use meta_signal_flow::Settings;
 use signal_flow::{
-    Address, EditPermaflow_Data, Event, FlowId, Handover, HandoverState, Interrupt_Data, Listing,
-    Message, Output, Permaflow, PermaflowId, Reached, Refusal, Remind_Data, RequestId, Send_Data,
-    SendFlow_Data, SendPermaflow_Data, Sending, State,
+    Activity, Address, EditPermaflow_Data, FlowId, Handover, HandoverState, Interrupt_Data,
+    Listing, Message, Output, Permaflow, PermaflowId, Reached, Refusal, Remind_Data, Report_Data,
+    RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending, State,
 };
 
-use crate::delivery::{Delivering, Reaching};
+use crate::delivery::{Calling, Delivering, Reaching};
 use crate::index::{By, Drawing, Drawn, Flows, Indexing};
 use crate::launch::Launching;
 use crate::matrix::{Kept, Remembering, Row};
 use crate::reminder::{Noted, Reminding};
+use crate::reopening::Attending;
 
 /// What is asked on the public socket, by one flow or by none.
 pub struct Asked {
@@ -123,31 +124,43 @@ impl signal_flow::Answering for Asked {
     }
 
     fn start(&self, address: &Address) -> Result<FlowId, Output> {
-        let id = self.flows.row(By::Address(address))?.permaflow_id;
-        self.flows.look(By::Permaflow(&id))?;
-        Ok(self.flows.launch(&id, None)?)
+        let row = self.flows.row(By::Address(address))?;
+        match row.current_option {
+            Some(current) if current.activity == Activity::Left => self.harness_reset(address),
+            _ => Ok(self.flows.launch(&row.permaflow_id, None)?),
+        }
     }
 
     fn take_down(&self, address: &Address) -> Result<FlowId, Output> {
-        Ok(self.flows.take_down(By::Address(address))?)
+        Ok(self.flows.end(&self.flows.taken(By::Address(address))?)?)
     }
 
     fn refresh(&self, address: &Address) -> Result<FlowId, Output> {
         Ok(self.flows.ask_handover(By::Address(address))?)
     }
 
+    fn harness_reset(&self, address: &Address) -> Result<FlowId, Output> {
+        let taken = self.flows.taken(By::Address(address))?;
+        Ok(self.flows.reopen(&taken, Vec::new())?)
+    }
+
+    /// From the flow that was asked for it, the next one is started meanwhile.
     fn keep(&self, handover: &Handover) -> Result<FlowId, Output> {
-        let caller = self.caller()?;
-        let id = self.flows.row(By::Flow(caller))?.permaflow_id;
-        self.flows.change(&id, |row| {
-            if let Some(current) = &mut row.current_option {
-                current.flow.handover_option = Some(handover.clone());
-                if current.handover_state == HandoverState::Asked {
-                    current.handover_state = HandoverState::Given;
-                }
-            }
+        let caller = self.caller()?.clone();
+        let id = self.flows.row(By::Flow(&caller))?.permaflow_id;
+        let asked = self.flows.change(&id, |row| {
+            row.handover_option = Some(handover.clone());
+            let mut running = row.current_option.iter_mut();
+            let asked = running.find(|current| {
+                current.flow_id == caller && current.handover_state == HandoverState::Asked
+            });
+            asked.map(|current| current.handover_state = HandoverState::Given)
         })?;
-        Ok(caller.clone())
+        if asked.is_some() {
+            let (flows, flow) = (self.flows.clone(), caller.clone());
+            std::thread::spawn(move || flows.launch(&id, Some(&flow)).map(drop).noted());
+        }
+        Ok(caller)
     }
 
     fn read(&self, address: &Address) -> Result<Permaflow, Output> {
@@ -170,7 +183,7 @@ impl signal_flow::Answering for Asked {
                 Some(Listing {
                     address: row.address_option?,
                     state: match row.current_option {
-                        Some(current) => State::Awake(current.flow.flow_id),
+                        Some(current) => State::Awake(current.flow_id),
                         None => State::Asleep,
                     },
                 })
@@ -180,11 +193,11 @@ impl signal_flow::Answering for Asked {
 
     /// The harness is answered at once: what follows from its report is done
     /// meanwhile.
-    fn report(&self, event: &Event) -> Result<FlowId, Output> {
+    fn report(&self, report: &Report_Data) -> Result<FlowId, Output> {
         let caller = self.caller()?.clone();
         self.flows.row(By::Flow(&caller))?;
-        let (flows, flow, event) = (self.flows.clone(), caller.clone(), event.clone());
-        std::thread::spawn(move || flows.report(&flow, &event).noted());
+        let (flows, flow, report) = (self.flows.clone(), caller.clone(), report.clone());
+        std::thread::spawn(move || flows.report(&flow, report).noted());
         Ok(caller)
     }
 }

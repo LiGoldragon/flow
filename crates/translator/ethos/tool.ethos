@@ -1,8 +1,15 @@
-; What the flow's own commands are given: the hook, how many milliseconds an
-; answer may stand still; the MCP server, that and what it shows of its one tool.
+; What the flow's own commands are given. The hook: which event the harness
+; calls it at, and how many milliseconds an answer may stand still. The MCP
+; server: that, and what it shows of its one tool.
 Library
 []
 [ AnswerTimeout.Integer
+
+  ; A prompt with a line that begins so is not of the living's own words.
+  Beginning.String
+  Told.[ Prompted.⟦ Beginning ⟧ Rested Ended Left ]
+  Hook.{ Told AnswerTimeout }
+
   ToolName.String
   ToolDescription.String
   RequestDescription.String

@@ -1,27 +1,27 @@
 ; What the Flow Nexus wants done in the world: a flow's pane opened, its
-; harness launched there, looked for, prompted and interrupted, and the pane
-; closed. Each emission is one call on Herdr, made by the translator, and has
-; one outcome, in the same order.
+; harness launched there, attended until it ends, and prompted, and the pane
+; closed. Each emission is made on Herdr by the translator, and has one
+; outcome, in the same order.
 ;
-; Open names the flow: the translator draws its session's identifier, and
-; the FlowId is that identifier's beginning. A pane that is not there any more
-; is Gone; Refused is what Herdr said, as it said it.
+; Open names the flow, unless it is given one to open again: the translator
+; draws its session's identifier, and the FlowId is that identifier's
+; beginning. A harness that is not there any more is Gone; Refused is what
+; Herdr said, as it said it.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId Effort Purpose Root Handover Delivered PaneId ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current ]
   :signal_curriculum_nexus:[ SystemText UserText ]
-  :meta_signal_flow:[ Herdr Directory SocketPath HandoverRequest HarnessName Word Effect Keys ModelId ] ]
-[ Open Launch Look Prompt Interrupt Close ]
-[ Opening Launching.Ending Looking.Ending Prompting.Ending Interrupting.Ending Closing.Ending ]
-[ SessionId.String
-  Ending.[ Made Gone Refused.String ]
+  :meta_signal_flow:[ Herdr Directory SocketPath HandoverRequest GoOn HarnessName Word Effect Before After ModelId ] ]
+[ Open Launch Attend Prompt Close ]
+[ Opening Launching.Ending Attending.Ending Prompting.Ending Closing.Ending ]
+[ Ending.[ Made Gone Refused.String ]
 
-  Open.{ Herdr Root Directory SocketPath Address ⟦ Effect ⟧ }
+  Open.{ Herdr Root Directory SocketPath Address ⟦ Effect ⟧ Option<Current> }
   Opened.{ FlowId SessionId PaneId }
   Opening.[ Opened Refused.String ]
 
   Launch.{ Herdr PaneId Directory Address FlowId ModelId Effort SessionId SystemText HarnessName ⟦ Word ⟧ ⟦ Effect ⟧ }
 
-  Look.{ Herdr PaneId }
+  Attend.{ Herdr PaneId }
 
   ; What a prompt is made of. Curriculum's text is put as it is; every other
   ; part is a datom, under the name of its type.
@@ -35,8 +35,8 @@ Emission
     Purpose
     Handover
     HandoverRequest
+    GoOn
     Delivered ]
-  Prompt.{ Herdr PaneId ⟦ Part ⟧ }
+  Prompt.{ Herdr PaneId Before ⟦ Part ⟧ After }
 
-  Interrupt.{ Herdr PaneId Keys }
   Close.{ Herdr PaneId Directory FlowId } ]

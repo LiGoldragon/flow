@@ -8,24 +8,6 @@
 #[rustfmt::skip]
 extern crate alloc;
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct SessionId(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for SessionId {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -49,6 +31,7 @@ pub struct Open {
     pub socket_path: meta_signal_flow::SocketPath,
     pub address: signal_flow::Address,
     pub effect_vector: alloc::vec::Vec<meta_signal_flow::Effect>,
+    pub current_option: core::option::Option<signal_flow::Current>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -58,7 +41,7 @@ pub struct Open {
 )]
 pub struct Opened {
     pub flow_id: signal_flow::FlowId,
-    pub session_id: SessionId,
+    pub session_id: signal_flow::SessionId,
     pub pane_id: signal_flow::PaneId,
 }
 #[rustfmt::skip]
@@ -85,7 +68,7 @@ pub struct Launch {
     pub flow_id: signal_flow::FlowId,
     pub model_id: meta_signal_flow::ModelId,
     pub effort: signal_flow::Effort,
-    pub session_id: SessionId,
+    pub session_id: signal_flow::SessionId,
     pub system_text: signal_curriculum_nexus::SystemText,
     pub harness_name: meta_signal_flow::HarnessName,
     pub word_vector: alloc::vec::Vec<meta_signal_flow::Word>,
@@ -97,7 +80,7 @@ pub struct Launch {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Look {
+pub struct Attend {
     pub herdr: meta_signal_flow::Herdr,
     pub pane_id: signal_flow::PaneId,
 }
@@ -117,6 +100,7 @@ pub enum Part {
     Purpose(signal_flow::Purpose),
     Handover(signal_flow::Handover),
     HandoverRequest(meta_signal_flow::HandoverRequest),
+    GoOn(meta_signal_flow::GoOn),
     Delivered(signal_flow::Delivered),
 }
 #[rustfmt::skip]
@@ -128,18 +112,9 @@ pub enum Part {
 pub struct Prompt {
     pub herdr: meta_signal_flow::Herdr,
     pub pane_id: signal_flow::PaneId,
+    pub before: meta_signal_flow::Before,
     pub part_vector: alloc::vec::Vec<Part>,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Interrupt {
-    pub herdr: meta_signal_flow::Herdr,
-    pub pane_id: signal_flow::PaneId,
-    pub keys: meta_signal_flow::Keys,
+    pub after: meta_signal_flow::After,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -162,9 +137,8 @@ pub struct Close {
 pub enum Emission {
     Open(Open),
     Launch(Launch),
-    Look(Look),
+    Attend(Attend),
     Prompt(Prompt),
-    Interrupt(Interrupt),
     Close(Close),
 }
 #[rustfmt::skip]
@@ -176,9 +150,8 @@ pub enum Emission {
 pub enum Outcome {
     Opening(Opening),
     Launching(Ending),
-    Looking(Ending),
+    Attending(Ending),
     Prompting(Ending),
-    Interrupting(Ending),
     Closing(Ending),
 }
 #[rustfmt::skip]
@@ -194,15 +167,11 @@ impl Emitted for Launch {
     type Outcome = Ending;
 }
 #[rustfmt::skip]
-impl Emitted for Look {
+impl Emitted for Attend {
     type Outcome = Ending;
 }
 #[rustfmt::skip]
 impl Emitted for Prompt {
-    type Outcome = Ending;
-}
-#[rustfmt::skip]
-impl Emitted for Interrupt {
     type Outcome = Ending;
 }
 #[rustfmt::skip]

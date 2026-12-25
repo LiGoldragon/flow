@@ -1,7 +1,7 @@
-//! A permaflow's next flow: opened, launched, given its first prompt, and put
-//! in the running one's place.
+//! A flow's harness, opened: a permaflow's next flow, given its first prompt
+//! and put in the running one's place.
 
-use flow_emission::{Emission, Launch, Open, Opening, Outcome, Part, Prompt};
+use flow_emission::{Emission, Launch, Open, Opening, Outcome, Part};
 use meta_signal_flow::{Effect, Harness, Settings};
 use nexus::Unobserved;
 use signal_curriculum_nexus::{
@@ -9,18 +9,29 @@ use signal_curriculum_nexus::{
     UserModules,
 };
 use signal_flow::{
-    Current, Effort, Features, Flow, FlowId, HandoverState, Permaflow, PermaflowId, Refusal,
+    Activity, Current, Effort, Features, FlowId, HandoverState, Permaflow, PermaflowId, Refusal,
 };
 
 use crate::curriculum::Composing;
-use crate::delivery::Calling;
-use crate::index::{By, Chosen, Continuing, Flows, Indexing, Turn};
+use crate::delivery::{Calling, Reaching};
+use crate::index::{By, Chosen, Continuing, Flows, Indexing};
+use crate::reminder::Noted;
+use crate::reopening::Attending;
 
 pub trait Launching {
     /// Starts the flow that follows this one, or the first where none runs.
     /// The running flow is prompted as before until the next one is up. One
     /// that does not come up is closed, and the running one stays.
     fn launch(&self, id: &PermaflowId, after: Option<&FlowId>) -> Result<FlowId, Refusal>;
+
+    /// Opens a harness in a pane of its own, for a new flow, or for this one
+    /// on its conversation, and gives what a new flow is told of itself. One
+    /// that does not come up is closed.
+    fn open(
+        &self,
+        row: &Permaflow,
+        again: Option<&Current>,
+    ) -> Result<(Current, Vec<Part>), Refusal>;
 }
 
 impl Launching for Flows {
@@ -28,81 +39,85 @@ impl Launching for Flows {
         let turn = self.turn(id);
         let launching = turn.launch.try_lock();
         let row = self.row(By::Permaflow(id))?;
-        let address = row.address()?.clone();
+        let address = row.address()?;
         if launching.is_err() {
-            return Err(Refusal::Starting(address));
+            return Err(Refusal::Starting(address.clone()));
         }
-        if row
-            .current_option
-            .as_ref()
-            .map(|current| &current.flow.flow_id)
-            != after
-        {
-            return Err(Refusal::Running(address));
+        if row.flow() != after {
+            return Err(Refusal::Running(address.clone()));
         }
+        let (next, told) = self.open(&row, None)?;
+        let replaced = self.replace(id, after, &next, told);
+        if replaced.is_err() {
+            self.close(&next)?;
+        }
+        replaced.map(|()| next.flow_id)
+    }
+
+    fn open(
+        &self,
+        row: &Permaflow,
+        again: Option<&Current>,
+    ) -> Result<(Current, Vec<Part>), Refusal> {
         let settings = self.settings()?;
-        let (record, harness) = settings.chosen(&row)?;
+        let address = row.address()?;
+        let (record, harness) = settings.chosen(row)?;
         let effects = harness.effects(&row.configuration.features)?;
-        let texts = settings.composed(&row)?;
-        let opened = match self.emit(Emission::Open(Open {
+        let texts = settings.composed(row)?;
+        let root = row.configuration.root_option.as_ref();
+        let flow = match self.emit(Emission::Open(Open {
             herdr: settings.herdr.clone(),
-            root: row
-                .configuration
-                .root_option
-                .unwrap_or_else(|| settings.root.clone()),
+            root: root.unwrap_or(&settings.root).clone(),
             directory: settings.directory.clone(),
             socket_path: self.0.socket_path.clone(),
             address: address.clone(),
             effect_vector: effects.clone(),
+            current_option: again.cloned(),
         }))? {
-            Outcome::Opening(Opening::Opened(opened)) => opened,
+            Outcome::Opening(Opening::Opened(opened)) => Current {
+                flow_id: opened.flow_id,
+                session_id: opened.session_id,
+                pane_id: opened.pane_id,
+                handover_state: again
+                    .map_or(HandoverState::Unasked, |flow| flow.handover_state.clone()),
+                activity: Activity::Resting,
+            },
             Outcome::Opening(Opening::Refused(said)) => return Err(Refusal::Herdr(said)),
             _ => return Err(Refusal::Unobserved(Unobserved::Unanswered)),
         };
-        let next = Current {
-            flow: Flow {
-                flow_id: opened.flow_id.clone(),
-                handover_option: None,
-            },
-            pane_id: opened.pane_id,
-            handover_state: HandoverState::Unasked,
-        };
         let effort = match &row.configuration.effort {
-            Effort::Default => record.effort.clone(),
-            effort => effort.clone(),
+            Effort::Default => &record.effort,
+            effort => effort,
         };
+        let words = again.map_or(&harness.new.0, |_| &harness.again.0);
+        let launched = self.made(Emission::Launch(Launch {
+            herdr: settings.herdr.clone(),
+            pane_id: flow.pane_id.clone(),
+            directory: settings.directory.clone(),
+            address: address.clone(),
+            flow_id: flow.flow_id.clone(),
+            model_id: record.model_id.clone(),
+            effort: effort.clone(),
+            session_id: flow.session_id.clone(),
+            system_text: texts.system_text,
+            harness_name: harness.harness_name.clone(),
+            word_vector: words.iter().chain(&harness.word_vector).cloned().collect(),
+            effect_vector: effects,
+        }));
+        if !matches!(launched, Ok(true)) {
+            self.close(&flow)?;
+            launched?;
+            return Err(Refusal::Down(address.clone()));
+        }
         let told = vec![
             Part::UserText(texts.user_text),
             Part::Address(address.clone()),
-            Part::PermaflowId(id.clone()),
-            Part::FlowId(opened.flow_id.clone()),
+            Part::PermaflowId(row.permaflow_id.clone()),
+            Part::FlowId(flow.flow_id.clone()),
             Part::ModelId(record.model_id.clone()),
             Part::Effort(effort.clone()),
         ];
-        let launch = Launch {
-            herdr: settings.herdr.clone(),
-            pane_id: next.pane_id.clone(),
-            directory: settings.directory.clone(),
-            address: address.clone(),
-            flow_id: opened.flow_id.clone(),
-            model_id: record.model_id.clone(),
-            effort,
-            session_id: opened.session_id,
-            system_text: texts.system_text,
-            harness_name: harness.harness_name.clone(),
-            word_vector: harness.word_vector.clone(),
-            effect_vector: effects,
-        };
-        let up = self.made(Emission::Launch(launch)).and_then(|launched| {
-            if !launched {
-                return Err(Refusal::Down(address));
-            }
-            self.replace(&turn, &settings, id, told, &next)
-        });
-        if up.is_err() {
-            self.close(&settings, &next)?;
-        }
-        up.map(|()| opened.flow_id)
+        Ok((flow, told))
     }
 }
 
@@ -113,43 +128,49 @@ trait Replacing {
     /// message is the next flow's, and the one before is closed.
     fn replace(
         &self,
-        turn: &Turn,
-        settings: &Settings,
         id: &PermaflowId,
-        told: Vec<Part>,
+        after: Option<&FlowId>,
         next: &Current,
+        told: Vec<Part>,
     ) -> Result<(), Refusal>;
 }
 
 impl Replacing for Flows {
     fn replace(
         &self,
-        turn: &Turn,
-        settings: &Settings,
         id: &PermaflowId,
-        told: Vec<Part>,
+        after: Option<&FlowId>,
         next: &Current,
+        mut parts: Vec<Part>,
     ) -> Result<(), Refusal> {
-        let _held = turn.delivery.blocking_lock();
-        let row = self.row(By::Permaflow(id))?;
-        let mut parts = told;
-        parts.push(Part::Purpose(row.configuration.purpose.clone()));
-        parts.extend(row.handover().cloned().map(Part::Handover));
-        parts.extend(row.pending.0.iter().cloned().map(Part::Delivered));
-        if !self.made(Emission::Prompt(Prompt {
-            herdr: settings.herdr.clone(),
-            pane_id: next.pane_id.clone(),
-            part_vector: parts,
-        }))? {
-            return Err(Refusal::Down(row.address()?.clone()));
+        let before = self.taken(By::Permaflow(id))?.row;
+        let kept = self.settings()?.previous_flows_kept;
+        let down = Err(Refusal::Down(before.address()?.clone()));
+        if before.flow() != after {
+            return down;
         }
-        self.change(id, |row| {
-            row.succeed(next.clone(), &settings.previous_flows_kept);
+        parts.push(Part::Purpose(before.configuration.purpose.clone()));
+        parts.extend(before.handover_option.clone().map(Part::Handover));
+        parts.extend(before.pending.0.iter().cloned().map(Part::Delivered));
+        let row = self.change(id, |row| {
+            row.end(&kept);
+            row.current_option = Some(next.clone());
+            row.clone()
         })?;
-        match &row.current_option {
-            Some(before) => self.close(settings, before),
-            None => Ok(()),
+        let prompted = self.prompt(&row, parts, Reaching::Sending);
+        if !matches!(prompted, Ok(true)) {
+            self.change(id, |row| {
+                row.current_option = before.current_option;
+                row.previous_flows = before.previous_flows;
+            })?;
+            return prompted.and(down);
         }
+        self.change(id, Continuing::settle)?;
+        self.attend(&next.flow_id);
+        if let Some(before) = &before.current_option {
+            self.close(before).noted();
+        }
+        Ok(())
     }
 }
 

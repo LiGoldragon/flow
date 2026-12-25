@@ -12,8 +12,12 @@
 ;
 ; Keep and Report are the calling flow's own. Keep gives the index its
 ; handover, in the place of the one before. Refresh asks a flow for it, and so
-; does the Nexus once the flow rests past its size: at the rest after one that
-; was asked for, the next flow is started from it and takes its place.
+; does the Nexus once the flow rests past its size: from one that was asked
+; for, the next flow is started at once, and takes its place.
+;
+; HarnessReset ends a flow's harness and opens it again, on the same
+; conversation. So does the Nexus where the harness fell, and where a message
+; finds that the living left it.
 Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference ]
@@ -29,11 +33,12 @@ Signal
   Start.Address
   TakeDown.Address
   Refresh.Address
+  HarnessReset.Address
   Keep.Handover
   Read.Address
   Metaflows
   MetaflowsWithIds
-  Report.Event ]
+  Report.{ SessionId Event } ]
 [ Minted.PermaflowId
   Edited.PermaflowId
   Sent.RequestId
@@ -45,6 +50,7 @@ Signal
   Started.FlowId
   TakenDown.FlowId
   Refreshing.FlowId
+  Reopened.FlowId
   Kept.FlowId
   Permaflow
   Listed.⟦ Address ⟧
@@ -111,23 +117,32 @@ Signal
     Withdrawal.Said
     Reminder.{ RequestId String } ]
 
-  ; The index: one row for each permaflow. Pending is what its next flow is
-  ; given after the handover, the oldest first: every request still open, and
-  ; whatever came since its flow last rested with no handover given.
+  ; The index: one row for each permaflow. Its Handover is the last one given.
+  ; Pending is what its next flow is given after that, the oldest first: every
+  ; request still open, and whatever came since its flow last rested or was
+  ; asked for its handover.
+  ;
+  ; A flow's Session is the name its harness has for the conversation. A flow
+  ; is Mended from when it is told that it fell until its turn is over, and
+  ; Left when the living ended its harness alone.
   Handover.String
-  Flow.{ FlowId Option<Handover> }
+  SessionId.String
   PaneId.String
   HandoverState.[ Unasked Asked Given ]
-  Current.{ Flow PaneId HandoverState }
-  PreviousFlows.⟦ Flow ⟧
+  Activity.[ Working Mended Resting Left ]
+  Current.{ FlowId SessionId PaneId HandoverState Activity }
+  PreviousFlows.⟦ FlowId ⟧
   Pending.⟦ Delivered ⟧
-  Permaflow.{ PermaflowId Option<Address> Configuration Option<Current> PreviousFlows Pending }
+  Permaflow.{ PermaflowId Option<Address> Configuration Option<Handover> Option<Current> PreviousFlows Pending }
   State.[ Awake.FlowId Asleep ]
   Listing.{ Address State }
 
-  ; What a flow's harness reports of it.
+  ; What a flow's harness reports of it: that it was prompted, with what was
+  ; said where the living said it; that its turn is over, with its size, and
+  ; whether something it started still runs; that its conversation is closed;
+  ; that the living left it.
   Tokens.Integer
-  Event.[ Rested.Tokens Ended ]
+  Event.[ Prompted.Option<Verbatim> Rested.Tokens Waiting.Tokens Ended Left ]
 
   Refusal.[
     Down.Address

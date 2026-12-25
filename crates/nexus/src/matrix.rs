@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use matrix_engine::{
-    Assertion, Engine, EngineOpen, EngineRecord, EngineStoredRecord, Error, FamilyName, Mutation,
-    QueryPlan, RecordKey, Retraction, SchemaHash, SchemaVersion, TableDescriptor, TableName,
-    TableReference,
+    Assertion, Engine, EngineOpen, EngineRecord, EngineStoredRecord, Error, FamilyName,
+    MatrixUpgrades, Mutation, QueryPlan, RecordKey, Retraction, SchemaHash, SchemaVersion,
+    TableDescriptor, TableName, TableReference,
 };
 use rkyv::Archive;
 use rkyv::Deserialize;
@@ -13,6 +13,8 @@ use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
 use rkyv::rancor;
 use signal_flow::Refusal;
+
+use crate::upgrade::{Upgraded, former};
 
 #[rustfmt::skip]
 #[path = "generated/matrix.rs"]
@@ -40,13 +42,16 @@ pub trait Tabled:
 {
     const TABLE: &'static str;
 
+    /// What its records are written as: another name for each other form.
+    const FORMAT: &'static str = Self::TABLE;
+
     fn table(matrix: &Matrix) -> TableReference<Self>;
 
     fn descriptor() -> TableDescriptor<Self> {
         TableDescriptor::new(
             TableName::new(Self::TABLE),
             FamilyName::new(Self::TABLE),
-            SchemaHash::for_label(Self::TABLE),
+            SchemaHash::for_label(Self::FORMAT),
         )
     }
 }
@@ -59,6 +64,7 @@ impl EngineRecord for Row {
 
 impl Tabled for Row {
     const TABLE: &'static str = "permaflows";
+    const FORMAT: &'static str = "permaflows 2";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.rows
@@ -88,6 +94,7 @@ impl EngineRecord for Kept {
 
 impl Tabled for Kept {
     const TABLE: &'static str = "settings";
+    const FORMAT: &'static str = "settings 2";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.kept
@@ -96,7 +103,8 @@ impl Tabled for Kept {
 
 /// What is done with a Matrix.
 pub trait Remembering: Sized {
-    fn open(path: &Path) -> Result<Self, Error>;
+    /// Opens the Matrix in this file, new or of either version.
+    fn open(path: &Path) -> Result<Self, Box<dyn std::error::Error>>;
 
     fn every<Record: Tabled>(&self) -> Result<Vec<Record>, Refusal>;
 
@@ -110,17 +118,19 @@ pub trait Remembering: Sized {
 }
 
 impl Remembering for Matrix {
-    fn open(path: &Path) -> Result<Self, Error> {
+    fn open(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+        let rows = Row::descriptor().with_predecessor::<former::Row>();
+        let kept = Kept::descriptor().with_predecessor::<former::Kept>();
         let mut engine = Engine::open(
             EngineOpen::new(path, SchemaVersion::new(1))
-                .with_family(&Row::descriptor())
+                .with_family(&rows)
                 .with_family(&Due::descriptor())
-                .with_family(&Kept::descriptor()),
+                .with_family(&kept),
         )?;
         Ok(Self {
-            rows: engine.register_table(Row::descriptor())?,
+            rows: engine.upgrade_table::<former::Row, _>(rows).table()?,
             due: engine.register_table(Due::descriptor())?,
-            kept: engine.register_table(Kept::descriptor())?,
+            kept: engine.upgrade_table::<former::Kept, _>(kept).table()?,
             engine,
         })
     }

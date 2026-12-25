@@ -5,17 +5,16 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use meta_signal_flow::{Effect, Herdr};
+use meta_signal_flow::{Effect, Herdr, Keys};
 use nexus::Unobserved;
 use serde_json::{Map, Value, json};
-use signal_flow::{FlowId, PaneId};
+use signal_flow::{FlowId, PaneId, SessionId};
 use translator_contract::Emittable;
 
 use crate::harness::Worded;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
 use crate::{
-    Close, Emission, Ending, Interrupt, Launch, Look, Open, Opened, Opening, Outcome, Part, Prompt,
-    SessionId, Written,
+    Attend, Close, Emission, Ending, Launch, Open, Opened, Opening, Outcome, Part, Prompt, Written,
 };
 
 impl Emittable for Emission {
@@ -25,9 +24,8 @@ impl Emittable for Emission {
         match self {
             Self::Open(open) => open.emit().map(Outcome::Opening),
             Self::Launch(launch) => launch.emit().map(Outcome::Launching),
-            Self::Look(look) => look.emit().map(Outcome::Looking),
+            Self::Attend(attend) => attend.emit().map(Outcome::Attending),
             Self::Prompt(prompt) => prompt.emit().map(Outcome::Prompting),
-            Self::Interrupt(interrupt) => interrupt.emit().map(Outcome::Interrupting),
             Self::Close(close) => close.emit().map(Outcome::Closing),
         }
     }
@@ -37,8 +35,13 @@ impl Emittable for Open {
     type Outcome = Opening;
 
     fn emit(&self) -> Result<Opening, Unobserved> {
-        let session = SessionId::drawn();
-        let flow = FlowId(session.0[..6].to_owned());
+        let (flow, session) = match &self.current_option {
+            Some(current) => (current.flow_id.clone(), current.session_id.clone()),
+            None => {
+                let session = SessionId::drawn();
+                (FlowId(session.0[..6].to_owned()), session)
+            }
+        };
         if let Err(error) = self.directory.link(&flow, &self.socket_path) {
             return Ok(Opening::Refused(error.to_string()));
         }
@@ -108,13 +111,24 @@ impl Emittable for Launch {
     }
 }
 
-impl Emittable for Look {
+/// Made for as long as the harness is there: Herdr waits for one status of it,
+/// then for any other, and says so when it ends.
+impl Emittable for Attend {
     type Outcome = Ending;
 
     fn emit(&self) -> Result<Ending, Unobserved> {
-        self.herdr
-            .call("agent.get", json!({ "target": self.pane_id.0 }), 0)
-            .map(Ending::from)
+        let statuses = [
+            json!(["blocked"]),
+            json!(["idle", "working", "done", "unknown"]),
+        ];
+        for until in statuses.iter().cycle() {
+            let other = json!({ "target": self.pane_id.0, "until": until });
+            let ended = self.herdr.call("agent.wait", other, i64::MAX)?;
+            if !matches!(ended, Called::Made(_)) {
+                return Ok(ended.into());
+            }
+        }
+        Ok(Ending::Gone)
     }
 }
 
@@ -122,24 +136,17 @@ impl Emittable for Prompt {
     type Outcome = Ending;
 
     fn emit(&self) -> Result<Ending, Unobserved> {
+        let pressed = self.herdr.press(&self.pane_id, &self.before.0)?;
+        if !matches!(pressed, Called::Made(_)) {
+            return Ok(pressed.into());
+        }
         let parts: Vec<String> = self.part_vector.iter().map(Rendering::text).collect();
         let prompt = json!({ "target": self.pane_id.0, "text": parts.join("\n\n") });
-        self.herdr.call("agent.prompt", prompt, 0).map(Ending::from)
-    }
-}
-
-impl Emittable for Interrupt {
-    type Outcome = Ending;
-
-    fn emit(&self) -> Result<Ending, Unobserved> {
-        let keys: Vec<&str> = self.keys.0.iter().map(|key| &*key.0).collect();
-        self.herdr
-            .call(
-                "agent.send_keys",
-                json!({ "target": self.pane_id.0, "keys": keys }),
-                0,
-            )
-            .map(Ending::from)
+        let prompted = self.herdr.call("agent.prompt", prompt, 0)?;
+        if let Called::Made(_) = prompted {
+            let _ = self.herdr.press(&self.pane_id, &self.after.0);
+        }
+        Ok(prompted.into())
     }
 }
 
@@ -190,6 +197,8 @@ impl From<Called> for Ending {
 /// milliseconds past those of every call.
 trait Calling {
     fn call(&self, method: &str, parameters: Value, further: i64) -> Result<Called, Unobserved>;
+
+    fn press(&self, pane: &PaneId, keys: &Keys) -> Result<Called, Unobserved>;
 }
 
 impl Calling for Herdr {
@@ -215,11 +224,25 @@ impl Calling for Herdr {
         };
         let said = error["message"].as_str().unwrap_or_default().to_owned();
         let code = error["code"].as_str().unwrap_or_default();
-        Ok(if code.ends_with("_not_found") {
-            Called::Gone(said)
-        } else {
-            Called::Refused(said)
-        })
+        Ok(
+            if code.ends_with("_not_found") || code == "agent_not_running" {
+                Called::Gone(said)
+            } else {
+                Called::Refused(said)
+            },
+        )
+    }
+
+    fn press(&self, pane: &PaneId, keys: &Keys) -> Result<Called, Unobserved> {
+        let keys: Vec<&str> = keys.0.iter().map(|key| &*key.0).collect();
+        if keys.is_empty() {
+            return Ok(Called::Made(Value::Null));
+        }
+        self.call(
+            "agent.send_keys",
+            json!({ "target": pane.0, "keys": keys }),
+            0,
+        )
     }
 }
 

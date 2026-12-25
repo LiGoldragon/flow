@@ -7,7 +7,8 @@ use signal_flow::{Address, Delivered, FlowNexus, Minutes, Refusal, Reminder_Data
 
 use crate::delivery::{Delivering, Reaching};
 use crate::index::{By, Flows, Indexing};
-use crate::matrix::{Due, Moment, Remembering};
+use crate::matrix::{Due, Moment, Remembering, Row};
+use crate::reopening::Attending;
 
 pub trait Reminding {
     /// Keeps a reminder, and gives it once its minutes have passed, unless it
@@ -20,7 +21,8 @@ pub trait Reminding {
         string: String,
     ) -> Result<(), Refusal>;
 
-    /// Waits for every reminder kept, as the Nexus starts.
+    /// Waits for every reminder kept, and stays by every running flow, as the
+    /// Nexus starts.
     fn resume(&self) -> Result<(), Refusal>;
 }
 
@@ -46,6 +48,10 @@ impl Reminding for Flows {
     fn resume(&self) -> Result<(), Refusal> {
         for due in self.matrix().every::<Due>()? {
             self.wait(due);
+        }
+        for Row(row) in self.matrix().every()? {
+            let running = row.current_option.iter();
+            running.for_each(|current| self.attend(&current.flow_id));
         }
         Ok(())
     }

@@ -443,14 +443,22 @@ impl datom_codec::Keying for Handover {
     }
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Flow {
-    pub flow_id: FlowId,
-    pub handover_option: core::option::Option<Handover>,
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct SessionId(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for SessionId {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -487,10 +495,11 @@ pub enum HandoverState {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Current {
-    pub flow: Flow,
-    pub pane_id: PaneId,
-    pub handover_state: HandoverState,
+pub enum Activity {
+    Working,
+    Mended,
+    Resting,
+    Left,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -498,7 +507,20 @@ pub struct Current {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct PreviousFlows(pub alloc::vec::Vec<Flow>);
+pub struct Current {
+    pub flow_id: FlowId,
+    pub session_id: SessionId,
+    pub pane_id: PaneId,
+    pub handover_state: HandoverState,
+    pub activity: Activity,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct PreviousFlows(pub alloc::vec::Vec<FlowId>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -516,6 +538,7 @@ pub struct Permaflow {
     pub permaflow_id: PermaflowId,
     pub address_option: core::option::Option<Address>,
     pub configuration: Configuration,
+    pub handover_option: core::option::Option<Handover>,
     pub current_option: core::option::Option<Current>,
     pub previous_flows: PreviousFlows,
     pub pending: Pending,
@@ -554,8 +577,11 @@ pub struct Tokens(pub i64);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Event {
+    Prompted(core::option::Option<Verbatim>),
     Rested(Tokens),
+    Waiting(Tokens),
     Ended,
+    Left,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -650,6 +676,16 @@ pub struct Remind_Data {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Report_Data {
+    pub session_id: SessionId,
+    pub event: Event,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Input {
     MintPermaflow,
     EditPermaflow(EditPermaflow_Data),
@@ -662,11 +698,12 @@ pub enum Input {
     Start(Address),
     TakeDown(Address),
     Refresh(Address),
+    HarnessReset(Address),
     Keep(Handover),
     Read(Address),
     Metaflows,
     MetaflowsWithIds,
-    Report(Event),
+    Report(Report_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -686,6 +723,7 @@ pub enum Output {
     Started(FlowId),
     TakenDown(FlowId),
     Refreshing(FlowId),
+    Reopened(FlowId),
     Kept(FlowId),
     Permaflow(Permaflow),
     Listed(alloc::vec::Vec<Address>),
@@ -723,13 +761,14 @@ pub trait Answering {
     fn start(&self, address: &Address) -> core::result::Result<FlowId, Output>;
     fn take_down(&self, address: &Address) -> core::result::Result<FlowId, Output>;
     fn refresh(&self, address: &Address) -> core::result::Result<FlowId, Output>;
+    fn harness_reset(&self, address: &Address) -> core::result::Result<FlowId, Output>;
     fn keep(&self, handover: &Handover) -> core::result::Result<FlowId, Output>;
     fn read(&self, address: &Address) -> core::result::Result<Permaflow, Output>;
     fn metaflows(&self) -> core::result::Result<alloc::vec::Vec<Address>, Output>;
     fn metaflows_with_ids(
         &self,
     ) -> core::result::Result<alloc::vec::Vec<Listing>, Output>;
-    fn report(&self, event: &Event) -> core::result::Result<FlowId, Output>;
+    fn report(&self, report: &Report_Data) -> core::result::Result<FlowId, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -786,6 +825,11 @@ impl Answerable for Input {
             Input::Refresh(carried) => {
                 nexus.refresh(carried).map_or_else(|refusal| refusal, Output::Refreshing)
             }
+            Input::HarnessReset(carried) => {
+                nexus
+                    .harness_reset(carried)
+                    .map_or_else(|refusal| refusal, Output::Reopened)
+            }
             Input::Keep(carried) => {
                 nexus.keep(carried).map_or_else(|refusal| refusal, Output::Kept)
             }
@@ -808,7 +852,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-3793502193773468306i64),
+    ::signal::ContractDigest(-1047145022542805392i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

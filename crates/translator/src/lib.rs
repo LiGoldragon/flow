@@ -10,7 +10,7 @@ mod own;
 mod read;
 mod translator;
 
-pub use generated::{AnswerTimeout, Tool};
+pub use generated::{AnswerTimeout, Hook, Told, Tool};
 pub use hook::Telling;
 pub use mcp::{Serving, ToolServer};
 pub use own::{Own, Reaching};

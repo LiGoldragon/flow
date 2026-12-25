@@ -8,10 +8,10 @@ use meta_signal_flow::{Harness, ModelRecord, PreviousFlowsKept, Settings, Socket
 use nexus_exchange::ValidAdmission;
 use nexus_serving::EmissionLane;
 use signal_flow::{
-    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Handover, Message,
-    Modules, Pending, Permaflow, PermaflowId, PreviousFlows, Purpose, Refusal, RequestId, Said,
+    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Message, Modules,
+    Pending, Permaflow, PermaflowId, PreviousFlows, Purpose, Refusal, RequestId, Said,
 };
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 
 use crate::matrix::{Kept, Matrix, Remembering, Row, Tabled};
 
@@ -33,11 +33,17 @@ pub struct Held {
 /// next flow starts the running one still gets every message.
 #[derive(Default)]
 pub struct Turn {
-    pub(crate) delivery: Mutex<()>,
+    delivery: Arc<Mutex<()>>,
     pub(crate) launch: Mutex<()>,
 }
 
-/// A permaflow, by one of its three names.
+/// A permaflow, while nothing else reaches its flow.
+pub struct Taken {
+    pub row: Permaflow,
+    _held: OwnedMutexGuard<()>,
+}
+
+/// A permaflow, by one of its three names: a flow's that runs, or ran.
 #[derive(Clone, Copy)]
 pub enum By<'name> {
     Address(&'name Address),
@@ -51,6 +57,9 @@ pub trait Indexing {
     fn turn(&self, id: &PermaflowId) -> Arc<Turn>;
 
     fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal>;
+
+    /// Waits until nothing else reaches the permaflow's flow.
+    fn taken(&self, by: By<'_>) -> Result<Taken, Refusal>;
 
     fn settings(&self) -> Result<Settings, Refusal>;
 
@@ -86,10 +95,7 @@ impl Indexing for Flows {
         let found = rows.into_iter().find(|Row(row)| match by {
             By::Address(address) => row.address_option.as_ref() == Some(address),
             By::Permaflow(id) => row.permaflow_id == *id,
-            By::Flow(flow) => row
-                .current_option
-                .as_ref()
-                .is_some_and(|current| current.flow.flow_id == *flow),
+            By::Flow(flow) => row.flow() == Some(flow) || row.previous_flows.0.contains(flow),
         });
         match (found, by) {
             (Some(Row(row)), _) => Ok(row),
@@ -97,6 +103,13 @@ impl Indexing for Flows {
             (None, By::Permaflow(id)) => Err(Refusal::UnknownPermaflow(id.clone())),
             (None, By::Flow(flow)) => Err(Refusal::UnknownFlow(flow.clone())),
         }
+    }
+
+    fn taken(&self, by: By<'_>) -> Result<Taken, Refusal> {
+        let id = self.row(by)?.permaflow_id;
+        let held = Arc::clone(&self.turn(&id).delivery).blocking_lock_owned();
+        let row = self.row(By::Permaflow(&id))?;
+        Ok(Taken { row, _held: held })
     }
 
     fn settings(&self) -> Result<Settings, Refusal> {
@@ -123,6 +136,7 @@ impl Indexing for Flows {
                 features: Features(Vec::new()),
                 root_option: None,
             },
+            handover_option: None,
             current_option: None,
             previous_flows: PreviousFlows(Vec::new()),
             pending: Pending(Vec::new()),
@@ -167,16 +181,13 @@ impl Indexing for Flows {
 pub trait Continuing {
     fn address(&self) -> Result<&Address, Refusal>;
 
-    /// The last handover given: the running flow's, or that of the newest of
-    /// the previous flows to have given one.
-    fn handover(&self) -> Option<&Handover>;
+    /// The running flow.
+    fn running(&self) -> Result<&Current, Refusal>;
+
+    fn flow(&self) -> Option<&FlowId>;
 
     /// The running flow becomes the newest of the previous ones.
     fn end(&mut self, kept: &PreviousFlowsKept);
-
-    /// The next flow takes the running one's place, and has been given what
-    /// was pending.
-    fn succeed(&mut self, next: Current, kept: &PreviousFlowsKept);
 
     /// What has been read is pending no more: the open requests are.
     fn settle(&mut self);
@@ -192,26 +203,22 @@ impl Continuing for Permaflow {
             .ok_or_else(|| Refusal::NoAddress(self.permaflow_id.clone()))
     }
 
-    fn handover(&self) -> Option<&Handover> {
-        let running = self.current_option.iter().map(|current| &current.flow);
-        running
-            .chain(&self.previous_flows.0)
-            .find_map(|flow| flow.handover_option.as_ref())
+    fn running(&self) -> Result<&Current, Refusal> {
+        let down = Refusal::Down(self.address()?.clone());
+        self.current_option.as_ref().ok_or(down)
+    }
+
+    fn flow(&self) -> Option<&FlowId> {
+        self.current_option.as_ref().map(|current| &current.flow_id)
     }
 
     fn end(&mut self, kept: &PreviousFlowsKept) {
         if let Some(current) = self.current_option.take() {
-            self.previous_flows.0.insert(0, current.flow);
+            self.previous_flows.0.insert(0, current.flow_id);
             self.previous_flows
                 .0
                 .truncate(usize::try_from(kept.0).unwrap_or_default());
         }
-    }
-
-    fn succeed(&mut self, next: Current, kept: &PreviousFlowsKept) {
-        self.end(kept);
-        self.current_option = Some(next);
-        self.settle();
     }
 
     fn settle(&mut self) {

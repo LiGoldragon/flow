@@ -21,8 +21,9 @@ Emission
   Noted ]
 [ Ending.[ Made Gone ]
 
+  ; Where every module is of the system's kinds, there is no UserText.
   Compose.{ Curriculum Address Target SystemKinds Modules }
-  Composed.{ SystemText UserText }
+  Composed.{ SystemText Option<UserText> }
 
   Open.{ Herdr Directory Root Address Option<Current> ModelId Effort Harness Features HookProgram Tool SystemText }
   Opened.{ FlowId SessionId PaneId }

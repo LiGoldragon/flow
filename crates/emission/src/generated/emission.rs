@@ -38,7 +38,7 @@ pub struct Compose {
 )]
 pub struct Composed {
     pub system_text: signal_curriculum_nexus::SystemText,
-    pub user_text: signal_curriculum_nexus::UserText,
+    pub user_text_option: core::option::Option<signal_curriculum_nexus::UserText>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

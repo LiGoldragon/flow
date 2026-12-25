@@ -47,7 +47,7 @@ impl Emittable for Compose {
         match asked {
             Ok(Some(Output::StartupComposed(composition))) => Ok(Ok(Composed {
                 system_text: composition.system_text,
-                user_text: composition.user_text,
+                user_text_option: Some(composition.user_text).filter(|text| !text.0.is_empty()),
             })),
             Ok(Some(Output::Rejected(refusal))) => Ok(Err(Refusal::Curriculum(refusal))),
             Ok(_) => Err(Unobserved::Unanswered),

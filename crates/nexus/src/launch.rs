@@ -96,15 +96,15 @@ impl Launching for Flows {
                 .map_or(HandoverState::Unasked, |flow| flow.handover_state.clone()),
             activity: Activity::Resting,
         };
-        let told = vec![
-            Part::UserText(texts.user_text),
+        let told = [
             Part::Address(address.clone()),
             Part::PermaflowId(row.permaflow_id.clone()),
             Part::FlowId(flow.flow_id.clone()),
             Part::ModelId(record.model_id.clone()),
             Part::Effort(effort.clone()),
         ];
-        Ok((flow, told))
+        let modules = texts.user_text_option.map(Part::UserText);
+        Ok((flow, modules.into_iter().chain(told).collect()))
     }
 }
 

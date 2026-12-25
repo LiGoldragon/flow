@@ -18,8 +18,8 @@ impl Telling for Value {
     fn report(&self, told: &Told) -> Option<Report_Data> {
         let event = match told {
             Told::Prompted => {
-                let prompt = self["prompt"].as_str().unwrap_or_default();
-                Event::Prompted((!prompt.sent()).then(|| Verbatim(prompt.to_owned())))
+                let prompt = self["prompt"].as_str().unwrap_or_default().unmarked();
+                Event::Prompted((!prompt.sent()).then_some(Verbatim(prompt)))
             }
             Told::Rested => {
                 let transcript = self["transcript_path"]
@@ -50,19 +50,30 @@ impl Telling for Value {
     }
 }
 
+/// What the lines begin with that a harness puts around what was pasted.
+const PASTED: [&str; 2] = ["<pasted_content ", "</pasted_content "];
+
 /// A prompt.
 trait Judging {
+    /// It without what the harness puts around it.
+    fn unmarked(&self) -> String;
+
     /// Whether it is not of the living's own words: it ends with a whole part
     /// of what the Nexus prompts with, or is the harness's own.
     fn sent(&self) -> bool;
 }
 
 impl Judging for str {
+    fn unmarked(&self) -> String {
+        let marked = |line: &&str| PASTED.iter().any(|mark| line.starts_with(mark));
+        let lines: Vec<&str> = self.lines().filter(|line| !marked(line)).collect();
+        lines.join("\n").trim().to_owned()
+    }
+
     fn sent(&self) -> bool {
-        let prompt = self.trim_end();
-        let lines = prompt.rmatch_indices('\n').map(|(end, _)| end + 1);
-        let mut last = lines.chain([0]).map(|start| &prompt[start..]);
-        prompt.starts_with("<task-notification>")
+        let lines = self.rmatch_indices('\n').map(|(end, _)| end + 1);
+        let mut last = lines.chain([0]).map(|start| &self[start..]);
+        self.starts_with("<task-notification>")
             || last.any(|text| Delivered::read(text).is_ok() || Part::read(text).is_ok())
     }
 }

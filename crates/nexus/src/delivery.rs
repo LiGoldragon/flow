@@ -171,9 +171,7 @@ impl Delivering for Flows {
                 if row.handover_option.is_none() {
                     row.settle();
                 }
-                if let Some(current) = &mut row.current_option {
-                    current.handover_state = asked;
-                }
+                row.mark_ask(asked);
             })?;
         }
         reached
@@ -210,10 +208,10 @@ impl Delivering for Flows {
             return Ok(());
         }
         let at_size = match &report.event {
-            Event::Rested(tokens) | Event::Waiting(tokens) => {
-                tokens >= &settings.chosen(&taken.row)?.0.refresh_size.0
-            }
-            _ => false,
+            Event::Rested(tokens) | Event::Waiting(tokens) => settings
+                .chosen(&taken.row)
+                .map(|(model, _)| tokens >= &model.refresh_size.0),
+            _ => Ok(false),
         };
         let row = self.change(id, |row| {
             if let Some(current) = &mut row.current_option {
@@ -226,7 +224,9 @@ impl Delivering for Flows {
                     (Event::Left, _) => Activity::Left,
                 };
                 current.handover_state = match report.event {
-                    Event::Rested(_) | Event::Waiting(_) => current.handover_state.rest(at_size),
+                    Event::Rested(_) | Event::Waiting(_) => {
+                        current.handover_state.rest(matches!(at_size, Ok(true)))
+                    }
                     Event::Left => current.handover_state.left(),
                     _ => current.handover_state.clone(),
                 };
@@ -238,11 +238,13 @@ impl Delivering for Flows {
             Event::Prompted(_) | Event::Left => {}
             Event::Ended => self.end(&taken).map(drop)?,
             Event::Rested(_) | Event::Waiting(_) => {
-                if row.handover_option.is_none() {
+                if row.handover_option.is_none()
+                    && row.running()?.handover_state != HandoverState::AskAgainAtSize
+                {
                     self.change(id, Continuing::settle)?;
                 }
                 drop(taken);
-                self.after_turn(&row, flow, &settings, at_size)?;
+                self.after_turn(&row, flow, &settings, at_size?)?;
             }
         }
         Ok(())

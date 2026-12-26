@@ -149,10 +149,14 @@ Signal
   PaneId.String
   ; AskAgain holds an unanswered ask from a turn that ended. An explicit
   ; Refresh can repeat it; an automatic attempt does not.
+  ; AskedAtSize awaits a fresh Keep. AskAgainAtSize has missed a turn
+  ; without cancelling the ask. GivenAtSize has the answer and awaits
+  ; the end of its turn. ReadyAtSize can start the successor.
   HandoverState.[ Unasked Asked Given AskAgain AskedAtSize GivenAtSize ReadyAtSize AskAgainAtSize ]
   Activity.[ Working Mended Resting Left Waiting ]
   Investigation.[ Untold Told ]
-  Current.{ FlowId SessionId PaneId HandoverState Activity Investigation }
+  BeforeAsk.Integer             ; non-request deliveries pending when asked
+  Current.{ FlowId SessionId PaneId HandoverState Activity Investigation BeforeAsk }
   ; A predecessor ID can be absent for text brought over from the old store.
   PreviousFlow.{ Option<FlowId> Option<Handover> }
   PreviousFlows.⟦ PreviousFlow ⟧

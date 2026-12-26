@@ -212,7 +212,11 @@ impl signal_flow::Answering for Asked {
                 AskAgainAtSize, Asked, AskedAtSize, Given, GivenAtSize, ReadyAtSize,
             };
             let given = match current.handover_state {
-                AskedAtSize | AskAgainAtSize | GivenAtSize | ReadyAtSize => GivenAtSize,
+                AskedAtSize | AskAgainAtSize => {
+                    row.settle_at_ask();
+                    GivenAtSize
+                }
+                GivenAtSize | ReadyAtSize => GivenAtSize,
                 Asked => Given,
                 _ => {
                     row.settle();
@@ -222,6 +226,7 @@ impl signal_flow::Answering for Asked {
             row.handover_option = Some(keep.handover.clone());
             if let Some(current) = &mut row.current_option {
                 current.handover_state = given;
+                current.before_ask.0 = 0;
             }
         })?;
         Ok(())

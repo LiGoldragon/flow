@@ -8,7 +8,7 @@ use matrix_engine::{
 };
 use meta_signal_flow::Settings;
 use signal_flow::{
-    Current, Draining, Handover, HandoverState, Investigation, Permaflow, PreviousFlow,
+    BeforeAsk, Current, Draining, Handover, HandoverState, Investigation, Permaflow, PreviousFlow,
     PreviousFlows, Text,
 };
 
@@ -79,6 +79,7 @@ impl UpgradeFrom<OldRow> for Row {
                 handover_state: flow.handover_state,
                 activity: flow.activity,
                 investigation: Investigation::Untold,
+                before_ask: BeforeAsk(0),
             }),
             previous_flows: PreviousFlows(previous_flows),
             draining: Draining(Vec::new()),

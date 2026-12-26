@@ -1,4 +1,4 @@
-# Flow 1.4.2 — handover per flow
+# Flow 1.4.3 — handover per flow
 
 Use the matched Nexus, translator, clients, hook and MCP at Next. Update the
 Next settings with them, not ahead of them. The running old Flow and the
@@ -9,7 +9,9 @@ On open, the Matrix evolves the permaflow and settings families from their
 text belongs to the current flow if its state was Given, and otherwise to
 its predecessor (the last flow where the faculty is down). The reminders
 family is unchanged. Do not reopen an upgraded Matrix with 1.3.0; keep a
-closed copy before upgrading a live store.
+closed copy before upgrading a live store. Do not reuse a copy opened by an
+earlier 1.4 staging build: the final permaflows layout includes the pending
+delivery boundary at the ask.
 
 Keep now takes the running flow's address and Text or Path. It starts no
 flow. Start and Refresh use the predecessor's own handover; their With forms
@@ -22,7 +24,9 @@ after the giving turn ends can automatic refresh start the successor. If
 the turn ends without a Keep, the flow runs on and its investigator is told
 once. A later Keep can still answer that ask. An unsolicited Keep saves the
 handover without starting a successor. Plain Refresh still uses the saved
-handover.
+handover. Until the ask is answered, pending deliveries stay with that
+saved handover. The answer leaves all open requests and the deliveries
+received since the ask for the successor.
 
 For a cut, keep the closed 1.3.0 copy separately. Apply the staged settings
 to the 1.4 working copy before serving it: the old settings teach a Keep

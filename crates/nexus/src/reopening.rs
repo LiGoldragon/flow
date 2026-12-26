@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use flow_emission::{Attend, Emission, Part};
-use signal_flow::{Activity, FlowId, HandoverState, Permaflow, Refusal};
+use signal_flow::{Activity, BeforeAsk, FlowId, HandoverState, Permaflow, Refusal};
 
 use crate::delivery::{Calling, Reaching};
 use crate::index::{By, Continuing, Flows, Indexing, Taken};
@@ -70,6 +70,7 @@ impl Attending for Flows {
                 | HandoverState::AskAgainAtSize
         ) {
             again.handover_state = HandoverState::Unasked;
+            again.before_ask = BeforeAsk(0);
         }
         let row = self.change(&of.row.permaflow_id, |row| {
             row.current_option = Some(again.clone());

@@ -9,9 +9,9 @@ use nexus_exchange::ValidAdmission;
 use nexus_serving::EmissionLane;
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Current, Delivered, Draining, Edit, Effort, Features, FlowId, Message,
-    Modules, Pending, Permaflow, PermaflowId, PreviousFlow, PreviousFlows, Refusal, RequestId,
-    Said,
+    Address, BeforeAsk, Configuration, Current, Delivered, Draining, Edit, Effort, Features,
+    FlowId, HandoverState, Message, Modules, Pending, Permaflow, PermaflowId, PreviousFlow,
+    PreviousFlows, Refusal, RequestId, Said,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 
@@ -205,6 +205,14 @@ pub trait Continuing {
     /// What has been read is pending no more: the open requests are.
     fn settle(&mut self);
 
+    /// The pending deliveries through the ask are kept for a plain Refresh
+    /// until the flow gives a fresh handover.
+    fn mark_ask(&mut self, state: HandoverState);
+
+    /// The new handover covers the deliveries through the ask, not those
+    /// that reached the flow afterwards.
+    fn settle_at_ask(&mut self);
+
     /// The request of this id is open no more.
     fn answer(&mut self, id: &RequestId);
 }
@@ -241,9 +249,37 @@ impl Continuing for Permaflow {
     }
 
     fn settle(&mut self) {
-        self.pending
-            .0
-            .retain(|delivered| matches!(delivered, Delivered::Question(_) | Delivered::Task(_)));
+        self.pending.0.retain(PendingDelivery::open_request);
+        if let Some(current) = &mut self.current_option {
+            current.before_ask = BeforeAsk(0);
+        }
+    }
+
+    fn mark_ask(&mut self, state: HandoverState) {
+        if let Some(current) = &mut self.current_option {
+            // Closing a Question or Task does not move this boundary.
+            let before = self
+                .pending
+                .0
+                .iter()
+                .filter(|part| !part.open_request())
+                .count();
+            current.before_ask = BeforeAsk(before as i64);
+            current.handover_state = state;
+        }
+    }
+
+    fn settle_at_ask(&mut self) {
+        if let Some(current) = &mut self.current_option {
+            let mut earlier = std::mem::take(&mut current.before_ask.0);
+            self.pending.0.retain(|delivered| {
+                if delivered.open_request() || earlier == 0 {
+                    return true;
+                }
+                earlier -= 1;
+                false
+            });
+        }
     }
 
     fn answer(&mut self, id: &RequestId) {
@@ -252,6 +288,16 @@ impl Continuing for Permaflow {
             Delivered::Task(task) => task.request_id != *id,
             _ => true,
         });
+    }
+}
+
+trait PendingDelivery {
+    fn open_request(&self) -> bool;
+}
+
+impl PendingDelivery for Delivered {
+    fn open_request(&self) -> bool {
+        matches!(self, Delivered::Question(_) | Delivered::Task(_))
     }
 }
 

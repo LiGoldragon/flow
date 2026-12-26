@@ -265,7 +265,7 @@ impl Continuing for Permaflow {
 
     fn keep(&mut self, handover: Handover) {
         let current = self.current_option.as_ref();
-        if current.is_none_or(|current| current.refreshing != Refreshing::Asked) {
+        if current.is_none_or(|current| current.refreshing == Refreshing::Unasked) {
             self.settle();
         }
         self.handover_option = Some(handover);

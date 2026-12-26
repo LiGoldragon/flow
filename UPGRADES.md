@@ -63,7 +63,9 @@ What a harness does not begin is an error, Unbegun: it was still coming up, or
 he had a menu open. For a first prompt the next flow is closed again and the
 running one stays; a message is not kept; nothing is tried again. The translator
 asks Herdr to wait until the harness has the AgentStatus of the settings: for
-Claude `working`, for Codex none, where Herdr does not see it.
+Claude `working`, for Codex none, where Herdr does not see it. A turn that is
+over before Herdr looks, within a quarter of a second, or in the three seconds
+it takes in new rules of its own, is Unbegun too: look before you send again.
 
 What reaches a flow after it was asked for its handover, or in the turn its
 refresh waits for, is given to the next one.

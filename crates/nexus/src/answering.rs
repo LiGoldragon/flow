@@ -49,7 +49,7 @@ impl Calls for Asked {
         let taken = self.flows.taken(By::Address(address))?;
         let (id, current) = (&taken.row.permaflow_id, taken.row.running()?);
         if current.activity == Activity::Working {
-            self.flows.handover(&taken.row, &using)?;
+            taken.row.handover(&using)?;
             self.flows
                 .change(id, |row| row.refreshing(Refreshing::Due(using)))?;
             return Err(Output::RefreshDue(current.flow_id.clone()));

@@ -1,13 +1,27 @@
 //! A part of a prompt, as a flow reads it.
 
 use datom_codec::{Budget, Composing, Datom, Datomizable, Error, Path};
-use signal_flow::Delivered;
+use signal_flow::{Delivered, Handover, Refusal, Text};
 
 use crate::Part;
+use crate::emit::Making;
 
 /// What is delivered by its own name, and any other part under the name of its
 /// type.
 pub struct Shown(pub Part);
+
+impl Making for Part {
+    type Made = Shown;
+
+    fn make(&self) -> Result<Shown, Refusal> {
+        let Self::Handover(Handover::Path(path)) = self else {
+            return Ok(Shown(self.clone()));
+        };
+        std::fs::read_to_string(&path.0)
+            .map(|text| Shown(Self::Handover(Handover::Text(Text(text)))))
+            .map_err(|_| Refusal::NoHandoverFile(path.clone()))
+    }
+}
 
 impl Datomizable for Shown {
     fn datomize(&self, at: Path) -> Datom {

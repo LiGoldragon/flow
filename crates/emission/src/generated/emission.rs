@@ -58,7 +58,7 @@ pub enum Part {
     ModelId(meta_signal_flow::ModelId),
     Effort(signal_flow::Effort),
     Purpose(signal_flow::Purpose),
-    Handover(signal_flow::Text),
+    Handover(signal_flow::Handover),
     HandoverRequest,
     RefreshFailed(RefreshFailed),
     Delivered(signal_flow::Delivered),
@@ -133,19 +133,11 @@ pub struct Note {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct ReadHandover(pub signal_flow::Path);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Emission {
     Open(Open),
     Prompt(Prompt),
     Close(Close),
     Note(Note),
-    ReadHandover(ReadHandover),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -158,7 +150,6 @@ pub enum Outcome {
     Prompting(core::result::Result<Ending, signal_flow::Refusal>),
     Closing(core::result::Result<Ending, signal_flow::Refusal>),
     Noted,
-    Reading(core::result::Result<signal_flow::Text, signal_flow::Refusal>),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -179,8 +170,4 @@ impl Emitted for Close {
 #[rustfmt::skip]
 impl Emitted for Note {
     type Outcome = ();
-}
-#[rustfmt::skip]
-impl Emitted for ReadHandover {
-    type Outcome = core::result::Result<signal_flow::Text, signal_flow::Refusal>;
 }

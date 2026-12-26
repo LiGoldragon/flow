@@ -1,7 +1,7 @@
 ; What the Flow Nexus wants done in the world: a flow's harness opened in a
-; pane of its own and prompted, and the pane closed; a handover read; and
-; what was not done noted in the journal, where nobody waits for it. Each
-; emission is made by the translator and has one outcome, in the same order.
+; pane of its own and prompted, and the pane closed; and what was not done
+; noted in the journal, where nobody waits for it. Each emission is made by
+; the translator and has one outcome, in the same order.
 ;
 ; Open names the flow: the translator draws its session's identifier, and the
 ; FlowId is that identifier's beginning. Given one to open again, it closes
@@ -9,22 +9,22 @@
 ; to be prompted; one that does not come up is closed, and Down. A harness
 ; that is not there any more is Gone.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Text Path Delivered PaneId Current Modules Features RequestId Refusal ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Modules Features RequestId Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
-[ Open Prompt Close Note ReadHandover ]
+[ Open Prompt Close Note ]
 [ Opening.Result<Opened Refusal>
   Prompting.Result<Ending Refusal>
   Closing.Result<Ending Refusal>
-  Noted
-  Reading.Result<Text Refusal> ]
+  Noted ]
 [ Ending.[ Made Gone ]
 
   Open.{ Address Option<Root> Target ModelId Effort Features Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }
 
   ; What a prompt is made of: datoms, and nothing between them. What is
-  ; delivered goes by its own name, every other part by that of its type.
+  ; delivered goes by its own name, every other part by that of its type. A handover
+  ; of a Path is given as the Text of its file, read whole by then.
   Part.[
     UserText
     Address
@@ -33,7 +33,7 @@ Emission
     ModelId
     Effort
     Purpose
-    Handover.Text
+    Handover
     HandoverRequest
     RefreshFailed
     Delivered ]
@@ -46,6 +46,4 @@ Emission
 
   ; Whose, and what was not done.
   Undone.[ Closing.PaneId Reminding.RequestId Reporting.FlowId ]
-  Note.{ Address Undone Refusal }
-
-  ReadHandover.Path ]
+  Note.{ Address Undone Refusal } ]

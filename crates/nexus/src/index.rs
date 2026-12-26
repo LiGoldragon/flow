@@ -119,7 +119,7 @@ impl Indexing for Flows {
     fn taken(&self, by: By<'_>) -> Result<Taken, Refusal> {
         let id = self.row(by)?.permaflow_id;
         let held = Arc::clone(&self.turn(&id).delivery).blocking_lock_owned();
-        let row = self.row(By::Permaflow(&id))?;
+        let row = self.row(by)?;
         Ok(Taken { row, _held: held })
     }
 
@@ -194,6 +194,9 @@ pub trait Continuing {
 
     fn flow(&self) -> Option<&FlowId>;
 
+    /// The handover the next flow is given, where it is to have one.
+    fn handover(&self, using: &Using) -> Result<Option<Handover>, Refusal>;
+
     /// The running flow becomes the newest of the previous ones.
     fn end(&mut self, kept: &PreviousFlowsKept);
 
@@ -224,6 +227,18 @@ impl Continuing for Permaflow {
 
     fn flow(&self) -> Option<&FlowId> {
         self.current_option.as_ref().map(|current| &current.flow_id)
+    }
+
+    fn handover(&self, using: &Using) -> Result<Option<Handover>, Refusal> {
+        if let Using::Once(handover) = using {
+            return Ok(handover.clone());
+        }
+        let previous = self.previous_flows.0.first();
+        let kept = match &self.current_option {
+            Some(_) => self.handover_option.clone(),
+            None => previous.and_then(|previous| previous.handover_option.clone()),
+        };
+        kept.ok_or(Refusal::NoHandover).map(Some)
     }
 
     fn end(&mut self, kept: &PreviousFlowsKept) {

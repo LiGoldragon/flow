@@ -642,12 +642,12 @@ rec {
           }
           {
             name = "translator";
-            packageId = "translator 0.1.0";
+            packageId = "translator 0.1.1";
             optional = true;
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.0";
+            packageId = "translator-contract 0.1.1";
             optional = true;
           }
         ];
@@ -730,7 +730,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.0";
+            packageId = "translator-contract 0.1.1";
           }
         ];
 
@@ -801,11 +801,11 @@ rec {
           }
           {
             name = "translator";
-            packageId = "translator 0.1.0";
+            packageId = "translator 0.1.1";
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.0";
+            packageId = "translator-contract 0.1.1";
           }
         ];
 
@@ -1176,7 +1176,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.0";
+            packageId = "translator-contract 0.1.1";
           }
         ];
         features = {
@@ -2417,16 +2417,16 @@ rec {
         };
         resolvedDefaultFeatures = [ "rt" "sync" "time" ];
       };
-      "translator 0.1.0" = rec {
+      "translator 0.1.1" = rec {
         crateName = "translator";
-        version = "0.1.0";
+        version = "0.1.1";
         edition = "2024";
         crateBin = [];
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163";
-          sha256 = "01fl1a8dvlili7bfww6zxmyqjqdh7jpbs5b5mwxcmsafjxan581z";
+          rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722";
+          sha256 = "06srk52lnjy4jvwm0b55cxdqnm5h9q2ldcs3z41dwpk19y8qizy2";
         };
         dependencies = [
           {
@@ -2454,7 +2454,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.0";
+            packageId = "translator-contract 0.1.1";
             features = [ "datom" ];
           }
         ];
@@ -2508,15 +2508,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "unix" ];
       };
-      "translator-contract 0.1.0" = rec {
+      "translator-contract 0.1.1" = rec {
         crateName = "translator-contract";
-        version = "0.1.0";
+        version = "0.1.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163";
-          sha256 = "01fl1a8dvlili7bfww6zxmyqjqdh7jpbs5b5mwxcmsafjxan581z";
+          rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722";
+          sha256 = "06srk52lnjy4jvwm0b55cxdqnm5h9q2ldcs3z41dwpk19y8qizy2";
         };
         libName = "translator_contract";
         dependencies = [

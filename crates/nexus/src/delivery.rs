@@ -81,11 +81,6 @@ impl Delivering for Flows {
         }
         let (ids, delivered): (Vec<_>, Vec<_>) = sent.into_iter().unzip();
         let recipient = self.row(to)?.permaflow_id;
-        for delivered in &delivered {
-            if let Delivered::Withdrawal(said) = delivered {
-                self.forget(&recipient, &said.request_id)?;
-            }
-        }
         self.deliver(to, delivered.clone(), by)?;
         for delivered in delivered {
             match (delivered, &sender) {
@@ -95,6 +90,7 @@ impl Delivering for Flows {
                 (Delivered::Result(said) | Delivered::Done(said), Some(sender)) => {
                     self.forget(&sender.permaflow_id, &said.request_id)?
                 }
+                (Delivered::Withdrawal(said), _) => self.forget(&recipient, &said.request_id)?,
                 _ => {}
             }
         }

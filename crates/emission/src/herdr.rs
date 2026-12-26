@@ -16,7 +16,7 @@ use crate::harness::Starting;
 use crate::link::Linking;
 use crate::tuned::Declared;
 use crate::tuning::{Herdr, Key, Tuning};
-use crate::{Close, Ending, Open, Opened, Prompt, Reaching, Shown};
+use crate::{Close, Ending, Open, Opened, Prompt, Reaching};
 
 /// The pane's shell shows its prompt before the harness is started: a line
 /// typed before that is cut at 4,095 characters.
@@ -106,8 +106,8 @@ impl Making for Prompt {
             Reaching::Sending => &[][..],
             Reaching::Interrupting => &harness.interrupting.0.0,
         };
-        let parts = self.part_vector.iter().cloned();
-        let parts: Vec<String> = parts.map(|part| Shown(part).word()).collect();
+        let parts = self.part_vector.iter().map(|part| Ok(part.make()?.word()));
+        let parts: Vec<String> = parts.collect::<Result<_, Refusal>>()?;
         let prompt = json!({ "target": self.pane_id.0, "text": parts.join("\n\n") });
         let before = [interrupting, &harness.before.0.0].concat();
         if herdr.press(&self.pane_id, &before)?.is_none() {
@@ -147,7 +147,8 @@ impl Calling for Herdr {
         let mut stream = UnixStream::connect(&self.socket_path.0)
             .map_err(|error| Refusal::Herdr(format!("{}: {error}", self.socket_path.0)))?;
         let request = json!({ "id": "flow", "method": method, "params": given });
-        let wait = Duration::from_millis(self.call_timeout.0.saturating_add(further) as u64);
+        let wait = u64::try_from(self.call_timeout.0.saturating_add(further));
+        let wait = Duration::from_millis(wait.unwrap_or_default());
         let mut said = String::new();
         stream
             .set_read_timeout(Some(wait))

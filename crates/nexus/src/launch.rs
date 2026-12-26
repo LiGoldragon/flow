@@ -1,11 +1,10 @@
 //! A flow's harness, opened: a permaflow's next flow, given its first prompt
 //! and put in the running one's place, or the running one again.
 
-use flow_emission::{Emission, Open, Outcome, Part, Reaching, ReadHandover, Undone};
+use flow_emission::{Emission, Open, Outcome, Part, Reaching, Undone};
 use nexus::Unobserved;
 use signal_flow::{
-    Activity, Current, Effort, FlowId, Handover, Permaflow, PermaflowId, Refreshing, Refusal, Text,
-    Using,
+    Activity, Current, Effort, FlowId, Permaflow, PermaflowId, Refreshing, Refusal, Using,
 };
 
 use crate::curriculum::Composing;
@@ -23,9 +22,6 @@ pub trait Launching {
         after: Option<&FlowId>,
         using: &Using,
     ) -> Result<FlowId, Refusal>;
-
-    /// The handover the next flow is given, as it is now.
-    fn handover(&self, row: &Permaflow, using: &Using) -> Result<Option<Text>, Refusal>;
 
     /// Ends the running flow's harness and opens it again, on the same
     /// conversation.
@@ -49,7 +45,7 @@ impl Launching for Flows {
         if row.flow() != after {
             return Err(Refusal::Running(address.clone()));
         }
-        self.handover(&row, using)?;
+        row.handover(using)?;
         let (next, told) = self.open(&row, None)?;
         let replaced = self.replace(id, after, using, &next, told);
         if replaced.is_err() {
@@ -57,33 +53,6 @@ impl Launching for Flows {
             self.note(address, undone, self.close(&next));
         }
         replaced.map(|()| next.flow_id)
-    }
-
-    fn handover(&self, row: &Permaflow, using: &Using) -> Result<Option<Text>, Refusal> {
-        let handover = match using {
-            Using::Once(handover) => handover.as_ref(),
-            Using::Kept => {
-                let kept = match &row.current_option {
-                    Some(_) => row.handover_option.as_ref(),
-                    None => {
-                        let previous = row.previous_flows.0.first();
-                        previous.and_then(|previous| previous.handover_option.as_ref())
-                    }
-                };
-                Some(kept.ok_or(Refusal::NoHandover)?)
-            }
-        };
-        match handover {
-            None => Ok(None),
-            Some(Handover::Text(text)) => Ok(Some(text.clone())),
-            Some(Handover::Path(path)) => {
-                let read = Emission::ReadHandover(ReadHandover(path.clone()));
-                match self.emit(read)? {
-                    Outcome::Reading(read) => read.map(Some),
-                    _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
-                }
-            }
-        }
     }
 
     fn reopen(&self, of: &Taken) -> Result<Permaflow, Refusal> {
@@ -190,7 +159,7 @@ impl Opening for Flows {
         if before.flow() != after {
             return down;
         }
-        let handover = self.handover(before, using)?.map(Part::Handover);
+        let handover = before.handover(using)?.map(Part::Handover);
         let mut parts: Vec<Part> = handover.into_iter().chain(told).collect();
         let purpose = before.configuration.purpose_option.clone();
         parts.extend(purpose.map(Part::Purpose));

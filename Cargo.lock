@@ -179,8 +179,8 @@ dependencies = [
  "signal",
  "signal-curriculum-nexus",
  "signal-flow",
- "translator 0.1.0",
- "translator-contract 0.1.0",
+ "translator 0.1.1",
+ "translator-contract 0.1.1",
 ]
 
 [[package]]
@@ -199,7 +199,7 @@ dependencies = [
  "signal-curriculum-nexus",
  "signal-flow",
  "tokio",
- "translator-contract 0.1.0",
+ "translator-contract 0.1.1",
 ]
 
 [[package]]
@@ -212,8 +212,8 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-flow",
- "translator 0.1.0",
- "translator-contract 0.1.0",
+ "translator 0.1.1",
+ "translator-contract 0.1.1",
 ]
 
 [[package]]
@@ -339,7 +339,7 @@ dependencies = [
  "signal",
  "signal-curriculum-nexus",
  "signal-flow",
- "translator-contract 0.1.0",
+ "translator-contract 0.1.1",
 ]
 
 [[package]]
@@ -714,15 +714,15 @@ dependencies = [
 
 [[package]]
 name = "translator"
-version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/translator?rev=9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163#9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163"
+version = "0.1.1"
+source = "git+https://github.com/LiGoldragon/translator?rev=1bfe083475c6c92c4f0f14b48609e10f3b582722#1bfe083475c6c92c4f0f14b48609e10f3b582722"
 dependencies = [
  "datom-codec",
  "nexus",
  "protos",
  "rustix",
  "signal",
- "translator-contract 0.1.0",
+ "translator-contract 0.1.1",
 ]
 
 [[package]]
@@ -739,8 +739,8 @@ dependencies = [
 
 [[package]]
 name = "translator-contract"
-version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/translator?rev=9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163#9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163"
+version = "0.1.1"
+source = "git+https://github.com/LiGoldragon/translator?rev=1bfe083475c6c92c4f0f14b48609e10f3b582722#1bfe083475c6c92c4f0f14b48609e10f3b582722"
 dependencies = [
  "datom-codec",
  "nexus",

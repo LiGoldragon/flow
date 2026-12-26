@@ -70,6 +70,11 @@ flow's. SendFlow finds the flow that runs, and none that ended: UnknownFlow.
 HarnessReset closes the old pane once it has all that opens the next. A
 handover kept while the next flow starts is the one it is given.
 
+The file of a handover is read once, by the translator, as the next flow is
+prompted with it. Where it is not there the next flow is closed again, the
+running one stays, and the answer is NoHandoverFile. A flow now reads its
+handover as `Handover.Text.«…»`.
+
 A reminder that falls due while the Nexus or Herdr is down is given once both
 are up. It ends with the Done of its own Task alone; a Task from no flow has
 none, since nobody can answer it.
@@ -80,7 +85,8 @@ the Nexus answered on its standard error.
 
 For Claude, the settings of Next have two hooks more: PreToolUse, which tells
 Prompted, so that a flow a goal holds in its turn is Working, and StopFailure,
-which tells Rested.
+which tells Rested. What waits while Claude is in a turn, and is taken up when
+that turn has ended, calls no hook: until its first tool the flow is Resting.
 
 
 # Flow 1.5.0 — Curriculum turnover

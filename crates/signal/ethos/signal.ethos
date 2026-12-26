@@ -1,8 +1,7 @@
 ; The Flow Nexus's ordinary contract: what it is asked, and what it answers.
 ;
-; The n-th output answers the n-th input. The two With successes are sent
-; as Started and Refreshed. Down, NoHandover, NoHandoverFile, RefreshDue and
-; Refused, past the last input, may answer any of them.
+; The n-th output answers the n-th input. Down, NoHandover, NoHandoverFile,
+; RefreshDue and Refused, past the last input, may answer any of them.
 ;
 ; Send names an address, which the Nexus turns into a permaflow ID. The two
 ; raw forms name the permaflow, or one flow, by its ID. Send, SendPermaflow and
@@ -20,7 +19,7 @@
 ; conversation. So does a message to a flow whose harness is there no more.
 Signal
 [ :nexus:[ Unobserved ]
-  :signal_curriculum_nexus:[ ModuleReference ]
+  :signal_curriculum_nexus:[ ModuleReference Target ]
   :signal_curriculum_nexus:CurriculumRefusal.Refusal
   :crate:id:[ Id ] ]
 [ MintPermaflow
@@ -186,6 +185,8 @@ Signal
     Running.Address
     Starting.Address
     Unconfigured
+    Untuned
+    UnknownHarness.Target
     Unobserved
     Herdr.String
     CurriculumRefusal

@@ -1,7 +1,6 @@
 //! What reaches a flow, and what its harness reports of it.
 
-use flow_emission::{Close, Emission, Ending, Outcome, Part, Prompt, RefreshFailed};
-use meta_signal_flow::{Before, Keys};
+use flow_emission::{Close, Emission, Ending, Outcome, Part, Prompt, Reaching, RefreshFailed};
 use nexus::Unobserved;
 use nexus_serving::Emitting;
 use signal_flow::{
@@ -13,13 +12,6 @@ use crate::index::{By, Chosen, Continuing, Flows, Indexing, Sent, Taken};
 use crate::launch::Launching;
 use crate::matrix::{Due, Remembering};
 use crate::reminder::Reminding;
-
-/// How a prompt reaches a flow: as if typed, or after Escape.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Reaching {
-    Sending,
-    Interrupting,
-}
 
 pub trait Delivering {
     /// Sends messages from one flow to one permaflow, as one prompt, and gives
@@ -172,9 +164,8 @@ impl Refreshes for Flows {
                 drop(taken);
                 self.missed(&row, Refusal::NoHandover)
             }
-            Refreshing::Unasked if tokens >= settings.chosen(&row)?.0.refresh_size.0 => {
-                let request = Part::HandoverRequest(settings.handover_request);
-                self.reach(&taken, vec![request], Reaching::Sending)?;
+            Refreshing::Unasked if tokens >= settings.chosen(&row)?.refresh_size.0 => {
+                self.reach(&taken, vec![Part::HandoverRequest], Reaching::Sending)?;
                 self.change(id, |row| row.refreshing(Refreshing::Asked))
             }
             Refreshing::Unasked | Refreshing::Missed => Ok(()),
@@ -221,29 +212,19 @@ impl Calling for Flows {
     }
 
     fn close(&self, flow: &Current) -> Result<(), Refusal> {
-        let settings = self.settings()?;
         self.made(Emission::Close(Close {
-            herdr: settings.herdr,
             pane_id: flow.pane_id.clone(),
-            directory: settings.directory,
             flow_id: flow.flow_id.clone(),
         }))
         .map(drop)
     }
 
     fn prompt(&self, row: &Permaflow, parts: Vec<Part>, by: Reaching) -> Result<bool, Refusal> {
-        let settings = self.settings()?;
-        let harness = settings.chosen(row)?.1;
-        let mut keys = harness.before.0.0.clone();
-        if by == Reaching::Interrupting {
-            keys.splice(..0, harness.interrupting.0.0.clone());
-        }
         self.made(Emission::Prompt(Prompt {
-            herdr: settings.herdr.clone(),
             pane_id: row.running()?.pane_id.clone(),
-            before: Before(Keys(keys)),
+            target: self.settings()?.chosen(row)?.target.clone(),
+            reaching: by,
             part_vector: parts,
-            after: harness.after.clone(),
         }))
     }
 

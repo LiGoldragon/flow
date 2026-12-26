@@ -1,6 +1,6 @@
 use flow_emission::Written;
+use flow_emission::tuning::Told;
 use flow_translator::{Reaching, Read, Telling};
-use meta_signal_flow::Told;
 use serde_json::Value;
 use signal_flow::Input;
 use translator_client::TextClient;

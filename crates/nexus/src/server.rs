@@ -87,17 +87,10 @@ impl PublicServing for Public {
         input: Input,
         _configuration: Arc<Transport>,
     ) -> Reply<Output, Infallible, Infallible> {
-        let output = input.answer(&Asked {
+        Reply::Once(input.answer(&Asked {
             flows: self.flows.clone(),
             caller,
-        });
-        // Ethos Zero pairs inputs and outputs positionally. Both launch forms
-        // name the same result on the public surface.
-        Reply::Once(match output {
-            Output::StartedWith(flow) => Output::Started(flow),
-            Output::RefreshedWith(flow) => Output::Refreshed(flow),
-            other => other,
-        })
+        }))
     }
 
     fn carried(&self, _grant: &Option<FlowId>, _closing: &Arc<SubscriptionClosing>) -> bool {
@@ -129,10 +122,7 @@ impl MetaAnswering for Flows {
         &self,
         query: meta_signal_flow::Input,
     ) -> Reply<meta_signal_flow::Output, Infallible, Infallible> {
-        Reply::Once(match query.answer(self) {
-            meta_signal_flow::Output::RenewedWith(flow) => meta_signal_flow::Output::Renewed(flow),
-            other => other,
-        })
+        Reply::Once(query.answer(self))
     }
 
     fn subscribed(frame: signal::Frame<Infallible, Infallible>) -> meta_signal_flow::Output {

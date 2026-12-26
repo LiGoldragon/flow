@@ -9,8 +9,8 @@
 ; is closed, and Down. A harness that is not there any more is Gone.
 Emission
 [ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Text Path Delivered PaneId Current Modules Features Refusal ]
-  :signal_curriculum_nexus:[ SystemText UserText ]
-  :meta_signal_flow:[ Herdr Directory HandoverRequest HookProgram Tool Harness Before After ModelId ] ]
+  :signal_curriculum_nexus:[ SystemText UserText Target ]
+  :meta_signal_flow:[ ModelId ] ]
 [ Open Prompt Close Note.Refusal ReadHandover ]
 [ Opening.Result<Opened Refusal>
   Prompting.Result<Ending Refusal>
@@ -19,7 +19,7 @@ Emission
   Reading.Result<Text Refusal> ]
 [ Ending.[ Made Gone ]
 
-  Open.{ Herdr Directory Root Address Option<Current> ModelId Effort Harness Features HookProgram Tool SystemText }
+  Open.{ Address Option<Root> Target ModelId Effort Features Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }
 
   ; What a prompt is made of: datoms, and nothing between them. What is
@@ -37,7 +37,9 @@ Emission
     RefreshFailed
     Delivered ]
   RefreshFailed.{ Address Refusal }
-  Prompt.{ Herdr PaneId Before ⟦ Part ⟧ After }
+  ; As if typed, or after what interrupts the harness.
+  Reaching.[ Sending Interrupting ]
+  Prompt.{ PaneId Target Reaching ⟦ Part ⟧ }
 
-  Close.{ Herdr PaneId Directory FlowId }
+  Close.{ PaneId FlowId }
   ReadHandover.Path ]

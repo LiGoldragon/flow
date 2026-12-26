@@ -2,7 +2,7 @@
 //! are the harness's own.
 
 use flow_emission::Shown;
-use meta_signal_flow::{Beginning, Prompted_Data, Told};
+use flow_emission::tuning::{Beginning, Prompted_Data, Told};
 use serde_json::Value;
 use signal_flow::{Event, Report_Data, SessionId, Tokens, Verbatim};
 

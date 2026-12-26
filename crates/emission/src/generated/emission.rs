@@ -24,17 +24,13 @@ pub enum Ending {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Open {
-    pub herdr: meta_signal_flow::Herdr,
-    pub directory: meta_signal_flow::Directory,
-    pub root: signal_flow::Root,
     pub address: signal_flow::Address,
-    pub current_option: core::option::Option<signal_flow::Current>,
+    pub root_option: core::option::Option<signal_flow::Root>,
+    pub target: signal_curriculum_nexus::Target,
     pub model_id: meta_signal_flow::ModelId,
     pub effort: signal_flow::Effort,
-    pub harness: meta_signal_flow::Harness,
     pub features: signal_flow::Features,
-    pub hook_program: meta_signal_flow::HookProgram,
-    pub tool: meta_signal_flow::Tool,
+    pub current_option: core::option::Option<signal_flow::Current>,
     pub system_text: signal_curriculum_nexus::SystemText,
 }
 #[rustfmt::skip]
@@ -63,7 +59,7 @@ pub enum Part {
     Effort(signal_flow::Effort),
     Purpose(signal_flow::Purpose),
     Handover(signal_flow::Text),
-    HandoverRequest(meta_signal_flow::HandoverRequest),
+    HandoverRequest,
     RefreshFailed(RefreshFailed),
     Delivered(signal_flow::Delivered),
 }
@@ -83,12 +79,21 @@ pub struct RefreshFailed {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub enum Reaching {
+    Sending,
+    Interrupting,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Prompt {
-    pub herdr: meta_signal_flow::Herdr,
     pub pane_id: signal_flow::PaneId,
-    pub before: meta_signal_flow::Before,
+    pub target: signal_curriculum_nexus::Target,
+    pub reaching: Reaching,
     pub part_vector: alloc::vec::Vec<Part>,
-    pub after: meta_signal_flow::After,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -97,9 +102,7 @@ pub struct Prompt {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Close {
-    pub herdr: meta_signal_flow::Herdr,
     pub pane_id: signal_flow::PaneId,
-    pub directory: meta_signal_flow::Directory,
     pub flow_id: signal_flow::FlowId,
 }
 #[rustfmt::skip]

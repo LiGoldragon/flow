@@ -7,9 +7,11 @@ use std::io;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use meta_signal_flow::Directory;
 use signal_curriculum_nexus::SystemText;
 use signal_flow::FlowId;
+
+use crate::tuned::OWN;
+use crate::tuning::Directory;
 
 /// The variables a flow is told its identifier and its link by.
 pub const FLOW_ID: &str = "FLOW_ID";
@@ -20,7 +22,7 @@ pub trait Linking {
 
     fn system_prompt(&self, flow: &FlowId) -> PathBuf;
 
-    fn keep(&self, flow: &FlowId, socket: &Path, text: &SystemText) -> io::Result<()>;
+    fn keep(&self, flow: &FlowId, text: &SystemText) -> io::Result<()>;
 
     /// Takes away what the flow had.
     fn clear(&self, flow: &FlowId);
@@ -35,9 +37,10 @@ impl Linking for Directory {
         Path::new(&self.0).join(&flow.0).with_extension("md")
     }
 
-    fn keep(&self, flow: &FlowId, socket: &Path, text: &SystemText) -> io::Result<()> {
+    fn keep(&self, flow: &FlowId, text: &SystemText) -> io::Result<()> {
+        let own = OWN.get().ok_or(io::ErrorKind::NotConnected)?;
         fs::create_dir_all(&self.0)?;
-        symlink(socket, self.socket_link(flow))?;
+        symlink(&own.socket, self.socket_link(flow))?;
         fs::write(self.system_prompt(flow), &text.0)
     }
 

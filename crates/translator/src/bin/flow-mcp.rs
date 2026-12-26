@@ -1,5 +1,5 @@
+use flow_emission::tuning::Tool;
 use flow_translator::{Reaching, Read, Serving, ToolServer};
-use meta_signal_flow::Tool;
 use translator_client::TextClient;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

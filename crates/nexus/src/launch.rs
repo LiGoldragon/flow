@@ -1,7 +1,7 @@
 //! A flow's harness, opened: a permaflow's next flow, given its first prompt
 //! and put in the running one's place, or the running one again.
 
-use flow_emission::{Emission, Open, Outcome, Part, ReadHandover};
+use flow_emission::{Emission, Open, Outcome, Part, Reaching, ReadHandover};
 use nexus::Unobserved;
 use signal_flow::{
     Activity, Current, Effort, FlowId, Handover, Permaflow, PermaflowId, Refreshing, Refusal, Text,
@@ -9,7 +9,7 @@ use signal_flow::{
 };
 
 use crate::curriculum::Composing;
-use crate::delivery::{Calling, Reaching};
+use crate::delivery::Calling;
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Taken};
 
 pub trait Launching {
@@ -126,25 +126,20 @@ impl Opening for Flows {
     ) -> Result<(Current, Vec<Part>), Refusal> {
         let settings = self.settings()?;
         let address = row.address()?;
-        let (record, harness) = settings.chosen(row)?;
+        let record = settings.chosen(row)?;
         let effort = match &row.configuration.effort {
             Effort::Default => &record.effort,
             effort => effort,
         };
         let texts = settings.compose(row, &record.target)?;
-        let root = row.configuration.root_option.as_ref();
         let opened = Emission::Open(Open {
-            herdr: settings.herdr.clone(),
-            directory: settings.directory.clone(),
-            root: root.unwrap_or(&settings.root).clone(),
             address: address.clone(),
-            current_option: again.cloned(),
+            root_option: row.configuration.root_option.clone(),
+            target: record.target.clone(),
             model_id: record.model_id.clone(),
             effort: effort.clone(),
-            harness: harness.clone(),
             features: row.configuration.features.clone(),
-            hook_program: settings.hook_program.clone(),
-            tool: settings.tool.clone(),
+            current_option: again.cloned(),
             system_text: texts.system_text,
         });
         let Outcome::Opening(opened) = self.emit(opened)? else {

@@ -23,8 +23,22 @@ The Nexus calls Curriculum itself, in signal, with the words of an address as
 they are: an added word begins with a small letter, so it needs a Curriculum
 that takes one (night/f1-flow-7f9865 there).
 
-The settings lose the text for a fallen harness. The hooks Ended and Left are
-no more, and the harness settings that name them have to lose them with this.
+The settings are two. The Nexus is given with Configure what it decides by:
+Curriculum, the models, how many flows are kept. What its translator does
+things with, it is given itself, on a socket of its own, by `flow-tuning`:
+Herdr, the directories, the hook, the tool, the harnesses, their flags and
+their keys. It keeps them in flow-tuning.signal, beside the Matrix, and reads
+them at each call. The Nexus holds and sends none of it: an emission names
+the harness by its Target alone. A launch before the translator is tuned
+answers Refused.Untuned.
+
+Two texts are gone from the settings: the one for a fallen harness, and the
+one that asked for a handover. That is asked by the word HandoverRequest, and
+what the tool says of itself says what to do with it. The hooks Ended and
+Left are no more.
+
+StartWith answers StartedWith, RefreshWith RefreshedWith, RenewWith
+RenewedWith: each the output of its own input.
 
 
 # Flow 1.5.0 — Curriculum turnover

@@ -1,5 +1,6 @@
 //! The Flow Nexus's two contracts, answered.
 
+use flow_emission::Reaching;
 use meta_signal_flow::Settings;
 use signal_flow::id::Id;
 use signal_flow::{
@@ -9,7 +10,7 @@ use signal_flow::{
     State, Using,
 };
 
-use crate::delivery::{Calling, Delivering, Reaching};
+use crate::delivery::{Calling, Delivering};
 use crate::index::{By, Continuing, Drawing, Flows, Indexing};
 use crate::launch::Launching;
 use crate::matrix::{Kept, Remembering, Row};

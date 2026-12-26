@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use meta_signal_flow::{Harness, ModelRecord, PreviousFlowsKept, Settings};
+use meta_signal_flow::{ModelRecord, PreviousFlowsKept, Settings};
 use nexus_exchange::ValidAdmission;
 use nexus_serving::EmissionLane;
 use signal_flow::id::Id;
@@ -317,11 +317,11 @@ impl Sent for Message {
 
 /// What the settings hold for one permaflow.
 pub trait Chosen {
-    fn chosen(&self, row: &Permaflow) -> Result<(&ModelRecord, &Harness), Refusal>;
+    fn chosen(&self, row: &Permaflow) -> Result<&ModelRecord, Refusal>;
 }
 
 impl Chosen for Settings {
-    fn chosen(&self, row: &Permaflow) -> Result<(&ModelRecord, &Harness), Refusal> {
+    fn chosen(&self, row: &Permaflow) -> Result<&ModelRecord, Refusal> {
         let model = row
             .configuration
             .model_option
@@ -330,12 +330,6 @@ impl Chosen for Settings {
         self.model_record_vector
             .iter()
             .find(|record| record.model == *model)
-            .and_then(|record| {
-                self.harness_vector
-                    .iter()
-                    .find(|harness| harness.target == record.target)
-                    .map(|harness| (record, harness))
-            })
             .ok_or_else(|| Refusal::UnknownModel(model.clone()))
     }
 }

@@ -1,13 +1,13 @@
 //! What a harness is started with, from its declaration.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use meta_signal_flow::{Effect, FlagName, Held, JsonText, Value as Carried};
 use serde_json::{Value, from_str, json};
 use signal_flow::{Effort, FlowId, Refusal, SessionId};
 
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
+use crate::tuned::Declared;
+use crate::tuning::{Effect, FlagName, Harness, Held, JsonText, Tuning, Value as Carried};
 use crate::{Open, Written};
 
 /// The variables of a flow's pane, and the arguments of its harness.
@@ -19,19 +19,21 @@ pub struct Start {
 pub trait Starting {
     /// Makes what a flow's harness is started with, and puts the flow's own
     /// files where they are to be.
-    fn start(&self, flow: &FlowId, session: &SessionId, socket: &Path) -> Result<Start, Refusal>;
+    fn start(&self, tuning: &Tuning, flow: &FlowId, session: &SessionId) -> Result<Start, Refusal>;
 }
 
 impl Starting for Open {
-    fn start(&self, flow: &FlowId, session: &SessionId, socket: &Path) -> Result<Start, Refusal> {
-        let link = self.directory.socket_link(flow);
+    fn start(&self, tuning: &Tuning, flow: &FlowId, session: &SessionId) -> Result<Start, Refusal> {
+        let harness = tuning.harness(&self.target)?;
+        let link = tuning.directory.socket_link(flow);
+        let prompt = tuning.directory.system_prompt(flow).display().to_string();
         let mut start = Start {
             variables: json!({ FLOW_ID: flow.0, FLOW_SOCKET: link }),
-            arguments: self.words(flow, session),
+            arguments: self.words(harness, session, prompt),
         };
         let mut lists = BTreeMap::<&FlagName, Vec<&str>>::new();
         let mut objects = BTreeMap::<&FlagName, BTreeMap<&str, Value>>::new();
-        for effect in self.effects()? {
+        for effect in self.effects(harness)? {
             match effect {
                 Effect::Arguments(arguments) => {
                     let arguments = arguments.iter().map(|argument| argument.0.clone());
@@ -46,10 +48,10 @@ impl Starting for Open {
                 }
                 Effect::Json(property) => {
                     let object = objects.entry(&property.flag_name).or_default();
-                    object.insert(&property.property_name.0, self.held(&property.held)?);
+                    object.insert(&property.property_name.0, tuning.held(&property.held)?);
                 }
                 Effect::Toml(property) => {
-                    let value = self.held(&property.held)?.toml();
+                    let value = tuning.held(&property.held)?.toml();
                     let property_name = &property.property_name.0;
                     start.arguments.push(property.flag_name.0.clone());
                     start.arguments.push(format!("{property_name}={value}"));
@@ -65,8 +67,9 @@ impl Starting for Open {
         for (flag, value) in lists.chain(objects) {
             start.arguments.extend([flag.0.clone(), value]);
         }
-        self.directory
-            .keep(flow, socket, &self.system_text)
+        tuning
+            .directory
+            .keep(flow, &self.system_text)
             .map_err(|error| Refusal::Herdr(error.to_string()))?;
         Ok(start)
     }
@@ -75,18 +78,16 @@ impl Starting for Open {
 /// A harness's declaration, as one flow's launch has it.
 trait Declaring {
     /// What every launch has, then what each feature named adds.
-    fn effects(&self) -> Result<Vec<&Effect>, Refusal>;
+    fn effects<'tuned>(&self, harness: &'tuned Harness) -> Result<Vec<&'tuned Effect>, Refusal>;
 
-    fn words(&self, flow: &FlowId, session: &SessionId) -> Vec<String>;
-
-    fn held(&self, held: &Held) -> Result<Value, Refusal>;
+    fn words(&self, harness: &Harness, session: &SessionId, prompt: String) -> Vec<String>;
 }
 
 impl Declaring for Open {
-    fn effects(&self) -> Result<Vec<&Effect>, Refusal> {
-        let mut effects: Vec<&Effect> = self.harness.effect_vector.iter().collect();
+    fn effects<'tuned>(&self, harness: &'tuned Harness) -> Result<Vec<&'tuned Effect>, Refusal> {
+        let mut effects: Vec<&Effect> = harness.effect_vector.iter().collect();
         for name in &self.features.0 {
-            let mut features = self.harness.feature_vector.iter();
+            let mut features = harness.feature_vector.iter();
             let feature = features
                 .find(|feature| feature.feature_name == *name)
                 .ok_or_else(|| Refusal::UnknownFeature(name.clone()))?;
@@ -95,17 +96,16 @@ impl Declaring for Open {
         Ok(effects)
     }
 
-    fn words(&self, flow: &FlowId, session: &SessionId) -> Vec<String> {
-        let prompt = self.directory.system_prompt(flow);
+    fn words(&self, harness: &Harness, session: &SessionId, prompt: String) -> Vec<String> {
         let opening = match self.current_option {
-            Some(_) => &self.harness.again.0,
-            None => &self.harness.new.0,
+            Some(_) => &harness.again.0,
+            None => &harness.new.0,
         };
         let mut words = Vec::new();
-        for word in opening.iter().chain(&self.harness.word_vector) {
+        for word in opening.iter().chain(&harness.word_vector) {
             let value = match (&word.value, &self.effort) {
                 (Carried::Title, _) => self.address.written(),
-                (Carried::SystemPromptFile, _) => prompt.display().to_string(),
+                (Carried::SystemPromptFile, _) => prompt.clone(),
                 (Carried::Session, _) => session.0.clone(),
                 (Carried::ModelName, _) => self.model_id.0.clone(),
                 (Carried::EffortLevel, Effort::Native(effort)) => effort.clone(),
@@ -116,7 +116,14 @@ impl Declaring for Open {
         }
         words
     }
+}
 
+trait Holding {
+    /// The value a property holds.
+    fn held(&self, held: &Held) -> Result<Value, Refusal>;
+}
+
+impl Holding for Tuning {
     fn held(&self, held: &Held) -> Result<Value, Refusal> {
         let read = |JsonText(text): &JsonText| -> Result<Value, Refusal> {
             from_str(text).map_err(|error| Refusal::Herdr(error.to_string()))

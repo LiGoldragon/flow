@@ -784,6 +784,11 @@ rec {
             path = "src/bin/flow-translator.rs";
             requiredFeatures = [ ];
           }
+          {
+            name = "flow-tuning";
+            path = "src/bin/flow-tuning.rs";
+            requiredFeatures = [ ];
+          }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/translator; };
         libName = "flow_translator";

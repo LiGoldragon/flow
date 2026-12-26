@@ -1,9 +1,7 @@
 //! The bodies of the translator: each input carried with the flow it is from,
 //! and each emission emitted.
 
-use std::path::PathBuf;
-
-use flow_emission::{Emission, FLOW_ID, Opener, Outcome, Written};
+use flow_emission::{Emission, FLOW_ID, Outcome, Written};
 use nexus::Unobserved;
 use shared_translator::Caller;
 use signal_flow::{FlowId, FlowNexus, Input, Output, call};
@@ -12,10 +10,7 @@ use translator_serving::{
     EmissionAnswering, MetaTranslating, NexusFailure, PublicTranslating, Translator,
 };
 
-pub struct FlowTranslator {
-    /// Where it reads the text of every request: a flow's link leads there.
-    pub socket: PathBuf,
-}
+pub struct FlowTranslator;
 
 impl Translator for FlowTranslator {
     type Component = FlowNexus;
@@ -63,10 +58,7 @@ impl EmissionAnswering for FlowTranslator {
 
     fn emitted(&self, emission: Emission) -> Result<Outcome, Unobserved> {
         Ok(match emission {
-            Emission::Open(open) => {
-                let (open, socket) = (&open, &*self.socket);
-                Outcome::Opening(Opener { open, socket }.emit()?)
-            }
+            Emission::Open(open) => Outcome::Opening(open.emit()?),
             Emission::Prompt(prompt) => Outcome::Prompting(prompt.emit()?),
             Emission::Close(close) => Outcome::Closing(close.emit()?),
             Emission::ReadHandover(read) => Outcome::Reading(read.emit()?),

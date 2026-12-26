@@ -4,7 +4,7 @@
 
 use std::io::{self, BufRead, Write};
 
-use meta_signal_flow::Tool;
+use flow_emission::tuning::Tool;
 use serde_json::{Value, json};
 use translator_client::TextClient;
 

@@ -1,0 +1,92 @@
+; What the translator holds of its own: how Herdr and each harness are called,
+; and with which words. The Nexus knows none of it.
+;
+; Tune sets the Tuning whole. The translator keeps it as one signal archive,
+; and reads it at each call.
+Signal
+[ :signal_flow:[ FeatureName Root ]
+  :signal_curriculum_nexus:[ Target ] ]
+[ Tune.Tuning
+  ReadTuning ]
+[ Tuned
+  Tuning
+  Untuned
+  Unkept.String ]
+[ ; Herdr, which holds the panes: the socket of the session the flows are in,
+  ; the milliseconds a call may take, and those an agent may take to be up.
+  SocketPath.String
+  CallTimeout.Integer
+  StartTimeout.Integer
+  Herdr.{ SocketPath CallTimeout StartTimeout }
+
+  ; Where each flow's socket link and system prompt are.
+  Directory.String
+
+  ; What a flow reaches the Nexus with. The hook is a program the harness calls
+  ; at an event, or at those of it that match, with what is told there: to the
+  ; Nexus, or, of a conversation Reopened, to its thread. The tool is a program
+  ; that is given the Tool.
+  ;
+  ; A harness has words of its own in a prompt: a prompt that is its Own begins
+  ; with one of them, and so does a line it puts Around what is pasted.
+  HookProgram.String
+  EventName.String
+  Matcher.String
+  Beginning.String
+  Own.⟦ Beginning ⟧
+  Around.⟦ Beginning ⟧
+  Told.[ Prompted.{ Own Around } Rested Reopened.String ]
+  Hook.{ EventName Option< Matcher > Told }
+  ToolProgram.String
+  ToolName.String
+  ToolDescription.String
+  RequestDescription.String
+  Tool.{ ToolProgram ToolName ToolDescription RequestDescription }
+
+  ; A harness: the words that open a new conversation and those that open one
+  ; again, those after either that carry what differs from flow to flow, what
+  ; every launch has, and what each feature a permaflow may name adds to it.
+  ; Then its keys: those that interrupt it, those before every message, which
+  ; set aside what the living has half typed, and those after it, which bring
+  ; that back.
+  ;
+  ; A Word is a flag, then a prefix and the value as one argument; one whose
+  ; effort is the harness's own is left out. Lists of one flag are given it
+  ; once, with their values together, and so are Json properties, as one
+  ; object. A Toml property is given its flag alone, as name=value.
+  FlagName.String
+  Prefix.String
+  Value.[ Title SystemPromptFile Session ModelName EffortLevel ]
+  Word.{ FlagName Prefix Value }
+  Argument.String
+  VariableName.String
+  VariableValue.String
+  ; What a property holds: a value, as its JSON; the hooks; or the tool's
+  ; server, with what else this harness is told of it, as JSON.
+  PropertyName.String
+  JsonText.String
+  Held.[ JsonText Hooks.⟦ Hook ⟧ Server.JsonText ]
+  Effect.[
+    Arguments.⟦ Argument ⟧
+    List.{ FlagName ⟦ Argument ⟧ }
+    Environment.{ VariableName VariableValue }
+    Json.{ FlagName PropertyName Held }
+    Toml.{ FlagName PropertyName Held } ]
+  Feature.{ FeatureName ⟦ Effect ⟧ }
+  Key.String
+  Keys.⟦ Key ⟧
+  New.⟦ Word ⟧
+  Again.⟦ Word ⟧
+  Interrupting.Keys
+  Before.Keys
+  After.Keys
+  Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Interrupting Before After }
+
+  ; The Root is where a flow works, where its permaflow names none.
+  Tuning.{
+    Herdr
+    Directory
+    Root
+    HookProgram
+    Tool
+    ⟦ Harness ⟧ } ]

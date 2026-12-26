@@ -45,7 +45,7 @@ What is called is what happens, and the answer says it:
 
 The Nexus calls Curriculum itself, in signal, with the words of an address as
 they are: an added word begins with a small letter, so it needs a Curriculum
-that takes one (night/f1-flow-7f9865 there).
+that takes one: 0.8.5.
 
 The settings are two. The Nexus has what it decides by: Curriculum, the
 models, how many flows are kept, and how long a reminder that could not be

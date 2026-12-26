@@ -6,7 +6,7 @@ use matrix_engine::{
     Decision, MatrixDefinition, MatrixVersion, SchemaHash, StorageFailure, TableReference,
     UpgradeFrom, UpgradeOutcome,
 };
-use signal_flow::{Activity, Current, Permaflow, Refreshing, Using};
+use signal_flow::{Activity, Current, Model, Permaflow, Refreshing, Using};
 
 use super::{
     Row, Tabled,
@@ -40,29 +40,38 @@ impl UpgradeFrom<OldRow> for Row {
         Decision::Ready(Self(Permaflow {
             permaflow_id: old.permaflow_id,
             address_option: old.address_option,
-            configuration: old.configuration,
             handover_option: old.handover_option,
-            current_option: old.old_current_option.map(Into::into),
+            current_option: old
+                .old_current_option
+                .zip(old.configuration.model_option.clone())
+                .map(|(flow, model)| flow.current(model)),
+            configuration: old.configuration,
             previous_flows: old.previous_flows,
             pending: old.pending,
         }))
     }
 }
 
-impl From<OldCurrent> for Current {
-    fn from(old: OldCurrent) -> Self {
+/// A flow of 1.5, with the model its permaflow has now.
+trait Older {
+    fn current(self, model: Model) -> Current;
+}
+
+impl Older for OldCurrent {
+    fn current(self, model: Model) -> Current {
         use OldHandoverState::*;
-        Self {
-            flow_id: old.flow_id,
-            session_id: old.session_id,
-            pane_id: old.pane_id,
-            activity: match old.old_activity {
+        Current {
+            flow_id: self.flow_id,
+            session_id: self.session_id,
+            pane_id: self.pane_id,
+            model,
+            activity: match self.old_activity {
                 OldActivity::Working | OldActivity::Mended => Activity::Working,
                 OldActivity::Resting | OldActivity::Left | OldActivity::Waiting => {
                     Activity::Resting
                 }
             },
-            refreshing: match old.old_handover_state {
+            refreshing: match self.old_handover_state {
                 Unasked | Asked | Given | AskAgain => Refreshing::Unasked,
                 AskedAtSize => Refreshing::Asked,
                 AskAgainAtSize => Refreshing::Missed,

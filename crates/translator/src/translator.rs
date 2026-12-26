@@ -62,8 +62,8 @@ impl EmissionAnswering for FlowTranslator {
             Emission::Prompt(prompt) => Outcome::Prompting(prompt.emit()?),
             Emission::Close(close) => Outcome::Closing(close.emit()?),
             Emission::ReadHandover(read) => Outcome::Reading(read.emit()?),
-            Emission::Note(refusal) => {
-                eprintln!("{}", refusal.written());
+            Emission::Note(note) => {
+                eprintln!("{}", note.written());
                 Outcome::Noted
             }
         })

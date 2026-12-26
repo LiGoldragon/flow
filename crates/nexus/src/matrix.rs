@@ -13,7 +13,9 @@ use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
 use rkyv::rancor;
 use signal_flow::id::Id;
-use signal_flow::{MatrixFault, Refusal};
+use signal_flow::{MatrixFault, Permaflow, PermaflowId, Refusal};
+
+use crate::index::Drawing;
 
 #[rustfmt::skip]
 #[path = "generated/matrix.rs"]
@@ -129,8 +131,18 @@ pub trait Remembering: Sized {
     /// Writes the record, in the place of the one under its key.
     fn write<Record: Tabled>(&self, record: Record) -> Result<(), Refusal>;
 
-    /// Takes the record under this id away, and gives it back.
-    fn take<Record: Tabled>(&self, id: &Id) -> Result<Option<Record>, Refusal>;
+    /// Takes the record under this id away.
+    fn take<Record: Tabled>(&self, id: &Id) -> Result<(), Refusal>;
+
+    /// An id that no record of the table has.
+    fn unused<Record: Tabled>(&self) -> Result<Id, Refusal>;
+
+    /// Reads a permaflow, changes it and writes it.
+    fn change<Answer>(
+        &self,
+        id: &PermaflowId,
+        change: impl FnOnce(&mut Permaflow) -> Answer,
+    ) -> Result<Answer, Refusal>;
 }
 
 impl Remembering for Matrix {
@@ -172,14 +184,34 @@ impl Remembering for Matrix {
         written.map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten))
     }
 
-    fn take<Record: Tabled>(&self, id: &Id) -> Result<Option<Record>, Refusal> {
-        let taken = self.one::<Record>(id)?;
-        if taken.is_some() {
+    fn take<Record: Tabled>(&self, id: &Id) -> Result<(), Refusal> {
+        if self.one::<Record>(id)?.is_some() {
             self.engine
                 .retract(Retraction::new(Record::table(self), id.key()))
                 .map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten))?;
         }
-        Ok(taken)
+        Ok(())
+    }
+
+    fn unused<Record: Tabled>(&self) -> Result<Id, Refusal> {
+        let mut id = Id::drawn();
+        while self.one::<Record>(&id)?.is_some() {
+            id = Id::drawn();
+        }
+        Ok(id)
+    }
+
+    fn change<Answer>(
+        &self,
+        id: &PermaflowId,
+        change: impl FnOnce(&mut Permaflow) -> Answer,
+    ) -> Result<Answer, Refusal> {
+        let Some(Row(mut row)) = self.one::<Row>(&id.0)? else {
+            return Err(Refusal::UnknownPermaflow(id.clone()));
+        };
+        let answer = change(&mut row);
+        self.write(Row(row))?;
+        Ok(answer)
     }
 }
 

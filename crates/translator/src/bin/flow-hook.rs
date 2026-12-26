@@ -6,8 +6,8 @@ use signal_flow::Input;
 use translator_client::TextClient;
 
 /// Reports what the harness told on standard input, or tells its thread that
-/// it was opened again. A failure is only told: it holds the harness up in
-/// nothing.
+/// it was opened again. What the Nexus answers is only told: it holds the
+/// harness up in nothing.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let told = Told::from_argument()?;
     if let Told::Reopened(said) = &told {
@@ -15,7 +15,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let harness: Value = serde_json::from_reader(std::io::stdin())?;
     if let Some(report) = harness.report(&told) {
-        TextClient::of_process()?.answered(&Input::Report(report).written())?;
+        let report = Input::Report(report).written();
+        eprintln!("{}", TextClient::of_process()?.answered(&report)?);
     }
     Ok(())
 }

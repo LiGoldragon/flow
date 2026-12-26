@@ -10,8 +10,8 @@ use nexus_serving::EmissionLane;
 use signal_flow::id::Id;
 use signal_flow::{
     Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Handover, Message,
-    Modules, Pending, Permaflow, PermaflowId, PreviousFlow, PreviousFlows, Refreshing, Refusal,
-    RequestId, Said, Using,
+    Model, Modules, Pending, Permaflow, PermaflowId, PreviousFlow, PreviousFlows, Refreshing,
+    Refusal, RequestId, Said, Using,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 
@@ -43,7 +43,8 @@ pub struct Taken {
     _held: OwnedMutexGuard<()>,
 }
 
-/// A permaflow, by one of its three names: a flow's that runs, or ran.
+/// A permaflow, by one of its three names: the last is that of the flow that
+/// runs.
 #[derive(Clone, Copy)]
 pub enum By<'name> {
     Address(&'name Address),
@@ -95,14 +96,7 @@ impl Indexing for Flows {
         let found = rows.into_iter().find(|Row(row)| match by {
             By::Address(address) => row.address_option.as_ref() == Some(address),
             By::Permaflow(id) => row.permaflow_id == *id,
-            By::Flow(flow) => {
-                row.flow() == Some(flow)
-                    || row
-                        .previous_flows
-                        .0
-                        .iter()
-                        .any(|previous| previous.flow_id_option.as_ref() == Some(flow))
-            }
+            By::Flow(flow) => row.flow() == Some(flow),
         });
         match (found, by) {
             (Some(Row(row)), _) => Ok(row),
@@ -128,10 +122,7 @@ impl Indexing for Flows {
 
     fn mint(&self) -> Result<PermaflowId, Refusal> {
         let matrix = self.matrix();
-        let mut id = PermaflowId(Id::drawn());
-        while matrix.one::<Row>(&id.0)?.is_some() {
-            id = PermaflowId(Id::drawn());
-        }
+        let id = PermaflowId(matrix.unused::<Row>()?);
         matrix.write(Row(Permaflow {
             permaflow_id: id.clone(),
             address_option: None,
@@ -152,13 +143,15 @@ impl Indexing for Flows {
     }
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal> {
+        let matrix = self.matrix();
         if let Edit::Address(address) = &edit
-            && let Ok(holder) = self.row(By::Address(address))
-            && holder.permaflow_id != *id
+            && matrix.every::<Row>()?.iter().any(|Row(row)| {
+                row.address_option.as_ref() == Some(address) && row.permaflow_id != *id
+            })
         {
             return Err(Refusal::AddressTaken(address.clone()));
         }
-        self.change(id, |row| match edit {
+        matrix.change(id, |row| match edit {
             Edit::Address(address) => row.address_option = Some(address),
             Edit::Model(model) => row.configuration.model_option = Some(model),
             Edit::Effort(effort) => row.configuration.effort = effort,
@@ -174,13 +167,7 @@ impl Indexing for Flows {
         id: &PermaflowId,
         change: impl FnOnce(&mut Permaflow) -> Answer,
     ) -> Result<Answer, Refusal> {
-        let matrix = self.matrix();
-        let Some(Row(mut row)) = matrix.one::<Row>(&id.0)? else {
-            return Err(Refusal::UnknownPermaflow(id.clone()));
-        };
-        let answer = change(&mut row);
-        matrix.write(Row(row))?;
-        Ok(answer)
+        self.matrix().change(id, change)
     }
 }
 
@@ -205,8 +192,8 @@ pub trait Continuing {
 
     fn refreshing(&mut self, refreshing: Refreshing);
 
-    /// The request of this id is open no more.
-    fn answer(&mut self, id: &RequestId);
+    /// The request of this id is open no more: false, where it was not.
+    fn answer(&mut self, id: &RequestId) -> bool;
 }
 
 impl Continuing for Permaflow {
@@ -262,30 +249,32 @@ impl Continuing for Permaflow {
         }
     }
 
-    fn answer(&mut self, id: &RequestId) {
+    fn answer(&mut self, id: &RequestId) -> bool {
+        let open = self.pending.0.len();
         self.pending.0.retain(|delivered| match delivered {
             Delivered::Question(question) => question.request_id != *id,
             Delivered::Task(task) => task.request_id != *id,
             _ => true,
         });
+        self.pending.0.len() < open
     }
 }
 
-/// A message, once it has a sender and an id of its own.
+/// A message, once it has a sender and an id: this one, or that of what it is
+/// to.
 pub trait Sent {
-    fn delivered(&self, address: &Address) -> (RequestId, Delivered);
+    fn delivered(&self, address: &Address, id: RequestId) -> (RequestId, Delivered);
 }
 
 impl Sent for Message {
-    fn delivered(&self, address: &Address) -> (RequestId, Delivered) {
+    fn delivered(&self, address: &Address, id: RequestId) -> (RequestId, Delivered) {
         let address = address.clone();
-        let request_id = match self {
+        let id = match self {
             Self::Result(reply) | Self::Done(reply) | Self::Withdrawal(reply) => {
                 reply.request_id.clone()
             }
-            _ => RequestId(Id::drawn()),
+            _ => id,
         };
-        let id = request_id.clone();
         let said = |string: &String| Said {
             address: address.clone(),
             request_id: id.clone(),
@@ -311,22 +300,17 @@ impl Sent for Message {
                 string: task.string.clone(),
             }),
         };
-        (request_id, delivered)
+        (id, delivered)
     }
 }
 
-/// What the settings hold for one permaflow.
+/// What the settings hold for a model.
 pub trait Chosen {
-    fn chosen(&self, row: &Permaflow) -> Result<&ModelRecord, Refusal>;
+    fn chosen(&self, model: &Model) -> Result<&ModelRecord, Refusal>;
 }
 
 impl Chosen for Settings {
-    fn chosen(&self, row: &Permaflow) -> Result<&ModelRecord, Refusal> {
-        let model = row
-            .configuration
-            .model_option
-            .as_ref()
-            .ok_or_else(|| Refusal::NoModel(row.permaflow_id.clone()))?;
+    fn chosen(&self, model: &Model) -> Result<&ModelRecord, Refusal> {
         self.model_record_vector
             .iter()
             .find(|record| record.model == *model)

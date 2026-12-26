@@ -19,7 +19,6 @@ use tokio::runtime::Builder;
 use tokio::sync::Mutex;
 
 use crate::answering::Asked;
-use crate::delivery::Calling;
 use crate::index::{Flows, Held};
 use crate::matrix::{Matrix, Remembering};
 use crate::reminder::Reminding;
@@ -173,7 +172,7 @@ impl Running for NexusBootstrap {
             std::process::exit(1);
         });
 
-        flows.note(flows.resume());
+        flows.resume().map_err(|refusal| format!("{refusal:?}"))?;
         let public = Public {
             flows,
             transport: Arc::new(Transport(admission)),

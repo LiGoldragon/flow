@@ -17,8 +17,7 @@ pub struct Start {
 }
 
 pub trait Starting {
-    /// Makes what a flow's harness is started with, and puts the flow's own
-    /// files where they are to be.
+    /// What a flow's harness is started with.
     fn start(&self, tuning: &Tuning, flow: &FlowId, session: &SessionId) -> Result<Start, Refusal>;
 }
 
@@ -67,10 +66,6 @@ impl Starting for Open {
         for (flag, value) in lists.chain(objects) {
             start.arguments.extend([flag.0.clone(), value]);
         }
-        tuning
-            .directory
-            .keep(flow, &self.system_text)
-            .map_err(|error| Refusal::Herdr(error.to_string()))?;
         Ok(start)
     }
 }

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use flow_emission::Reaching;
+use flow_emission::{Reaching, Undone};
 use signal_flow::{Address, Delivered, Minutes, Refusal, Reminder_Data, RequestId};
 
 use crate::delivery::{Calling, Delivering};
@@ -35,7 +35,7 @@ impl Reminding for Flows {
         let due = Due {
             request_id: id,
             address,
-            moment: Moment(Moment::now().0 + minutes.0 * 60),
+            moment: Moment(Moment::now().0.saturating_add(minutes.0.saturating_mul(60))),
             string,
         };
         self.matrix().write(due.clone())?;
@@ -51,10 +51,14 @@ impl Reminding for Flows {
     }
 }
 
-/// A reminder, until it is due.
+/// A reminder, until it is given.
 trait Waiting {
+    /// Gives it once it is due. Where it could not be given, as while Herdr is
+    /// not up, the journal says so, and it is given as soon as it can be.
     fn wait(&self, due: Due);
 
+    /// Takes the reminder away once it is given, or where there is nobody to
+    /// give it to.
     fn give(&self, due: &Due) -> Result<(), Refusal>;
 }
 
@@ -64,19 +68,30 @@ impl Waiting for Flows {
         std::thread::spawn(move || {
             let left = due.moment.0 - Moment::now().0;
             std::thread::sleep(Duration::from_secs(u64::try_from(left).unwrap_or_default()));
-            flows.note(flows.give(&due));
+            let mut given = flows.give(&due);
+            let undone = Undone::Reminding(due.request_id.clone());
+            flows.note(&due.address, undone, given.clone());
+            while given.is_err() {
+                std::thread::sleep(flows.0.admission.deadline);
+                given = flows.give(&due);
+            }
         });
     }
 
     fn give(&self, due: &Due) -> Result<(), Refusal> {
-        let Some(due) = self.matrix().take::<Due>(&due.request_id.0)? else {
+        let id = &due.request_id;
+        if self.matrix().one::<Due>(&id.0)?.is_none() {
             return Ok(());
-        };
+        }
         let reminder = Delivered::Reminder(Reminder_Data {
-            request_id: due.request_id,
-            string: due.string,
+            request_id: id.clone(),
+            string: due.string.clone(),
         });
-        self.deliver(By::Address(&due.address), vec![reminder], Reaching::Sending)
+        let given = self.deliver(By::Address(&due.address), vec![reminder], Reaching::Sending);
+        if let Ok(()) | Err(Refusal::Down(_) | Refusal::UnknownAddress(_)) = given {
+            self.matrix().take::<Due>(&id.0)?;
+        }
+        given
     }
 }
 

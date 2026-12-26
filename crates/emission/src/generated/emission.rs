@@ -111,6 +111,28 @@ pub struct Close {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub enum Undone {
+    Closing(signal_flow::PaneId),
+    Reminding(signal_flow::RequestId),
+    Reporting(signal_flow::FlowId),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Note {
+    pub address: signal_flow::Address,
+    pub undone: Undone,
+    pub refusal: signal_flow::Refusal,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct ReadHandover(pub signal_flow::Path);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -122,7 +144,7 @@ pub enum Emission {
     Open(Open),
     Prompt(Prompt),
     Close(Close),
-    Note(signal_flow::Refusal),
+    Note(Note),
     ReadHandover(ReadHandover),
 }
 #[rustfmt::skip]
@@ -155,7 +177,7 @@ impl Emitted for Close {
     type Outcome = core::result::Result<Ending, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
-impl Emitted for signal_flow::Refusal {
+impl Emitted for Note {
     type Outcome = ();
 }
 #[rustfmt::skip]

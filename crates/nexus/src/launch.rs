@@ -1,7 +1,7 @@
 //! A flow's harness, opened: a permaflow's next flow, given its first prompt
 //! and put in the running one's place, or the running one again.
 
-use flow_emission::{Emission, Open, Outcome, Part, Reaching, ReadHandover};
+use flow_emission::{Emission, Open, Outcome, Part, Reaching, ReadHandover, Undone};
 use nexus::Unobserved;
 use signal_flow::{
     Activity, Current, Effort, FlowId, Handover, Permaflow, PermaflowId, Refreshing, Refusal, Text,
@@ -54,7 +54,8 @@ impl Launching for Flows {
         let parts = handover.map(Part::Handover).into_iter().chain(told);
         let replaced = self.replace(id, after, &next, parts.collect());
         if replaced.is_err() {
-            self.note(self.close(&next));
+            let undone = Undone::Closing(next.pane_id.clone());
+            self.note(address, undone, self.close(&next));
         }
         replaced.map(|()| next.flow_id)
     }
@@ -87,9 +88,7 @@ impl Launching for Flows {
     }
 
     fn reopen(&self, of: &Taken) -> Result<Permaflow, Refusal> {
-        let current = of.row.running()?;
-        self.close(current)?;
-        let (again, _) = self.open(&of.row, Some(current))?;
+        let (again, _) = self.open(&of.row, Some(of.row.running()?))?;
         self.change(&of.row.permaflow_id, |row| {
             row.current_option = Some(again);
             row.clone()
@@ -98,8 +97,9 @@ impl Launching for Flows {
 }
 
 trait Opening {
-    /// Opens a harness in a pane of its own, for a new flow, or for this one
-    /// on its conversation, and gives what a new flow is told of itself.
+    /// Opens a harness in a pane of its own, for a new flow, or in the place
+    /// of this one's, on its conversation, and gives what a new flow is told
+    /// of itself.
     fn open(
         &self,
         row: &Permaflow,
@@ -126,7 +126,10 @@ impl Opening for Flows {
     ) -> Result<(Current, Vec<Part>), Refusal> {
         let settings = self.settings()?;
         let address = row.address()?;
-        let record = settings.chosen(row)?;
+        let model = again.map(|flow| &flow.model);
+        let model = model.or(row.configuration.model_option.as_ref());
+        let model = model.ok_or_else(|| Refusal::NoModel(row.permaflow_id.clone()))?;
+        let record = settings.chosen(model)?;
         let effort = match &row.configuration.effort {
             Effort::Default => &record.effort,
             effort => effort,
@@ -150,6 +153,7 @@ impl Opening for Flows {
             flow_id: opened.flow_id,
             session_id: opened.session_id,
             pane_id: opened.pane_id,
+            model: model.clone(),
             activity: Activity::Resting,
             refreshing: again.map_or(Refreshing::Unasked, |flow| flow.refreshing.clone()),
         };
@@ -204,7 +208,8 @@ impl Opening for Flows {
         }
         self.change(id, Continuing::settle)?;
         if let Some(before) = &before.current_option {
-            self.note(self.close(before));
+            let undone = Undone::Closing(before.pane_id.clone());
+            self.note(taken.row.address()?, undone, self.close(before));
         }
         Ok(())
     }

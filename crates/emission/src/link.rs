@@ -45,7 +45,10 @@ impl Linking for Directory {
     }
 
     fn clear(&self, flow: &FlowId) {
-        let _ = fs::remove_file(self.socket_link(flow));
-        let _ = fs::remove_file(self.system_prompt(flow));
+        for file in [self.socket_link(flow), self.system_prompt(flow)] {
+            if let Err(error) = fs::remove_file(&file) {
+                eprintln!("{}: {error}", file.display());
+            }
+        }
     }
 }

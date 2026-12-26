@@ -40,6 +40,22 @@ Left are no more.
 StartWith answers StartedWith, RefreshWith RefreshedWith, RenewWith
 RenewedWith: each the output of its own input.
 
+A flow keeps the model it was started with: an edited model is the next
+flow's. SendFlow finds the flow that runs, and none that ended: UnknownFlow.
+HarnessReset closes the old pane once it has all that opens the next.
+
+A reminder that falls due while the Nexus or Herdr is down is given once both
+are up. It ends with the Done of its own Task alone; a Task from no flow has
+none, since nobody can answer it.
+
+A line of the journal says whose it is, what was not done, and why:
+`{ { Code Flow } Reporting.a6a5f7 UnknownModel.Haiku }`. The hook tells what
+the Nexus answered on its standard error.
+
+For Claude, the settings of Next have two hooks more: PreToolUse, which tells
+Prompted, so that a flow a goal holds in its turn is Working, and StopFailure,
+which tells Rested.
+
 
 # Flow 1.5.0 — Curriculum turnover
 

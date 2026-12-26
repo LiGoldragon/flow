@@ -1,17 +1,18 @@
 ; What the Flow Nexus wants done in the world: a flow's harness opened in a
-; pane of its own and prompted, and the pane closed; a handover read; and a
-; refusal noted in the journal, where nobody waits for it. Each emission is
-; made by the translator and has one outcome, in the same order.
+; pane of its own and prompted, and the pane closed; a handover read; and
+; what was not done noted in the journal, where nobody waits for it. Each
+; emission is made by the translator and has one outcome, in the same order.
 ;
-; Open names the flow, unless it is given one to open again: the translator
-; draws its session's identifier, and the FlowId is that identifier's
-; beginning. Opened is up and ready to be prompted; one that does not come up
-; is closed, and Down. A harness that is not there any more is Gone.
+; Open names the flow: the translator draws its session's identifier, and the
+; FlowId is that identifier's beginning. Given one to open again, it closes
+; that one's pane once it has all that opens the next. Opened is up and ready
+; to be prompted; one that does not come up is closed, and Down. A harness
+; that is not there any more is Gone.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Text Path Delivered PaneId Current Modules Features Refusal ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Text Path Delivered PaneId Current Modules Features RequestId Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
-[ Open Prompt Close Note.Refusal ReadHandover ]
+[ Open Prompt Close Note ReadHandover ]
 [ Opening.Result<Opened Refusal>
   Prompting.Result<Ending Refusal>
   Closing.Result<Ending Refusal>
@@ -42,4 +43,9 @@ Emission
   Prompt.{ PaneId Target Reaching ⟦ Part ⟧ }
 
   Close.{ PaneId FlowId }
+
+  ; Whose, and what was not done.
+  Undone.[ Closing.PaneId Reminding.RequestId Reporting.FlowId ]
+  Note.{ Address Undone Refusal }
+
   ReadHandover.Path ]

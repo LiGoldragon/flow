@@ -583,6 +583,7 @@ pub struct Current {
     pub flow_id: FlowId,
     pub session_id: SessionId,
     pub pane_id: PaneId,
+    pub model: Model,
     pub activity: Activity,
     pub refreshing: Refreshing,
 }
@@ -1000,7 +1001,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(7271270610125311770i64),
+    ::signal::ContractDigest(-5616372630556082731i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

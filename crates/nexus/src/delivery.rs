@@ -1,11 +1,13 @@
 //! What reaches a flow, and what its harness reports of it.
 
-use flow_emission::{Close, Emission, Ending, Outcome, Part, Prompt, Reaching, RefreshFailed};
+use flow_emission::{
+    Close, Emission, Ending, Note, Outcome, Part, Prompt, Reaching, RefreshFailed, Undone,
+};
 use nexus::Unobserved;
 use nexus_serving::Emitting;
 use signal_flow::{
-    Activity, Current, Delivered, Event, FlowId, Message, Permaflow, PermaflowId, Refreshing,
-    Refusal, Report_Data, RequestId, Tokens,
+    Activity, Address, Current, Delivered, Event, FlowId, Message, Permaflow, PermaflowId,
+    Refreshing, Refusal, Report_Data, RequestId, Tokens,
 };
 
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Sent, Taken};
@@ -24,8 +26,8 @@ pub trait Delivering {
         by: Reaching,
     ) -> Result<Vec<RequestId>, Refusal>;
 
-    /// A request is open no more: the permaflow asked is not given it again,
-    /// and nobody is reminded of it.
+    /// A request this permaflow was asked is open no more: it is not given it
+    /// again, and nobody is reminded of it.
     fn forget(&self, asked: &PermaflowId, request: &RequestId) -> Result<(), Refusal>;
 
     /// Puts what is delivered to the running flow, and in what is pending.
@@ -39,8 +41,8 @@ pub trait Delivering {
 pub trait Calling {
     fn emit(&self, emission: Emission) -> Result<Outcome, Refusal>;
 
-    /// Writes a refusal in the journal, where nobody waits for it.
-    fn note(&self, done: Result<(), Refusal>);
+    /// Writes in the journal what was not done, where nobody waits for it.
+    fn note(&self, address: &Address, undone: Undone, done: Result<(), Refusal>);
 
     /// Makes a call that only ends: false where the harness is there no more.
     fn made(&self, emission: Emission) -> Result<bool, Refusal>;
@@ -71,10 +73,12 @@ impl Delivering for Flows {
             Some(sender) => sender.address()?.clone(),
             None => self.settings()?.outsider.0,
         };
-        let (ids, delivered): (Vec<_>, Vec<_>) = messages
-            .iter()
-            .map(|message| message.delivered(&address))
-            .unzip();
+        let mut sent = Vec::new();
+        for message in messages {
+            let id = RequestId(self.matrix().unused::<Due>()?);
+            sent.push(message.delivered(&address, id));
+        }
+        let (ids, delivered): (Vec<_>, Vec<_>) = sent.into_iter().unzip();
         let recipient = self.row(to)?.permaflow_id;
         for delivered in &delivered {
             if let Delivered::Withdrawal(said) = delivered {
@@ -84,7 +88,7 @@ impl Delivering for Flows {
         self.deliver(to, delivered.clone(), by)?;
         for delivered in delivered {
             match (delivered, &sender) {
-                (Delivered::Task(task), _) => {
+                (Delivered::Task(task), Some(_)) => {
                     self.remind(task.request_id, address.clone(), &task.minutes, task.string)?
                 }
                 (Delivered::Result(said) | Delivered::Done(said), Some(sender)) => {
@@ -97,8 +101,10 @@ impl Delivering for Flows {
     }
 
     fn forget(&self, asked: &PermaflowId, request: &RequestId) -> Result<(), Refusal> {
-        self.change(asked, |row| row.answer(request))?;
-        self.matrix().take::<Due>(&request.0).map(drop)
+        if self.change(asked, |row| row.answer(request))? {
+            self.matrix().take::<Due>(&request.0)?;
+        }
+        Ok(())
     }
 
     fn deliver(&self, to: By<'_>, delivered: Vec<Delivered>, by: Reaching) -> Result<(), Refusal> {
@@ -164,7 +170,7 @@ impl Refreshes for Flows {
                 drop(taken);
                 self.missed(&row, Refusal::NoHandover)
             }
-            Refreshing::Unasked if tokens >= settings.chosen(&row)?.refresh_size.0 => {
+            Refreshing::Unasked if tokens >= settings.chosen(&current.model)?.refresh_size.0 => {
                 self.reach(&taken, vec![Part::HandoverRequest], Reaching::Sending)?;
                 self.change(id, |row| row.refreshing(Refreshing::Asked))
             }
@@ -198,9 +204,13 @@ impl Calling for Flows {
             .map_err(Refusal::Unobserved)
     }
 
-    fn note(&self, done: Result<(), Refusal>) {
+    fn note(&self, address: &Address, undone: Undone, done: Result<(), Refusal>) {
         if let Err(refusal) = done {
-            let _ = self.emit(Emission::Note(refusal));
+            let _ = self.emit(Emission::Note(Note {
+                address: address.clone(),
+                undone,
+                refusal,
+            }));
         }
     }
 
@@ -220,9 +230,10 @@ impl Calling for Flows {
     }
 
     fn prompt(&self, row: &Permaflow, parts: Vec<Part>, by: Reaching) -> Result<bool, Refusal> {
+        let current = row.running()?;
         self.made(Emission::Prompt(Prompt {
-            pane_id: row.running()?.pane_id.clone(),
-            target: self.settings()?.chosen(row)?.target.clone(),
+            pane_id: current.pane_id.clone(),
+            target: self.settings()?.chosen(&current.model)?.target.clone(),
             reaching: by,
             part_vector: parts,
         }))

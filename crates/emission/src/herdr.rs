@@ -63,6 +63,17 @@ impl Making for Open {
             }
         };
         let start = self.start(&tuning, &flow, &session)?;
+        if let Some(current) = &self.current_option {
+            Close {
+                pane_id: current.pane_id.clone(),
+                flow_id: current.flow_id.clone(),
+            }
+            .make()?;
+        }
+        tuning
+            .directory
+            .keep(&flow, &self.system_text)
+            .map_err(|error| Refusal::Herdr(error.to_string()))?;
         let workspace = json!({
             "cwd": self.root_option.as_ref().unwrap_or(&tuning.root).0,
             "label": self.address.written(),
@@ -128,13 +139,14 @@ impl Making for Prompt {
         let parts: Vec<String> = parts.map(|part| Shown(part).written()).collect();
         let prompt = json!({ "target": self.pane_id.0, "text": parts.join("\n\n") });
         let before = [interrupting, &harness.before.0.0].concat();
-        if herdr.press(&self.pane_id, &before)?.is_none()
-            || herdr.call("agent.prompt", prompt, 0)?.is_none()
-        {
+        if herdr.press(&self.pane_id, &before)?.is_none() {
             return Ok(Ending::Gone);
         }
-        let _ = herdr.press(&self.pane_id, &harness.after.0.0);
-        Ok(Ending::Made)
+        let prompted = herdr.call("agent.prompt", prompt, 0);
+        if let Err(refusal) = herdr.press(&self.pane_id, &harness.after.0.0) {
+            eprintln!("{} {}", self.pane_id.0, refusal.written());
+        }
+        Ok(prompted?.map_or(Ending::Gone, |_| Ending::Made))
     }
 }
 

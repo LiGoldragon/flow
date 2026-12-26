@@ -6,7 +6,8 @@
 ; Send names an address, which the Nexus turns into a permaflow ID. The two
 ; raw forms name the permaflow, or one flow, by its ID. Send, SendPermaflow and
 ; SendFlow each have an output of their own because an output answers one
-; input; all three carry the id the Nexus minted for the message.
+; input; all three carry the id the Nexus minted for the message. A flow that
+; runs no more is an UnknownFlow.
 ; Interrupt is Escape, then sending. A Down permaflow is started by Start
 ; alone, and keeps nothing it was sent.
 ;
@@ -139,8 +140,9 @@ Signal
   ; every request still open and what came after its handover. Before the
   ; handover, a rest settles what was read.
   ;
-  ; A flow's Session is the name its harness has for the conversation. It is
-  ; Working from a prompt until its turn is over.
+  ; A flow's Session is the name its harness has for the conversation, and its
+  ; Model the one it was started with. It is Working from a prompt until its
+  ; turn is over.
   Text.String
   Path.String
   Handover.[ Text Path ]
@@ -154,7 +156,7 @@ Signal
   ; or the next flow does not start; a later Keep makes it Due.
   Using.[ Kept Once.Option<Handover> ]
   Refreshing.[ Unasked Asked Missed Due.Using ]
-  Current.{ FlowId SessionId PaneId Activity Refreshing }
+  Current.{ FlowId SessionId PaneId Model Activity Refreshing }
   ; A predecessor ID can be absent for text brought over from the old store.
   PreviousFlow.{ Option<FlowId> Option<Handover> }
   PreviousFlows.⟦ PreviousFlow ⟧

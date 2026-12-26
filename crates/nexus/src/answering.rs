@@ -1,8 +1,7 @@
 //! The Flow Nexus's two contracts, answered.
 
-use flow_emission::Reaching;
+use flow_emission::{Reaching, Undone};
 use meta_signal_flow::Settings;
-use signal_flow::id::Id;
 use signal_flow::{
     Activity, Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, Message,
     Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal, Remind_Data,
@@ -11,9 +10,9 @@ use signal_flow::{
 };
 
 use crate::delivery::{Calling, Delivering};
-use crate::index::{By, Continuing, Drawing, Flows, Indexing};
+use crate::index::{By, Continuing, Flows, Indexing};
 use crate::launch::Launching;
-use crate::matrix::{Kept, Remembering, Row};
+use crate::matrix::{Due, Kept, Remembering, Row};
 use crate::reminder::Reminding;
 
 /// What is asked on the public socket, by one flow or by none.
@@ -133,7 +132,7 @@ impl signal_flow::Answering for Asked {
 
     fn remind(&self, remind: &Remind_Data) -> Result<RequestId, Output> {
         self.flows.row(By::Address(&remind.address))?;
-        let id = RequestId(Id::drawn());
+        let id = RequestId(self.flows.matrix().unused::<Due>()?);
         self.flows.remind(
             id.clone(),
             remind.address.clone(),
@@ -218,9 +217,13 @@ impl signal_flow::Answering for Asked {
     /// meanwhile.
     fn report(&self, report: &Report_Data) -> Result<FlowId, Output> {
         let caller = self.caller()?.clone();
-        let id = self.flows.row(By::Flow(&caller))?.permaflow_id;
+        let row = self.flows.row(By::Flow(&caller))?;
+        let address = row.address()?.clone();
         let (flows, flow, report) = (self.flows.clone(), caller.clone(), report.clone());
-        std::thread::spawn(move || flows.note(flows.report(&id, &flow, report)));
+        std::thread::spawn(move || {
+            let done = flows.report(&row.permaflow_id, &flow, report);
+            flows.note(&address, Undone::Reporting(flow), done)
+        });
         Ok(caller)
     }
 }

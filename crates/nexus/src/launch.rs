@@ -16,6 +16,7 @@ use crate::reopening::Attending;
 #[derive(Clone, Copy)]
 pub enum Using<'a> {
     Kept,
+    AtSize,
     Once(Option<&'a Handover>),
 }
 
@@ -62,7 +63,10 @@ impl Launching for Flows {
         if launching.is_err() {
             return Err(Refusal::Starting(address.clone()));
         }
-        if row.flow() != after {
+        if row.flow() != after
+            || (matches!(using, Using::AtSize)
+                && row.running()?.handover_state != HandoverState::ReadyAtSize)
+        {
             return Err(Refusal::Running(address.clone()));
         }
         let handover = self.handover(&row, using)?;
@@ -148,7 +152,7 @@ impl HandingOver for Flows {
     fn handover(&self, row: &Permaflow, using: Using<'_>) -> Result<Option<Text>, Refusal> {
         let handover = match using {
             Using::Once(handover) => handover,
-            Using::Kept => Some(
+            Using::Kept | Using::AtSize => Some(
                 if row.current_option.is_some() {
                     row.handover_option.as_ref()
                 } else {

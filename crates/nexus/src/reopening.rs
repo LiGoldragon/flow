@@ -64,7 +64,10 @@ impl Attending for Flows {
         }
         if matches!(
             again.handover_state,
-            HandoverState::Asked | HandoverState::AskAgain
+            HandoverState::Asked
+                | HandoverState::AskAgain
+                | HandoverState::AskedAtSize
+                | HandoverState::AskAgainAtSize
         ) {
             again.handover_state = HandoverState::Unasked;
         }

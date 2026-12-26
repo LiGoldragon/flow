@@ -552,6 +552,10 @@ pub enum HandoverState {
     Asked,
     Given,
     AskAgain,
+    AskedAtSize,
+    GivenAtSize,
+    ReadyAtSize,
+    AskAgainAtSize,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1012,7 +1016,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-1807749669474263507i64),
+    ::signal::ContractDigest(1866116271421739586i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

@@ -143,11 +143,23 @@ impl Delivering for Flows {
         {
             return Err(Refusal::UnknownFlow(flow.clone()));
         }
-        if current.handover_state == HandoverState::Asked
-            || (asking == Asking::AtSize && current.handover_state == HandoverState::AskAgain)
+        use HandoverState::{
+            AskAgain, AskAgainAtSize, Asked, AskedAtSize, GivenAtSize, ReadyAtSize,
+        };
+        let state = &current.handover_state;
+        if matches!(state, Asked | AskedAtSize)
+            || (asking == Asking::AtSize
+                && matches!(state, AskAgain | AskAgainAtSize | GivenAtSize))
         {
             return Ok(current.flow_id.clone());
         }
+        let asked = if asking == Asking::AtSize
+            || matches!(state, AskAgainAtSize | GivenAtSize | ReadyAtSize)
+        {
+            AskedAtSize
+        } else {
+            Asked
+        };
         let request = self.settings()?.handover_request;
         let reached = self.reach(
             &taken,
@@ -160,7 +172,7 @@ impl Delivering for Flows {
                     row.settle();
                 }
                 if let Some(current) = &mut row.current_option {
-                    current.handover_state = HandoverState::Asked;
+                    current.handover_state = asked;
                 }
             })?;
         }
@@ -197,6 +209,12 @@ impl Delivering for Flows {
         if report.event == Event::Left && report.session_id != taken.row.running()?.session_id {
             return Ok(());
         }
+        let at_size = match &report.event {
+            Event::Rested(tokens) | Event::Waiting(tokens) => {
+                tokens >= &settings.chosen(&taken.row)?.0.refresh_size.0
+            }
+            _ => false,
+        };
         let row = self.change(id, |row| {
             if let Some(current) = &mut row.current_option {
                 current.session_id = report.session_id.clone();
@@ -207,14 +225,11 @@ impl Delivering for Flows {
                     (Event::Rested(_) | Event::Ended, _) => Activity::Resting,
                     (Event::Left, _) => Activity::Left,
                 };
-                if current.handover_state == HandoverState::Asked
-                    && matches!(
-                        report.event,
-                        Event::Rested(_) | Event::Waiting(_) | Event::Left
-                    )
-                {
-                    current.handover_state = HandoverState::AskAgain;
-                }
+                current.handover_state = match report.event {
+                    Event::Rested(_) | Event::Waiting(_) => current.handover_state.rest(at_size),
+                    Event::Left => current.handover_state.left(),
+                    _ => current.handover_state.clone(),
+                };
             }
             row.pending.0.extend(typed);
             row.clone()
@@ -222,17 +237,43 @@ impl Delivering for Flows {
         match report.event {
             Event::Prompted(_) | Event::Left => {}
             Event::Ended => self.end(&taken).map(drop)?,
-            Event::Rested(tokens) | Event::Waiting(tokens) => {
+            Event::Rested(_) | Event::Waiting(_) => {
                 if row.handover_option.is_none() {
                     self.change(id, Continuing::settle)?;
                 }
                 drop(taken);
-                if tokens >= settings.chosen(&row)?.0.refresh_size.0 {
-                    self.at_size(&row, flow, &settings)?;
-                }
+                self.after_turn(&row, flow, &settings, at_size)?;
             }
         }
         Ok(())
+    }
+}
+
+trait HandoverTurn {
+    fn rest(&self, at_size: bool) -> Self;
+    fn left(&self) -> Self;
+}
+
+impl HandoverTurn for HandoverState {
+    fn rest(&self, at_size: bool) -> Self {
+        use HandoverState::*;
+        match self {
+            Asked | AskAgain if at_size => AskAgainAtSize,
+            Asked => AskAgain,
+            AskedAtSize => AskAgainAtSize,
+            GivenAtSize => ReadyAtSize,
+            state => state.clone(),
+        }
+    }
+
+    fn left(&self) -> Self {
+        use HandoverState::*;
+        match self {
+            Asked => AskAgain,
+            AskedAtSize => AskAgainAtSize,
+            GivenAtSize | ReadyAtSize => Given,
+            state => state.clone(),
+        }
     }
 }
 
@@ -315,44 +356,80 @@ impl Calling for Flows {
 }
 
 trait AtSize {
-    fn at_size(&self, row: &Permaflow, flow: &FlowId, settings: &Settings) -> Result<(), Refusal>;
+    fn after_turn(
+        &self,
+        row: &Permaflow,
+        flow: &FlowId,
+        settings: &Settings,
+        at_size: bool,
+    ) -> Result<(), Refusal>;
+
+    fn tell_investigator(
+        &self,
+        row: &Permaflow,
+        flow: &FlowId,
+        settings: &Settings,
+        failure: Refusal,
+    ) -> Result<(), Refusal>;
 
     /// Claims the investigator's one report for this flow, not the ask.
     fn report_miss(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal>;
 }
 
 impl AtSize for Flows {
-    fn at_size(&self, row: &Permaflow, flow: &FlowId, settings: &Settings) -> Result<(), Refusal> {
-        let result = self.launch(
-            &row.permaflow_id,
-            Some(flow),
-            Using::Kept,
-            Departure::AfterTurn,
-        );
-        match result {
-            Ok(_) | Err(Refusal::Running(_) | Refusal::Starting(_)) => Ok(()),
-            Err(failure @ (Refusal::NoHandover | Refusal::NoHandoverFile(_))) => {
-                if self.report_miss(&row.permaflow_id, flow)? {
-                    if let Some(investigator) = &settings.investigator_option {
-                        let notice = Part::RefreshFailed(RefreshFailed {
-                            address: row.address()?.clone(),
-                            refusal: failure.clone(),
-                        });
-                        let told = self
-                            .taken(By::Address(&investigator.0))
-                            .and_then(|to| self.reach(&to, vec![notice], Reaching::Sending));
-                        if told.is_err() {
-                            self.note(Err(failure));
-                        }
-                    } else {
-                        self.note(Err(failure));
-                    }
+    fn after_turn(
+        &self,
+        row: &Permaflow,
+        flow: &FlowId,
+        settings: &Settings,
+        at_size: bool,
+    ) -> Result<(), Refusal> {
+        match row.running()?.handover_state {
+            HandoverState::ReadyAtSize => match self.launch(
+                &row.permaflow_id,
+                Some(flow),
+                Using::AtSize,
+                Departure::AfterTurn,
+            ) {
+                Ok(_) | Err(Refusal::Running(_) | Refusal::Starting(_)) => Ok(()),
+                Err(failure @ (Refusal::NoHandover | Refusal::NoHandoverFile(_))) => {
+                    self.tell_investigator(row, flow, settings, failure)?;
+                    self.ask_handover(By::Flow(flow), Asking::AtSize).map(drop)
                 }
-                self.ask_handover(By::Flow(flow), Asking::AtSize)?;
-                Ok(())
+                Err(refusal) => Err(refusal),
+            },
+            HandoverState::AskAgainAtSize => {
+                self.tell_investigator(row, flow, settings, Refusal::NoHandover)
             }
-            Err(refusal) => Err(refusal),
+            _ if at_size => self.ask_handover(By::Flow(flow), Asking::AtSize).map(drop),
+            _ => Ok(()),
         }
+    }
+
+    fn tell_investigator(
+        &self,
+        row: &Permaflow,
+        flow: &FlowId,
+        settings: &Settings,
+        failure: Refusal,
+    ) -> Result<(), Refusal> {
+        if self.report_miss(&row.permaflow_id, flow)? {
+            let told = if let Some(investigator) = &settings.investigator_option {
+                let notice = Part::RefreshFailed(RefreshFailed {
+                    address: row.address()?.clone(),
+                    refusal: failure.clone(),
+                });
+                self.taken(By::Address(&investigator.0))
+                    .and_then(|to| self.reach(&to, vec![notice], Reaching::Sending))
+                    .is_ok()
+            } else {
+                false
+            };
+            if !told {
+                self.note(Err(failure));
+            }
+        }
+        Ok(())
     }
 
     fn report_miss(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal> {

@@ -1,4 +1,4 @@
-# Flow 1.4.0 — handover per flow
+# Flow 1.4.1 — handover per flow
 
 Use the matched Nexus, translator, clients, hook and MCP at Next. Update the
 Next settings with them, not ahead of them. The running old Flow and the
@@ -15,6 +15,13 @@ Keep now takes the running flow's address and Text or Path. It starts no
 flow. Start and Refresh use the predecessor's own handover; their With forms
 use the supplied handover for that start alone, or start without one. Renew
 and RenewWith are on meta. The translator reads a Path only for the start.
+
+At the configured size, Flow asks for the handover even if it has one
+already. Keep answers the ask, including when it gives the same path; only
+after the giving turn ends can automatic refresh start the successor. If
+the turn ends without a Keep, the flow runs on and its investigator is told
+once. An unsolicited Keep saves the handover without starting a successor.
+Plain Refresh still uses the saved handover.
 
 For a cut, keep the closed 1.3.0 copy separately. Apply the staged settings
 to the 1.4 working copy before serving it: the old settings teach a Keep

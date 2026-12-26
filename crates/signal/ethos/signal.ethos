@@ -149,7 +149,7 @@ Signal
   PaneId.String
   ; AskAgain holds an unanswered ask from a turn that ended. An explicit
   ; Refresh can repeat it; an automatic attempt does not.
-  HandoverState.[ Unasked Asked Given AskAgain ]
+  HandoverState.[ Unasked Asked Given AskAgain AskedAtSize GivenAtSize ReadyAtSize AskAgainAtSize ]
   Activity.[ Working Mended Resting Left Waiting ]
   Investigation.[ Untold Told ]
   Current.{ FlowId SessionId PaneId HandoverState Activity Investigation }

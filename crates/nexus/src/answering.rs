@@ -208,12 +208,18 @@ impl signal_flow::Answering for Asked {
             return Err(Refusal::UnknownFlow(caller.clone()).into());
         }
         self.flows.change(&id, |row| {
-            if current.handover_state != HandoverState::Asked {
-                row.settle();
-            }
+            use HandoverState::{Asked, AskedAtSize, Given, GivenAtSize, ReadyAtSize};
+            let given = match current.handover_state {
+                AskedAtSize | GivenAtSize | ReadyAtSize => GivenAtSize,
+                Asked => Given,
+                _ => {
+                    row.settle();
+                    Given
+                }
+            };
             row.handover_option = Some(keep.handover.clone());
             if let Some(current) = &mut row.current_option {
-                current.handover_state = HandoverState::Given;
+                current.handover_state = given;
             }
         })?;
         Ok(())

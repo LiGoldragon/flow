@@ -63,7 +63,6 @@ impl EmissionAnswering for FlowTranslator {
 
     fn emitted(&self, emission: Emission) -> Result<Outcome, Unobserved> {
         Ok(match emission {
-            Emission::Compose(compose) => Outcome::Composing(compose.emit()?),
             Emission::Open(open) => {
                 let (open, socket) = (&open, &*self.socket);
                 Outcome::Opening(Opener { open, socket }.emit()?)

@@ -1,7 +1,7 @@
-; What the Flow Nexus wants done in the world: a permaflow's two prompts
-; composed, a flow's harness opened in a pane of its own and prompted, and the
-; pane closed; and a refusal noted in the journal, where nobody waits for it. Each emission is made by the translator, on
-; Curriculum or on Herdr, and has one outcome, in the same order.
+; What the Flow Nexus wants done in the world: a flow's harness opened in a
+; pane of its own and prompted, and the pane closed; a handover read; and a
+; refusal noted in the journal, where nobody waits for it. Each emission is
+; made by the translator and has one outcome, in the same order.
 ;
 ; Open names the flow, unless it is given one to open again: the translator
 ; draws its session's identifier, and the FlowId is that identifier's
@@ -9,20 +9,15 @@
 ; is closed, and Down. A harness that is not there any more is Gone.
 Emission
 [ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Text Path Delivered PaneId Current Modules Features Refusal ]
-  :signal_curriculum_nexus:[ SystemText UserText Target ]
-  :meta_signal_flow:[ Curriculum Herdr Directory SystemKinds HandoverRequest HookProgram Tool Harness Before After ModelId ] ]
-[ Compose Open Prompt Close Note.Refusal ReadHandover ]
-[ Composing.Result<Composed Refusal>
-  Opening.Result<Opened Refusal>
+  :signal_curriculum_nexus:[ SystemText UserText ]
+  :meta_signal_flow:[ Herdr Directory HandoverRequest HookProgram Tool Harness Before After ModelId ] ]
+[ Open Prompt Close Note.Refusal ReadHandover ]
+[ Opening.Result<Opened Refusal>
   Prompting.Result<Ending Refusal>
   Closing.Result<Ending Refusal>
   Noted
   Reading.Result<Text Refusal> ]
 [ Ending.[ Made Gone ]
-
-  ; Where every module is of the system's kinds, there is no UserText.
-  Compose.{ Curriculum Address Target SystemKinds Modules }
-  Composed.{ SystemText Option<UserText> }
 
   Open.{ Herdr Directory Root Address Option<Current> ModelId Effort Harness Features HookProgram Tool SystemText }
   Opened.{ FlowId SessionId PaneId }

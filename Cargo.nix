@@ -605,18 +605,6 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "nexus-exchange";
-            packageId = "nexus-exchange";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "nexus-querying";
-            packageId = "nexus-querying";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
             name = "protos";
             packageId = "protos";
             optional = true;
@@ -661,7 +649,7 @@ rec {
         ];
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-curriculum-nexus/datom" "signal-flow/datom" "meta-signal-flow/datom" ];
-          "emit" = [ "datom" "dep:nexus" "dep:nexus-exchange" "dep:nexus-querying" "dep:rustix" "dep:serde_json" "dep:translator-contract" ];
+          "emit" = [ "datom" "dep:nexus" "dep:rustix" "dep:serde_json" "dep:translator-contract" ];
         };
         resolvedDefaultFeatures = [ "datom" "emit" ];
       };
@@ -679,6 +667,11 @@ rec {
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/nexus; };
         libName = "flow_nexus";
         dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec";
+            features = [ "rkyv" ];
+          }
           {
             name = "flow-emission";
             packageId = "flow-emission";
@@ -699,6 +692,11 @@ rec {
           {
             name = "nexus-exchange";
             packageId = "nexus-exchange";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "nexus-querying";
+            packageId = "nexus-querying";
             usesDefaultFeatures = false;
           }
           {

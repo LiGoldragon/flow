@@ -4,6 +4,7 @@
 //! emission, which its translator makes; what a person sets is in its Matrix.
 
 mod answering;
+mod curriculum;
 mod delivery;
 mod index;
 mod launch;

@@ -9,11 +9,13 @@ publish.workspace = true
 description = "The Flow Nexus: the index of permaflows, and what is done with their flows"
 
 [dependencies]
+datom-codec.workspace = true
 flow-emission.workspace = true
 matrix-engine.workspace = true
 meta-signal-flow.workspace = true
 nexus.workspace = true
 nexus-exchange.workspace = true
+nexus-querying.workspace = true
 nexus-serving.workspace = true
 nix.workspace = true
 rkyv.workspace = true

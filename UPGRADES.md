@@ -19,6 +19,10 @@ What is called is what happens, and the answer says it:
   end of that turn. Where it gave none it runs on, and the investigator is
   told once.
 
+The Nexus calls Curriculum itself, in signal, with the words of an address as
+they are: an added word begins with a small letter, so it needs a Curriculum
+that takes one (night/f1-flow-7f9865 there).
+
 The settings lose the text for a fallen harness. The hooks Ended and Left are
 no more, and the harness settings that name them have to lose them with this.
 

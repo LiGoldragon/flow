@@ -1,8 +1,6 @@
 //! What the Flow Nexus wants done in the world, generated from
 //! `ethos/emission.ethos`, and, under `emit`, the call that does each.
 
-#[cfg(feature = "emit")]
-mod curriculum;
 #[rustfmt::skip]
 #[path = "generated/emission.rs"]
 mod generated;

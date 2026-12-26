@@ -1,13 +1,14 @@
 //! A flow's harness, opened: a permaflow's next flow, given its first prompt
 //! and put in the running one's place, or the running one again.
 
-use flow_emission::{Compose, Emission, Open, Outcome, Part, ReadHandover};
+use flow_emission::{Emission, Open, Outcome, Part, ReadHandover};
 use nexus::Unobserved;
 use signal_flow::{
     Activity, Current, Effort, FlowId, Handover, Permaflow, PermaflowId, Refreshing, Refusal, Text,
     Using,
 };
 
+use crate::curriculum::Composing;
 use crate::delivery::{Calling, Reaching};
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Taken};
 
@@ -130,17 +131,7 @@ impl Opening for Flows {
             Effort::Default => &record.effort,
             effort => effort,
         };
-        let composed = Emission::Compose(Compose {
-            curriculum: settings.curriculum.clone(),
-            address: address.clone(),
-            target: record.target.clone(),
-            system_kinds: settings.system_kinds.clone(),
-            modules: row.configuration.modules.clone(),
-        });
-        let Outcome::Composing(composed) = self.emit(composed)? else {
-            return Err(Refusal::Unobserved(Unobserved::Unanswered));
-        };
-        let texts = composed?;
+        let texts = settings.compose(row, &record.target)?;
         let root = row.configuration.root_option.as_ref();
         let opened = Emission::Open(Open {
             herdr: settings.herdr.clone(),
@@ -174,8 +165,15 @@ impl Opening for Flows {
             Part::ModelId(record.model_id.clone()),
             Part::Effort(effort.clone()),
         ];
-        let modules = texts.user_text_option.map(Part::UserText);
-        Ok((flow, modules.into_iter().chain(told).collect()))
+        let modules = Some(texts.user_text).filter(|text| !text.0.is_empty());
+        Ok((
+            flow,
+            modules
+                .map(Part::UserText)
+                .into_iter()
+                .chain(told)
+                .collect(),
+        ))
     }
 
     fn replace(

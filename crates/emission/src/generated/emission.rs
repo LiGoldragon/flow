@@ -23,29 +23,6 @@ pub enum Ending {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Compose {
-    pub curriculum: meta_signal_flow::Curriculum,
-    pub address: signal_flow::Address,
-    pub target: signal_curriculum_nexus::Target,
-    pub system_kinds: meta_signal_flow::SystemKinds,
-    pub modules: signal_flow::Modules,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Composed {
-    pub system_text: signal_curriculum_nexus::SystemText,
-    pub user_text_option: core::option::Option<signal_curriculum_nexus::UserText>,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub struct Open {
     pub herdr: meta_signal_flow::Herdr,
     pub directory: meta_signal_flow::Directory,
@@ -139,7 +116,6 @@ pub struct ReadHandover(pub signal_flow::Path);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Emission {
-    Compose(Compose),
     Open(Open),
     Prompt(Prompt),
     Close(Close),
@@ -153,7 +129,6 @@ pub enum Emission {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Outcome {
-    Composing(core::result::Result<Composed, signal_flow::Refusal>),
     Opening(core::result::Result<Opened, signal_flow::Refusal>),
     Prompting(core::result::Result<Ending, signal_flow::Refusal>),
     Closing(core::result::Result<Ending, signal_flow::Refusal>),
@@ -163,10 +138,6 @@ pub enum Outcome {
 #[rustfmt::skip]
 pub trait Emitted {
     type Outcome;
-}
-#[rustfmt::skip]
-impl Emitted for Compose {
-    type Outcome = core::result::Result<Composed, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
 impl Emitted for Open {

@@ -694,8 +694,6 @@ pub enum Refusal {
     NoHandoverFile(Path),
     Running(Address),
     Starting(Address),
-    Unconfigured,
-    Untuned,
     UnknownHarness(signal_curriculum_nexus::Target),
     Unobserved(nexus::Unobserved),
     Unmade(alloc::string::String),
@@ -1002,7 +1000,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-2738561836788167330i64),
+    ::signal::ContractDigest(8086543147154375422i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

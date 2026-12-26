@@ -1,10 +1,10 @@
 //! The permaflows of 1.5, carried forward.
 
-use std::{convert::Infallible, error::Error, fmt};
+use std::{convert::Infallible, io};
 
 use matrix_engine::{
-    Decision, MatrixDefinition, MatrixVersion, SchemaHash, StorageFailure, TableReference,
-    UpgradeFrom, UpgradeOutcome,
+    Decision, MatrixDefinition, MatrixVersion, SchemaHash, TableReference, UpgradeFrom,
+    UpgradeOutcome,
 };
 use signal_flow::{Activity, Current, Model, Permaflow, Refreshing, Using};
 
@@ -82,27 +82,16 @@ impl Older for OldCurrent {
 }
 
 pub(super) trait Carried<Record> {
-    fn carried(self) -> Result<TableReference<Record>, Box<dyn Error>>;
+    fn carried(self) -> io::Result<TableReference<Record>>;
 }
 
 impl<Record> Carried<Record> for UpgradeOutcome<Record, Infallible> {
-    fn carried(self) -> Result<TableReference<Record>, Box<dyn Error>> {
+    fn carried(self) -> io::Result<TableReference<Record>> {
         match self {
             Self::Upgraded(receipt) => Ok(receipt.table()),
             Self::AlreadyCurrent(table) => Ok(table),
             Self::Refused(refusal) => match *refusal.reason() {},
-            Self::Failed(failure) => Err(Box::new(Failed(failure))),
+            Self::Failed(failure) => Err(io::Error::other(failure.cause().to_string())),
         }
     }
 }
-
-#[derive(Debug)]
-struct Failed(StorageFailure);
-
-impl fmt::Display for Failed {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self.0.cause(), formatter)
-    }
-}
-
-impl Error for Failed {}

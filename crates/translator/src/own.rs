@@ -1,31 +1,50 @@
 //! A flow's own way to its translator, over the link made for the flow.
 
+use std::env;
+use std::io::{self, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+
 use flow_emission::FLOW_SOCKET;
-use translator_client::{ClientError, TextClient, TextLane, TextRequesting};
+use translator::Worded;
+
+/// The translator's socket, as this process's environment names it.
+pub struct OwnSocket(String);
 
 pub trait Reaching: Sized {
-    /// From the flow this process runs in, as its environment names it.
-    fn of_process() -> Result<Self, std::env::VarError>;
+    fn of_process() -> io::Result<Self>;
 
-    /// What a request is answered, read to its end.
-    fn answered(&self, request: &str) -> Result<String, ClientError>;
+    /// What a request is answered.
+    fn answered(&self, request: &str) -> io::Result<String>;
 }
 
-impl Reaching for TextClient {
-    fn of_process() -> Result<Self, std::env::VarError> {
-        Ok(Self {
-            socket: std::env::var(FLOW_SOCKET)?.into(),
-            lane: TextLane::PublicText,
-            admission_limit: signal::MAXIMUM_SIGNAL_BYTES,
-        })
+impl Reaching for OwnSocket {
+    fn of_process() -> io::Result<Self> {
+        env::var(FLOW_SOCKET)
+            .map(Self)
+            .map_err(|error| io::Error::other(format!("{FLOW_SOCKET}: {error}")))
     }
 
-    fn answered(&self, request: &str) -> Result<String, ClientError> {
-        let mut answered = String::new();
-        self.request_stream(request, |answer| {
-            answered.push_str(answer);
-            true
-        })?;
-        Ok(answered)
+    fn answered(&self, request: &str) -> io::Result<String> {
+        let mut stream = UnixStream::connect(&self.0)?;
+        stream.write_all(request.as_bytes())?;
+        stream.shutdown(Shutdown::Write)?;
+        let mut answer = String::new();
+        match stream.read_to_string(&mut answer)? {
+            0 => Err(io::Error::other("no answer came")),
+            _ => Ok(answer),
+        }
+    }
+}
+
+/// The one argument a program is given.
+pub trait Given: Sized {
+    fn given() -> io::Result<Self>;
+}
+
+impl<Value: Worded> Given for Value {
+    fn given() -> io::Result<Self> {
+        let datom = env::args().nth(1).unwrap_or_default();
+        Self::read(&datom).map_err(|error| io::Error::other(error.word()))
     }
 }

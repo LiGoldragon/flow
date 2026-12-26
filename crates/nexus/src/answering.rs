@@ -3,16 +3,16 @@
 use flow_emission::{Reaching, Undone};
 use meta_signal_flow::Settings;
 use signal_flow::{
-    Activity, Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, Message,
-    Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal, Remind_Data,
-    Report_Data, RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending, StartWith_Data,
-    State, Using,
+    Activity, Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, MatrixFault,
+    Message, Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal,
+    Remind_Data, Report_Data, RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending,
+    StartWith_Data, State, Using,
 };
 
 use crate::delivery::{Calling, Delivering};
 use crate::index::{By, Continuing, Flows, Indexing};
 use crate::launch::Launching;
-use crate::matrix::{Due, Kept, Remembering, Row};
+use crate::matrix::{Due, Remembering, Row};
 use crate::reminder::Reminding;
 
 /// What is asked on the public socket, by one flow or by none.
@@ -231,13 +231,12 @@ impl signal_flow::Answering for Asked {
 /// What a person sets.
 impl meta_signal_flow::Answering for Flows {
     fn configure(&self, settings: &Settings) -> Result<(), meta_signal_flow::Output> {
-        self.matrix()
-            .write(Kept(settings.clone()))
-            .map_err(Refused::refused)
+        self.set(settings)
+            .map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten).refused())
     }
 
     fn read_settings(&self) -> Result<Settings, meta_signal_flow::Output> {
-        self.settings().map_err(Refused::refused)
+        Ok(self.settings())
     }
 
     fn renew(&self, address: &Address) -> Result<FlowId, meta_signal_flow::Output> {

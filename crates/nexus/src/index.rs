@@ -2,11 +2,10 @@
 //! and what a row becomes as its flows go by.
 
 use std::collections::HashMap;
+use std::io;
 use std::sync::Arc;
 
-use meta_signal_flow::{ModelRecord, PreviousFlowsKept, Settings};
-use nexus_exchange::ValidAdmission;
-use nexus_serving::EmissionLane;
+use meta_signal_flow::{ModelRecord, PreviousFlowsKept, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
     Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Handover, Message,
@@ -14,18 +13,33 @@ use signal_flow::{
     Refusal, RequestId, Said, Using,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
+use translator_contract::Resting;
 
-use crate::matrix::{Kept, Matrix, Remembering, Row, SETTINGS};
+use crate::matrix::{Matrix, Remembering, Row};
 
 /// The permaflows and their flows, held once and shared.
 #[derive(Clone)]
 pub struct Flows(pub(crate) Arc<Held>);
 
 pub struct Held {
-    pub(crate) matrix: Mutex<Matrix>,
-    pub(crate) turns: Mutex<HashMap<PermaflowId, Arc<Turn>>>,
-    pub(crate) translator: EmissionLane,
-    pub(crate) admission: ValidAdmission,
+    matrix: Mutex<Matrix>,
+    settings: Mutex<Settings>,
+    turns: Mutex<HashMap<PermaflowId, Arc<Turn>>>,
+}
+
+pub trait Placed: Sized {
+    /// The Matrix and the Settings of the place this process runs in.
+    fn open() -> io::Result<Self>;
+}
+
+impl Placed for Flows {
+    fn open() -> io::Result<Self> {
+        Ok(Self(Arc::new(Held {
+            matrix: Mutex::new(Matrix::open()?),
+            settings: Mutex::new(SETTINGS.read()?),
+            turns: Mutex::default(),
+        })))
+    }
 }
 
 /// What is done to one permaflow one at a time: its running flow prompted or
@@ -62,7 +76,10 @@ pub trait Indexing {
     /// Waits until nothing else reaches the permaflow's flow.
     fn taken(&self, by: By<'_>) -> Result<Taken, Refusal>;
 
-    fn settings(&self) -> Result<Settings, Refusal>;
+    fn settings(&self) -> Settings;
+
+    /// Written before they are held.
+    fn set(&self, settings: &Settings) -> io::Result<()>;
 
     fn mint(&self) -> Result<PermaflowId, Refusal>;
 
@@ -106,11 +123,15 @@ impl Indexing for Flows {
         Ok(Taken { row, _held: held })
     }
 
-    fn settings(&self) -> Result<Settings, Refusal> {
-        match self.matrix().one::<Kept>(&SETTINGS)? {
-            Some(Kept(settings)) => Ok(settings),
-            None => Err(Refusal::Unconfigured),
-        }
+    fn settings(&self) -> Settings {
+        self.0.settings.blocking_lock().clone()
+    }
+
+    fn set(&self, settings: &Settings) -> io::Result<()> {
+        let mut held = self.0.settings.blocking_lock();
+        SETTINGS.write(settings)?;
+        *held = settings.clone();
+        Ok(())
     }
 
     fn mint(&self) -> Result<PermaflowId, Refusal> {

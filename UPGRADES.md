@@ -3,8 +3,32 @@
 This opens the Matrix of Flow 1.5.0. Permaflows go from 5 to 6 as they are:
 one asked for its handover stays asked, one that gave it is due its refresh
 at its next turn's end. An old pane still ending its last turn is not carried
-over. The settings are not upgraded: give them again with Configure, before
-anything else.
+over. The settings are not upgraded: they are compiled again.
+
+Both programs run in one directory, their place, and take no argument:
+
+| in the place | whose | what it is |
+|---|---|---|
+| `flow.memory` | the Nexus | the Matrix: move that of 1.5 here |
+| `settings.signal` | the Nexus | what it decides by, read as it starts |
+| `programs.signal` | the translator | what it does things with, read at each call |
+| `nexus`, `nexus-meta` | the Nexus | sockets, in signal |
+| `translator`, `translator-meta`, `tuning` | the translator | sockets, in datoms |
+
+Before the first start `flow-compile`, run in the place, makes the two
+`.signal` files from `settings.datom` and `programs.datom`; where one is there
+already it is refused. Neither program starts without its own. A socket that
+is there already is an error, so a unit takes its own away before each start.
+
+There is one command: `flow <datom>` says it to the socket that FLOW_SOCKET
+names, in a flow's pane its own link to `translator`. A person names
+`translator-meta` for Configure and Renew, and `tuning` for the programs, said
+whole and answered with what is then held. An input that cannot be read is
+answered with the datom of why, as any answer. There is no greeting: the two
+programs, and every Nexus that calls this one, are of one release.
+
+The tool and the hook of a harness opened by 1.5 do not speak to these
+sockets: give each thread its HarnessReset once, after the turnover.
 
 What is called is what happens, and the answer says it:
 
@@ -23,14 +47,12 @@ The Nexus calls Curriculum itself, in signal, with the words of an address as
 they are: an added word begins with a small letter, so it needs a Curriculum
 that takes one (night/f1-flow-7f9865 there).
 
-The settings are two. The Nexus is given with Configure what it decides by:
-Curriculum, the models, how many flows are kept. What its translator does
-things with, it is given itself, on a socket of its own, by `flow-tuning`:
-Herdr, the directories, the hook, the tool, the harnesses, their flags and
-their keys. It keeps them in flow-tuning.signal, beside the Matrix, and reads
-them at each call. The Nexus holds and sends none of it: an emission names
-the harness by its Target alone. A launch before the translator is tuned
-answers Refused.Untuned.
+The settings are two. The Nexus has what it decides by: Curriculum, the
+models, how many flows are kept, and how long a reminder that could not be
+given waits. The translator has what it does things with: Herdr, the
+directories, the hook, the tool, the harnesses, their flags and their keys.
+The Nexus holds and sends none of it: an emission names the harness by its
+Target alone.
 
 Two texts are gone from the settings: the one for a fallen harness, and the
 one that asked for a handover. That is asked by the word HandoverRequest, and

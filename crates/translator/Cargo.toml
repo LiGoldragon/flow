@@ -9,19 +9,14 @@ publish.workspace = true
 description = "The Flow Nexus's translator, the commands of its two contracts, and a flow's hook and MCP server"
 
 [dependencies]
-datom-codec.workspace = true
 flow-emission = { workspace = true, features = ["emit"] }
 meta-signal-flow = { workspace = true, features = ["datom"] }
-nexus.workspace = true
-nexus-exchange.workspace = true
-nexus-serving.workspace = true
+rustix.workspace = true
 serde_json.workspace = true
-shared-translator = { workspace = true, features = ["text"] }
 signal = { workspace = true, features = ["datom"] }
 signal-flow = { workspace = true, features = ["datom"] }
-translator-client = { workspace = true, features = ["datom"] }
+translator.workspace = true
 translator-contract.workspace = true
-translator-serving = { workspace = true, features = ["text"] }
 
 [lints]
 workspace = true

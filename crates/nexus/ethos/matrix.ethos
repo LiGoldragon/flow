@@ -1,11 +1,9 @@
 ; What the Flow Nexus remembers, and the stored form of the preceding release.
 Matrix
 [ :signal_flow:[ PermaflowId Address Configuration Handover FlowId SessionId PaneId PreviousFlows Pending
-                 Permaflow RequestId ]
-  :meta_signal_flow:[ Settings ] ]
+                 Permaflow RequestId ] ]
 [ Row.Permaflow
   Due.{ RequestId Address Moment String }
-  Kept.Settings
   OldRow.OldPermaflow ]
 []
 []

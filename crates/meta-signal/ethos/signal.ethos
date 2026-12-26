@@ -1,7 +1,8 @@
 ; The Flow Nexus's meta contract: what a person sets.
 ;
-; Configure sets the Settings whole. The Nexus keeps them in its Matrix. What
-; its translator needs is no concern of the Nexus: the translator is tuned.
+; Configure sets the Settings whole. The Nexus keeps them in a signal archive,
+; and reads it as it starts. What its translator needs is no concern of the
+; Nexus: the translator is tuned.
 Signal
 [ :signal_flow:[ Address Model Effort Tokens Refusal FlowId Handover Path ]
   :signal_curriculum_nexus:[ ModuleKind Target ] ]
@@ -39,10 +40,14 @@ Signal
 
   Investigator.Address
 
+  ; The milliseconds until a reminder that could not be given is given again.
+  ReminderWait.Integer
+
   Settings.{
     Curriculum
     Outsider
     SystemKinds
     PreviousFlowsKept
     ⟦ ModelRecord ⟧
-    Option<Investigator> } ]
+    Option<Investigator>
+    ReminderWait } ]

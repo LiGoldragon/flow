@@ -124,7 +124,7 @@ impl Opening for Flows {
         row: &Permaflow,
         again: Option<&Current>,
     ) -> Result<(Current, Vec<Part>), Refusal> {
-        let settings = self.settings()?;
+        let settings = self.settings();
         let address = row.address()?;
         let model = again.map(|flow| &flow.model);
         let model = model.or(row.configuration.model_option.as_ref());
@@ -185,7 +185,7 @@ impl Opening for Flows {
     ) -> Result<(), Refusal> {
         let taken = self.taken(By::Permaflow(id))?;
         let before = &taken.row;
-        let kept = self.settings()?.previous_flows_kept;
+        let kept = self.settings().previous_flows_kept;
         let down = Err(Refusal::Down(before.address()?.clone()));
         if before.flow() != after {
             return down;

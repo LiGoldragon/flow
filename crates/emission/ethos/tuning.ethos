@@ -1,17 +1,11 @@
 ; What the translator holds of its own: how Herdr and each harness are called,
 ; and with which words. The Nexus knows none of it.
 ;
-; Tune sets the Tuning whole. The translator keeps it as one signal archive,
-; and reads it at each call.
-Signal
+; The tuning socket sets the Tuning whole. The translator keeps it as one
+; signal archive, and reads it at each call.
+Library
 [ :signal_flow:[ FeatureName Root ]
   :signal_curriculum_nexus:[ Target ] ]
-[ Tune.Tuning
-  ReadTuning ]
-[ Tuned
-  Tuning
-  Untuned
-  Unkept.String ]
 [ ; Herdr, which holds the panes: the socket of the session the flows are in,
   ; the milliseconds a call may take, and those an agent may take to be up.
   SocketPath.String
@@ -90,3 +84,5 @@ Signal
     HookProgram
     Tool
     ⟦ Harness ⟧ } ]
+[]
+[]

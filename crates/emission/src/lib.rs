@@ -6,7 +6,7 @@
 #[path = "generated/emission.rs"]
 mod generated;
 #[cfg(feature = "emit")]
-mod handover;
+mod emit;
 #[cfg(feature = "emit")]
 mod harness;
 #[cfg(feature = "emit")]
@@ -20,12 +20,10 @@ mod tuned;
 #[path = "generated/tuning.rs"]
 pub mod tuning;
 #[cfg(feature = "emit")]
-mod written;
+mod shown;
 
 pub use generated::*;
 #[cfg(feature = "emit")]
 pub use link::{FLOW_ID, FLOW_SOCKET};
 #[cfg(feature = "emit")]
-pub use tuned::{OWN, Own, Tuned};
-#[cfg(feature = "emit")]
-pub use written::{Shown, Written};
+pub use shown::Shown;

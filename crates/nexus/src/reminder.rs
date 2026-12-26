@@ -54,7 +54,8 @@ impl Reminding for Flows {
 /// A reminder, until it is given.
 trait Waiting {
     /// Gives it once it is due. Where it could not be given, as while Herdr is
-    /// not up, the journal says so, and it is given as soon as it can be.
+    /// not up, the journal says why, once, and it is given as soon as it can
+    /// be.
     fn wait(&self, due: Due);
 
     /// Takes the reminder away once it is given, or where there is nobody to
@@ -68,12 +69,20 @@ impl Waiting for Flows {
         std::thread::spawn(move || {
             let left = due.moment.0 - Moment::now().0;
             std::thread::sleep(Duration::from_secs(u64::try_from(left).unwrap_or_default()));
-            let mut given = flows.give(&due);
-            let undone = Undone::Reminding(due.request_id.clone());
-            flows.note(&due.address, undone, given.clone());
-            while given.is_err() {
-                std::thread::sleep(flows.0.admission.deadline);
-                given = flows.give(&due);
+            let mut said = Ok(());
+            while let given @ Err(_) = flows.give(&due) {
+                if given != said {
+                    said = given.clone();
+                    flows.note(
+                        &due.address,
+                        Undone::Reminding(due.request_id.clone()),
+                        given,
+                    );
+                }
+                let wait = flows.settings().reminder_wait.0;
+                std::thread::sleep(Duration::from_millis(
+                    u64::try_from(wait).unwrap_or_default(),
+                ));
             }
         });
     }

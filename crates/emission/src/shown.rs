@@ -1,23 +1,12 @@
-//! A value as a flow reads it: its datom, on one line.
+//! A part of a prompt, as a flow reads it.
 
 use datom_codec::{Budget, Composing, Datom, Datomizable, Error, Path};
-use protos::{Compactable, Protosizable};
 use signal_flow::Delivered;
 
 use crate::Part;
 
-pub trait Written {
-    fn written(&self) -> String;
-}
-
-impl<Value: Datomizable> Written for Value {
-    fn written(&self) -> String {
-        self.datomize(Vec::new()).protosize().compact()
-    }
-}
-
-/// A part of a prompt, as a flow reads it: what is delivered by its own name,
-/// and any other part under the name of its type.
+/// What is delivered by its own name, and any other part under the name of its
+/// type.
 pub struct Shown(pub Part);
 
 impl Datomizable for Shown {

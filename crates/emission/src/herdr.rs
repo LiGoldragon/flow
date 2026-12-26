@@ -9,43 +9,14 @@ use std::time::Duration;
 use nexus::Unobserved;
 use serde_json::{Value, json};
 use signal_flow::{FlowId, PaneId, Refusal, SessionId};
-use translator_contract::Emittable;
+use translator::Worded;
 
+use crate::emit::Making;
 use crate::harness::Starting;
 use crate::link::Linking;
-use crate::tuned::{Declared, OWN, Tuned};
-use crate::tuning::{Herdr, Key};
-use crate::{Close, Ending, Open, Opened, Prompt, Reaching, Shown, Written};
-
-impl Emittable for Open {
-    type Outcome = Result<Opened, Refusal>;
-
-    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
-        Ok(self.make())
-    }
-}
-
-impl Emittable for Prompt {
-    type Outcome = Result<Ending, Refusal>;
-
-    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
-        Ok(self.make())
-    }
-}
-
-impl Emittable for Close {
-    type Outcome = Result<Ending, Refusal>;
-
-    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
-        Ok(self.make())
-    }
-}
-
-trait Making {
-    type Made;
-
-    fn make(&self) -> Result<Self::Made, Refusal>;
-}
+use crate::tuned::Declared;
+use crate::tuning::{Herdr, Key, Tuning};
+use crate::{Close, Ending, Open, Opened, Prompt, Reaching, Shown};
 
 /// The pane's shell shows its prompt before the harness is started: a line
 /// typed before that is cut at 4,095 characters.
@@ -53,7 +24,7 @@ impl Making for Open {
     type Made = Opened;
 
     fn make(&self) -> Result<Opened, Refusal> {
-        let tuning = OWN.tuning()?;
+        let tuning = Tuning::held()?;
         let herdr = &tuning.herdr;
         let (flow, session) = match &self.current_option {
             Some(current) => (current.flow_id.clone(), current.session_id.clone()),
@@ -76,7 +47,7 @@ impl Making for Open {
             .map_err(|error| Refusal::Unmade(error.to_string()))?;
         let workspace = json!({
             "cwd": self.root_option.as_ref().unwrap_or(&tuning.root).0,
-            "label": self.address.written(),
+            "label": self.address.word(),
             "env": start.variables,
         });
         let created = herdr.call("workspace.create", workspace, 0);
@@ -95,7 +66,7 @@ impl Making for Open {
         });
         let agent = json!({
             "name": format!("flow-{}", flow.0),
-            "kind": self.target.written().to_lowercase(),
+            "kind": self.target.word().to_lowercase(),
             "pane_id": pane,
             "timeout_ms": wait,
             "args": start.arguments,
@@ -129,14 +100,14 @@ impl Making for Prompt {
     type Made = Ending;
 
     fn make(&self) -> Result<Ending, Refusal> {
-        let tuning = OWN.tuning()?;
+        let tuning = Tuning::held()?;
         let (herdr, harness) = (&tuning.herdr, tuning.harness(&self.target)?);
         let interrupting = match self.reaching {
             Reaching::Sending => &[][..],
             Reaching::Interrupting => &harness.interrupting.0.0,
         };
         let parts = self.part_vector.iter().cloned();
-        let parts: Vec<String> = parts.map(|part| Shown(part).written()).collect();
+        let parts: Vec<String> = parts.map(|part| Shown(part).word()).collect();
         let prompt = json!({ "target": self.pane_id.0, "text": parts.join("\n\n") });
         let before = [interrupting, &harness.before.0.0].concat();
         if herdr.press(&self.pane_id, &before)?.is_none() {
@@ -144,7 +115,7 @@ impl Making for Prompt {
         }
         let prompted = herdr.call("agent.prompt", prompt, 0);
         if let Err(refusal) = herdr.press(&self.pane_id, &harness.after.0.0) {
-            eprintln!("{} {}", self.pane_id.0, refusal.written());
+            eprintln!("{} {}", self.pane_id.0, refusal.word());
         }
         Ok(prompted?.map_or(Ending::Gone, |_| Ending::Made))
     }
@@ -154,7 +125,7 @@ impl Making for Close {
     type Made = Ending;
 
     fn make(&self) -> Result<Ending, Refusal> {
-        let tuning = OWN.tuning()?;
+        let tuning = Tuning::held()?;
         let pane = json!({ "pane_id": self.pane_id.0 });
         let closed = tuning.herdr.call("pane.close", pane, 0)?;
         tuning.directory.clear(&self.flow_id);

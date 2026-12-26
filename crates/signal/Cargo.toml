@@ -14,7 +14,6 @@ datom = ["dep:protos", "signal/datom", "nexus/datom", "signal-curriculum-nexus/d
 [dependencies]
 datom-codec.workspace = true
 nexus.workspace = true
-nexus-exchange.workspace = true
 protos = { workspace = true, optional = true }
 rkyv.workspace = true
 signal.workspace = true

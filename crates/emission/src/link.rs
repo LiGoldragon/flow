@@ -5,12 +5,12 @@
 use std::fs;
 use std::io;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, absolute};
 
 use signal_curriculum_nexus::SystemText;
 use signal_flow::FlowId;
+use translator_contract::TRANSLATOR;
 
-use crate::tuned::OWN;
 use crate::tuning::Directory;
 
 /// The variables a flow is told its identifier and its link by.
@@ -38,9 +38,8 @@ impl Linking for Directory {
     }
 
     fn keep(&self, flow: &FlowId, text: &SystemText) -> io::Result<()> {
-        let own = OWN.get().ok_or(io::ErrorKind::NotConnected)?;
         fs::create_dir_all(&self.0)?;
-        symlink(&own.socket, self.socket_link(flow))?;
+        symlink(absolute(TRANSLATOR.0)?, self.socket_link(flow))?;
         fs::write(self.system_prompt(flow), &text.0)
     }
 

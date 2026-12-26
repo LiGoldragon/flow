@@ -5,8 +5,7 @@ use flow_emission::Shown;
 use flow_emission::tuning::{Beginning, Prompted_Data, Told};
 use serde_json::Value;
 use signal_flow::{Event, Report_Data, SessionId, Tokens, Verbatim};
-
-use crate::read::Read;
+use translator::Worded;
 
 pub trait Telling {
     /// What the Nexus is told.

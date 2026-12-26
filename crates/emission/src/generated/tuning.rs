@@ -588,62 +588,7 @@ pub struct Tuning {
     pub harness_vector: alloc::vec::Vec<Harness>,
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum Input {
-    Tune(Tuning),
-    ReadTuning,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum Output {
-    Tuned,
-    Tuning(Tuning),
-    Untuned,
-    Unkept(alloc::string::String),
-}
-#[rustfmt::skip]
-#[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
-pub trait Answering {
-    fn tune(&self, tuning: &Tuning) -> core::result::Result<(), Output>;
-    fn read_tuning(&self) -> core::result::Result<Tuning, Output>;
-}
-#[rustfmt::skip]
-pub trait Answerable {
-    type Answer;
-    fn answer<Nexus: Answering>(&self, nexus: &Nexus) -> Self::Answer;
-}
-#[rustfmt::skip]
-impl Answerable for Input {
-    type Answer = Output;
-    fn answer<Nexus: Answering>(&self, nexus: &Nexus) -> Output {
-        match self {
-            Input::Tune(carried) => {
-                nexus.tune(carried).map_or_else(|refusal| refusal, |()| Output::Tuned)
-            }
-            Input::ReadTuning => {
-                nexus.read_tuning().map_or_else(|refusal| refusal, Output::Tuning)
-            }
-        }
-    }
-}
-#[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(4294431098437587303i64),
+    ::signal::ContractDigest(-6577313409321172032i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
-#[rustfmt::skip]
-impl ::signal::Contracted for Input {
-    const CONTRACT_DIGEST: ::signal::ContractDigest = DIGEST;
-}
-#[rustfmt::skip]
-impl ::signal::Greeting for Input {
-    const GREETING: ::signal::ContractDigest = DIGEST;
-}

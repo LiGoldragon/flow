@@ -1,12 +1,11 @@
-use flow_emission::tuning::Tool;
-use flow_translator::{Reaching, Read, Serving, ToolServer};
-use translator_client::TextClient;
+use std::io;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+use flow_translator::{Given, OwnSocket, Reaching, Serving, ToolServer};
+
+fn main() -> io::Result<()> {
     let server = ToolServer {
-        tool: Tool::from_argument()?,
-        client: TextClient::of_process()?,
+        tool: Given::given()?,
+        own: OwnSocket::of_process()?,
     };
-    server.serve(std::io::stdin().lock(), std::io::stdout().lock())?;
-    Ok(())
+    server.serve(io::stdin().lock(), io::stdout().lock())
 }

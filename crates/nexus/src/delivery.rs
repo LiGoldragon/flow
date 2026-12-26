@@ -4,11 +4,12 @@ use flow_emission::{
     Close, Emission, Ending, Note, Outcome, Part, Prompt, Reaching, RefreshFailed, Undone,
 };
 use nexus::Unobserved;
-use nexus_serving::Emitting;
 use signal_flow::{
     Activity, Address, Current, Delivered, Event, FlowId, Message, Permaflow, PermaflowId,
     Refreshing, Refusal, Report_Data, RequestId, Tokens,
 };
+
+use translator_contract::{Dialing, TRANSLATOR};
 
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Sent, Taken};
 use crate::launch::Launching;
@@ -71,7 +72,7 @@ impl Delivering for Flows {
         let sender = sender.map(|flow| self.row(By::Flow(flow))).transpose()?;
         let address = match &sender {
             Some(sender) => sender.address()?.clone(),
-            None => self.settings()?.outsider.0,
+            None => self.settings().outsider.0,
         };
         let mut sent = Vec::new();
         for message in messages {
@@ -156,7 +157,7 @@ trait Refreshes {
 
 impl Refreshes for Flows {
     fn rested(&self, taken: Taken, tokens: Tokens) -> Result<(), Refusal> {
-        let (row, settings) = (taken.row.clone(), self.settings()?);
+        let (row, settings) = (taken.row.clone(), self.settings());
         let (id, current) = (&row.permaflow_id, row.running()?);
         match &current.refreshing {
             Refreshing::Due(using) => {
@@ -180,7 +181,7 @@ impl Refreshes for Flows {
 
     fn missed(&self, row: &Permaflow, refusal: Refusal) -> Result<(), Refusal> {
         self.change(&row.permaflow_id, |row| row.refreshing(Refreshing::Missed))?;
-        let Some(investigator) = self.settings()?.investigator_option else {
+        let Some(investigator) = self.settings().investigator_option else {
             return Err(refusal);
         };
         let failed = Part::RefreshFailed(RefreshFailed {
@@ -194,13 +195,9 @@ impl Refreshes for Flows {
 
 impl Calling for Flows {
     fn emit(&self, emission: Emission) -> Result<Outcome, Refusal> {
-        self.0
-            .translator
-            .emit(
-                &emission,
-                self.0.admission.deadline,
-                self.0.admission.frame_capacity,
-            )
+        TRANSLATOR
+            .ask::<Result<Outcome, Unobserved>>(&emission)
+            .flatten()
             .map_err(Refusal::Unobserved)
     }
 
@@ -233,7 +230,7 @@ impl Calling for Flows {
         let current = row.running()?;
         self.made(Emission::Prompt(Prompt {
             pane_id: current.pane_id.clone(),
-            target: self.settings()?.chosen(&current.model)?.target.clone(),
+            target: self.settings().chosen(&current.model)?.target.clone(),
             reaching: by,
             part_vector: parts,
         }))
@@ -249,7 +246,7 @@ impl Calling for Flows {
     }
 
     fn end(&self, of: &Taken) -> Result<FlowId, Refusal> {
-        let (current, settings) = (of.row.running()?, self.settings()?);
+        let (current, settings) = (of.row.running()?, self.settings());
         self.close(current)?;
         self.change(&of.row.permaflow_id, |row| {
             row.end(&settings.previous_flows_kept)

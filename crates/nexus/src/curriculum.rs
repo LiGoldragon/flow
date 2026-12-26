@@ -1,13 +1,13 @@
 //! Curriculum, a Nexus as this one is, called on its socket, in signal: it
 //! composes a permaflow's two prompts from its modules.
 
+use std::error::Error;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use datom_codec::OpenEnum;
 use meta_signal_flow::Settings;
 use nexus::Unobserved;
-use nexus_exchange::ExchangeError;
 use nexus_querying::{ExchangeFollowing, Patience, Querying, QueryingConnection};
 use signal::{ContractDigest, FrameCapacity, Greeting};
 use signal_curriculum_nexus::{
@@ -58,11 +58,11 @@ impl Greeting for Call {
 
 /// One call on Curriculum's socket, with the answer it has.
 trait Asking {
-    fn asked(&self, call: Call) -> Result<Option<Output>, ExchangeError>;
+    fn asked(&self, call: Call) -> Result<Option<Output>, Box<dyn Error>>;
 }
 
 impl Asking for Settings {
-    fn asked(&self, call: Call) -> Result<Option<Output>, ExchangeError> {
+    fn asked(&self, call: Call) -> Result<Option<Output>, Box<dyn Error>> {
         let timeout = self.curriculum.call_timeout.0;
         let bound = Duration::from_millis(u64::try_from(timeout).unwrap_or_default());
         let mut connection = QueryingConnection::<Call, Output>::greeted(
@@ -74,7 +74,7 @@ impl Asking for Settings {
         let mut answer = None;
         connection.follow(|output| {
             answer = Some(output);
-            Ok::<_, ExchangeError>(())
+            Ok::<_, Box<dyn Error>>(())
         })?;
         Ok(answer)
     }

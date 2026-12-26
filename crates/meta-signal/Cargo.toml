@@ -18,6 +18,7 @@ rkyv.workspace = true
 signal.workspace = true
 signal-curriculum-nexus.workspace = true
 signal-flow.workspace = true
+translator-contract.workspace = true
 
 [lints]
 workspace = true

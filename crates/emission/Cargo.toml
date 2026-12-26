@@ -11,7 +11,7 @@ description = "What the Flow Nexus wants done in the world, and how each ended"
 # Making the calls is the translator's alone, under `emit`.
 [features]
 datom = ["dep:datom-codec", "dep:protos", "signal/datom", "signal-curriculum-nexus/datom", "signal-flow/datom", "meta-signal-flow/datom"]
-emit = ["datom", "dep:nexus", "dep:rustix", "dep:serde_json", "dep:translator-contract"]
+emit = ["datom", "dep:nexus", "dep:rustix", "dep:serde_json", "dep:translator", "dep:translator-contract"]
 
 [dependencies]
 datom-codec = { workspace = true, optional = true }
@@ -24,6 +24,7 @@ serde_json = { workspace = true, optional = true }
 signal.workspace = true
 signal-curriculum-nexus.workspace = true
 signal-flow.workspace = true
+translator = { workspace = true, optional = true }
 translator-contract = { workspace = true, optional = true }
 
 [lints]

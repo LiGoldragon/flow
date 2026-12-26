@@ -4,11 +4,12 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, from_str, json};
 use signal_flow::{Effort, FlowId, Refusal, SessionId};
+use translator::Worded;
 
+use crate::Open;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
 use crate::tuned::Declared;
 use crate::tuning::{Effect, FlagName, Harness, Held, JsonText, Tuning, Value as Carried};
-use crate::{Open, Written};
 
 /// The variables of a flow's pane, and the arguments of its harness.
 pub struct Start {
@@ -99,7 +100,7 @@ impl Declaring for Open {
         let mut words = Vec::new();
         for word in opening.iter().chain(&harness.word_vector) {
             let value = match (&word.value, &self.effort) {
-                (Carried::Title, _) => self.address.written(),
+                (Carried::Title, _) => self.address.word(),
                 (Carried::SystemPromptFile, _) => prompt.clone(),
                 (Carried::Session, _) => session.0.clone(),
                 (Carried::ModelName, _) => self.model_id.0.clone(),
@@ -128,7 +129,7 @@ impl Holding for Tuning {
             Held::Hooks(hooks) => {
                 let mut events = BTreeMap::<&str, Vec<Value>>::new();
                 for hook in hooks {
-                    let told = hook.told.written().replace('\'', r"'\''");
+                    let told = hook.told.word().replace('\'', r"'\''");
                     let command = format!("{} '{told}'", self.hook_program.0);
                     let mut called =
                         json!({ "hooks": [{ "type": "command", "command": command }] });
@@ -142,7 +143,7 @@ impl Holding for Tuning {
             Held::Server(further) => {
                 let mut server = read(further)?;
                 server["command"] = json!(self.tool.tool_program.0);
-                server["args"] = json!([self.tool.written()]);
+                server["args"] = json!([self.tool.word()]);
                 json!({ &self.tool.tool_name.0: server })
             }
         })

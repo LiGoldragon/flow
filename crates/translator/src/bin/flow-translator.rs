@@ -1,22 +1,63 @@
-use flow_emission::{OWN, Own};
-use flow_translator::{FlowTranslator, FlowTuning, Tunable};
-use nexus_exchange::{MemoryPlacing, Named, SocketPaths};
-use nexus_serving::{OwnedListener, SocketBinding};
-use signal_flow::FlowNexus;
-use translator_serving::{BootstrapReading, TranslatorBootstrap, TranslatorServing};
+//! The translator, beside the Nexus.
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let bootstrap = TranslatorBootstrap::read_standard_input()?;
-    let own = OWN.get_or_init(|| Own {
-        tuning: bootstrap.place.memory_path(FlowTuning::name()),
-        socket: SocketPaths::<FlowNexus>::from(&bootstrap.place).translator,
-    });
-    let socket = SocketPaths::<FlowTuning>::from(&bootstrap.place).translator;
-    let tuning = OwnedListener::bind(socket)?;
-    std::thread::spawn(move || {
-        let ended = tuning.listener().serve(own);
-        eprintln!("{ended:?}");
-        std::process::exit(1);
-    });
-    match TranslatorServing::serve(FlowTranslator, bootstrap)? {}
+use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
+
+use flow_emission::tuning::Tuning;
+use flow_emission::{Emission, FLOW_ID};
+use rustix::net::sockopt::socket_peercred;
+use signal_flow::{Call, FlowId, Input, Output};
+use translator::{Translating, Worded};
+use translator_contract::{
+    Dialing, NEXUS, NEXUS_META, PROGRAMS, Resting, Serving, TRANSLATOR, TRANSLATOR_META, TUNING,
+};
+
+fn main() -> io::Result<()> {
+    PROGRAMS.read::<Tuning>()?;
+    TUNING.serve(|stream| stream.tune::<Tuning>())?;
+    TRANSLATOR_META.serve(|stream| {
+        stream.carry::<meta_signal_flow::Input, meta_signal_flow::Output>(&NEXUS_META)
+    })?;
+    TRANSLATOR
+        .serve(|stream| match stream.brings_signal()? {
+            true => stream.emit::<Emission>(),
+            false => stream.call(),
+        })?
+        .join()
+        .map_err(|_| io::Error::other("translator"))
+}
+
+trait Calling {
+    /// The flow this comes from, as its environment names it.
+    fn flow(&self) -> Option<FlowId>;
+
+    /// Carries an input, with the flow it is from.
+    fn call(self) -> io::Result<()>;
+}
+
+impl Calling for UnixStream {
+    fn flow(&self) -> Option<FlowId> {
+        let process = socket_peercred(self).ok()?.pid.as_raw_nonzero();
+        let environment = std::fs::read(format!("/proc/{process}/environ")).ok()?;
+        environment.split(|byte| *byte == 0).find_map(|variable| {
+            let (name, value) = std::str::from_utf8(variable).ok()?.split_once('=')?;
+            (name == FLOW_ID).then(|| FlowId(value.to_owned()))
+        })
+    }
+
+    fn call(mut self) -> io::Result<()> {
+        let flow_id_option = self.flow();
+        let mut text = String::new();
+        self.read_to_string(&mut text)?;
+        let answer = match Input::read(&text) {
+            Ok(input) => NEXUS
+                .ask::<Output>(&Call {
+                    flow_id_option,
+                    input,
+                })
+                .map_or_else(|unobserved| unobserved.word(), |output| output.word()),
+            Err(error) => error.word(),
+        };
+        self.write_all(answer.as_bytes())
+    }
 }

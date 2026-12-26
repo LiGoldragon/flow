@@ -1,6 +1,6 @@
 //! What the Flow Nexus remembers, in its one Matrix file.
 
-use std::{error::Error, path::Path};
+use std::io;
 
 use matrix_engine::{
     Assertion, Engine, EngineOpen, EngineRecord, EngineStoredRecord, FamilyName, MatrixUpgrades,
@@ -21,7 +21,7 @@ use crate::index::Drawing;
 #[path = "generated/matrix.rs"]
 mod generated;
 
-pub use generated::{Due, Kept, Moment, Row};
+pub use generated::{Due, Moment, Row};
 
 #[path = "upgrade.rs"]
 mod upgrade;
@@ -32,8 +32,10 @@ pub struct Matrix {
     engine: Engine,
     rows: TableReference<Row>,
     due: TableReference<Due>,
-    kept: TableReference<Kept>,
 }
+
+/// Its file, in the Nexus's place.
+const FILE: &str = "flow.memory";
 
 /// A record in a table of its own.
 pub trait Tabled:
@@ -60,10 +62,6 @@ pub trait Tabled:
         )
     }
 }
-
-/// The settings are one record, under this id; every other record is under its
-/// own.
-pub const SETTINGS: Id = Id(0);
 
 trait Keyed {
     fn key(&self) -> RecordKey;
@@ -105,24 +103,9 @@ impl Tabled for Due {
     }
 }
 
-impl EngineRecord for Kept {
-    fn record_key(&self) -> RecordKey {
-        SETTINGS.key()
-    }
-}
-
-impl Tabled for Kept {
-    const TABLE: &'static str = "configuration";
-    const FORMAT: &'static str = "configuration 1";
-
-    fn table(matrix: &Matrix) -> TableReference<Self> {
-        matrix.kept
-    }
-}
-
 /// What is done with a Matrix.
 pub trait Remembering: Sized {
-    fn open(path: &Path) -> Result<Self, Box<dyn Error>>;
+    fn open() -> io::Result<Self>;
 
     fn every<Record: Tabled>(&self) -> Result<Vec<Record>, Refusal>;
 
@@ -146,18 +129,19 @@ pub trait Remembering: Sized {
 }
 
 impl Remembering for Matrix {
-    fn open(path: &Path) -> Result<Self, Box<dyn Error>> {
+    fn open() -> io::Result<Self> {
         let rows = Row::descriptor().with_predecessor::<generated::OldRow>();
         let mut engine = Engine::open(
-            EngineOpen::new(path, SchemaVersion::new(1))
+            EngineOpen::new(FILE, SchemaVersion::new(1))
                 .with_family(&rows)
-                .with_family(&Due::descriptor())
-                .with_family(&Kept::descriptor()),
-        )?;
+                .with_family(&Due::descriptor()),
+        )
+        .map_err(io::Error::other)?;
         Ok(Self {
             rows: engine.upgrade_table(rows).carried()?,
-            due: engine.register_table(Due::descriptor())?,
-            kept: engine.register_table(Kept::descriptor())?,
+            due: engine
+                .register_table(Due::descriptor())
+                .map_err(io::Error::other)?,
             engine,
         })
     }

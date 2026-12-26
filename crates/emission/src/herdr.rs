@@ -73,7 +73,7 @@ impl Making for Open {
         tuning
             .directory
             .keep(&flow, &self.system_text)
-            .map_err(|error| Refusal::Herdr(error.to_string()))?;
+            .map_err(|error| Refusal::Unmade(error.to_string()))?;
         let workspace = json!({
             "cwd": self.root_option.as_ref().unwrap_or(&tuning.root).0,
             "label": self.address.written(),

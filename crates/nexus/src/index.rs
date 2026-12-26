@@ -86,24 +86,17 @@ impl Indexing for Flows {
     }
 
     fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal> {
-        if let By::Permaflow(id) = by {
-            return match self.matrix().one::<Row>(&id.0)? {
-                Some(Row(row)) => Ok(row),
-                None => Err(Refusal::UnknownPermaflow(id.clone())),
-            };
-        }
         let rows = self.matrix().every::<Row>()?;
         let found = rows.into_iter().find(|Row(row)| match by {
             By::Address(address) => row.address_option.as_ref() == Some(address),
             By::Permaflow(id) => row.permaflow_id == *id,
             By::Flow(flow) => row.flow() == Some(flow),
         });
-        match (found, by) {
-            (Some(Row(row)), _) => Ok(row),
-            (None, By::Address(address)) => Err(Refusal::UnknownAddress(address.clone())),
-            (None, By::Permaflow(id)) => Err(Refusal::UnknownPermaflow(id.clone())),
-            (None, By::Flow(flow)) => Err(Refusal::UnknownFlow(flow.clone())),
-        }
+        found.map(|Row(row)| row).ok_or_else(|| match by {
+            By::Address(address) => Refusal::UnknownAddress(address.clone()),
+            By::Permaflow(id) => Refusal::UnknownPermaflow(id.clone()),
+            By::Flow(flow) => Refusal::UnknownFlow(flow.clone()),
+        })
     }
 
     fn taken(&self, by: By<'_>) -> Result<Taken, Refusal> {

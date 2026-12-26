@@ -121,7 +121,7 @@ trait Holding {
 impl Holding for Tuning {
     fn held(&self, held: &Held) -> Result<Value, Refusal> {
         let read = |JsonText(text): &JsonText| -> Result<Value, Refusal> {
-            from_str(text).map_err(|error| Refusal::Herdr(error.to_string()))
+            from_str(text).map_err(|error| Refusal::Unmade(error.to_string()))
         };
         Ok(match held {
             Held::JsonText(text) => read(text)?,

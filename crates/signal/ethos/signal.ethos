@@ -170,6 +170,8 @@ Signal
   Tokens.Integer
   Event.[ Prompted.Option<Verbatim> Rested.Tokens ]
 
+  ; Unmade is what a flow's harness is started with, where it could not be
+  ; written.
   MatrixFault.[ Unread Unwritten ]
   Refusal.[
     Down.Address
@@ -190,6 +192,7 @@ Signal
     Untuned
     UnknownHarness.Target
     Unobserved
+    Unmade.String
     Herdr.String
     CurriculumRefusal
     CurriculumUnread.String

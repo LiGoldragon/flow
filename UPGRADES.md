@@ -37,6 +37,9 @@ one that asked for a handover. That is asked by the word HandoverRequest, and
 what the tool says of itself says what to do with it. The hooks Ended and
 Left are no more.
 
+The errors of what the translator makes for a flow, its files and the JSON of
+its tuning, are Unmade, no longer Herdr's.
+
 StartWith answers StartedWith, RefreshWith RefreshedWith, RenewWith
 RenewedWith: each the output of its own input.
 

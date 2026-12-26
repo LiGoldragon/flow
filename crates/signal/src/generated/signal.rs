@@ -698,6 +698,7 @@ pub enum Refusal {
     Untuned,
     UnknownHarness(signal_curriculum_nexus::Target),
     Unobserved(nexus::Unobserved),
+    Unmade(alloc::string::String),
     Herdr(alloc::string::String),
     CurriculumRefusal(signal_curriculum_nexus::Refusal),
     CurriculumUnread(alloc::string::String),
@@ -1001,7 +1002,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-5616372630556082731i64),
+    ::signal::ContractDigest(-2738561836788167330i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

@@ -41,13 +41,6 @@ pub struct Kept(pub meta_signal_flow::Settings);
 )]
 pub struct OldRow(pub OldPermaflow);
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct OldKept(pub OldSettings);
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -60,18 +53,15 @@ pub struct Moment(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum OldModuleKind {
-    Spirit,
-    Intent,
-    Vision,
-    Knowledge,
-    Inquiry,
-    Compensation,
-    Role,
-    Raw,
-    Notion,
-    State,
-    Rationale,
+pub enum OldHandoverState {
+    Unasked,
+    Asked,
+    Given,
+    AskAgain,
+    AskedAtSize,
+    GivenAtSize,
+    ReadyAtSize,
+    AskAgainAtSize,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -79,10 +69,12 @@ pub enum OldModuleKind {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct OldModuleReference {
-    pub old_module_kind: OldModuleKind,
-    pub module_subject: signal_curriculum_nexus::ModuleSubject,
-    pub reference_version: signal_curriculum_nexus::ReferenceVersion,
+pub enum OldActivity {
+    Working,
+    Mended,
+    Resting,
+    Left,
+    Waiting,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -90,21 +82,39 @@ pub struct OldModuleReference {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct OldModules(pub alloc::vec::Vec<OldModuleReference>);
+pub enum OldInvestigation {
+    Untold,
+    Told,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct OldBeforeAsk(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct OldConfiguration {
-    pub model_option: core::option::Option<signal_flow::Model>,
-    pub effort: signal_flow::Effort,
-    pub purpose_option: core::option::Option<signal_flow::Purpose>,
-    pub old_modules: OldModules,
-    pub features: signal_flow::Features,
-    pub root_option: core::option::Option<signal_flow::Root>,
+pub struct OldCurrent {
+    pub flow_id: signal_flow::FlowId,
+    pub session_id: signal_flow::SessionId,
+    pub pane_id: signal_flow::PaneId,
+    pub old_handover_state: OldHandoverState,
+    pub old_activity: OldActivity,
+    pub old_investigation: OldInvestigation,
+    pub old_before_ask: OldBeforeAsk,
 }
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct OldDraining(pub alloc::vec::Vec<OldCurrent>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -114,39 +124,10 @@ pub struct OldConfiguration {
 pub struct OldPermaflow {
     pub permaflow_id: signal_flow::PermaflowId,
     pub address_option: core::option::Option<signal_flow::Address>,
-    pub old_configuration: OldConfiguration,
+    pub configuration: signal_flow::Configuration,
     pub handover_option: core::option::Option<signal_flow::Handover>,
-    pub current_option: core::option::Option<signal_flow::Current>,
+    pub old_current_option: core::option::Option<OldCurrent>,
     pub previous_flows: signal_flow::PreviousFlows,
-    pub draining: signal_flow::Draining,
+    pub old_draining: OldDraining,
     pub pending: signal_flow::Pending,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct OldSystemKinds(pub alloc::vec::Vec<OldModuleKind>);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct OldSettings {
-    pub herdr: meta_signal_flow::Herdr,
-    pub curriculum: meta_signal_flow::Curriculum,
-    pub directory: meta_signal_flow::Directory,
-    pub root: signal_flow::Root,
-    pub outsider: meta_signal_flow::Outsider,
-    pub old_system_kinds: OldSystemKinds,
-    pub handover_request: meta_signal_flow::HandoverRequest,
-    pub go_on: meta_signal_flow::GoOn,
-    pub previous_flows_kept: meta_signal_flow::PreviousFlowsKept,
-    pub hook_program: meta_signal_flow::HookProgram,
-    pub tool: meta_signal_flow::Tool,
-    pub harness_vector: alloc::vec::Vec<meta_signal_flow::Harness>,
-    pub model_record_vector: alloc::vec::Vec<meta_signal_flow::ModelRecord>,
-    pub investigator_option: core::option::Option<meta_signal_flow::Investigator>,
 }

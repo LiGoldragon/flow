@@ -77,16 +77,6 @@ pub struct Opened {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Attend {
-    pub herdr: meta_signal_flow::Herdr,
-    pub pane_id: signal_flow::PaneId,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Part {
     UserText(signal_curriculum_nexus::UserText),
     Address(signal_flow::Address),
@@ -97,7 +87,6 @@ pub enum Part {
     Purpose(signal_flow::Purpose),
     Handover(signal_flow::Text),
     HandoverRequest(meta_signal_flow::HandoverRequest),
-    GoOn(meta_signal_flow::GoOn),
     RefreshFailed(RefreshFailed),
     Delivered(signal_flow::Delivered),
 }
@@ -152,7 +141,6 @@ pub struct ReadHandover(pub signal_flow::Path);
 pub enum Emission {
     Compose(Compose),
     Open(Open),
-    Attend(Attend),
     Prompt(Prompt),
     Close(Close),
     Note(signal_flow::Refusal),
@@ -167,7 +155,6 @@ pub enum Emission {
 pub enum Outcome {
     Composing(core::result::Result<Composed, signal_flow::Refusal>),
     Opening(core::result::Result<Opened, signal_flow::Refusal>),
-    Attending(core::result::Result<Ending, signal_flow::Refusal>),
     Prompting(core::result::Result<Ending, signal_flow::Refusal>),
     Closing(core::result::Result<Ending, signal_flow::Refusal>),
     Noted,
@@ -184,10 +171,6 @@ impl Emitted for Compose {
 #[rustfmt::skip]
 impl Emitted for Open {
     type Outcome = core::result::Result<Opened, signal_flow::Refusal>;
-}
-#[rustfmt::skip]
-impl Emitted for Attend {
-    type Outcome = core::result::Result<Ending, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
 impl Emitted for Prompt {

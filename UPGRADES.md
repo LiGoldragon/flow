@@ -1,3 +1,28 @@
+# Flow 1.6.0 — what could be taken out
+
+This opens the Matrix of Flow 1.5.0. Permaflows go from 5 to 6 as they are:
+one asked for its handover stays asked, one that gave it is due its refresh
+at its next turn's end. An old pane still ending its last turn is not carried
+over. The settings are not upgraded: give them again with Configure, before
+anything else.
+
+What is called is what happens, and the answer says it:
+
+- Nothing is opened by itself. A harness that is not there is opened again,
+  on the same conversation, by the next message to it or by HarnessReset.
+- Refresh, Start and Renew ask for no handover. Where none is kept they
+  answer NoHandover, and nothing else happens.
+- Refresh of a flow in a turn answers RefreshDue with that flow's ID, and is
+  done when the turn ends. Renew does not wait for it.
+- The old pane is closed as soon as the next flow has taken its first prompt.
+- A flow at its size is asked for its handover, and the next one starts at the
+  end of that turn. Where it gave none it runs on, and the investigator is
+  told once.
+
+The settings lose the text for a fallen harness. The hooks Ended and Left are
+no more, and the harness settings that name them have to lose them with this.
+
+
 # Flow 1.5.0 — Curriculum turnover
 
 This opens the Matrix of Flow 1.4.3 after its handover release has run. It

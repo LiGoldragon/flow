@@ -9,8 +9,7 @@ use signal_flow::{Event, Report_Data, SessionId, Tokens, Verbatim};
 use crate::read::Read;
 
 pub trait Telling {
-    /// What the Nexus is told: nothing of a turn that goes on, with a prompt
-    /// the harness took meanwhile.
+    /// What the Nexus is told.
     fn report(&self, told: &Told) -> Option<Report_Data>;
 }
 
@@ -25,21 +24,9 @@ impl Telling for Value {
                     .as_str()
                     .and_then(|path| std::fs::read_to_string(path).ok())
                     .unwrap_or_default();
-                let mut lines = transcript.lines().rev();
-                let queue = lines
-                    .clone()
-                    .find(|line| line.contains(r#""queue-operation""#));
-                if queue.is_some_and(|line| line.contains(r#""enqueue""#)) {
-                    return None;
-                }
-                let size = Tokens(lines.find_map(Sizing::usage).unwrap_or_default());
-                match self["background_tasks"].as_array() {
-                    Some(running) if !running.is_empty() => Event::Waiting(size),
-                    _ => Event::Rested(size),
-                }
+                let size = transcript.lines().rev().find_map(Sizing::usage);
+                Event::Rested(Tokens(size.unwrap_or_default()))
             }
-            Told::Ended => Event::Ended,
-            Told::Left => Event::Left,
             Told::Reopened(_) => return None,
         };
         Some(Report_Data {

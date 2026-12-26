@@ -37,10 +37,9 @@ Signal
   ; the others.
   SystemKinds.⟦ ModuleKind ⟧
 
-  ; What a flow is asked when its handover is due, what it is told where it
-  ; fell at work, and how many of its previous flows a permaflow keeps.
+  ; What a flow is asked when its handover is due, and how many of its previous
+  ; flows a permaflow keeps.
   HandoverRequest.String
-  GoOn.String
   PreviousFlowsKept.Integer
 
   ; What a flow reaches the Nexus with. The hook is a program the harness calls
@@ -56,7 +55,7 @@ Signal
   Beginning.String
   Own.⟦ Beginning ⟧
   Around.⟦ Beginning ⟧
-  Told.[ Prompted.{ Own Around } Rested Ended Left Reopened.String ]
+  Told.[ Prompted.{ Own Around } Rested Reopened.String ]
   Hook.{ EventName Option< Matcher > Told }
   ToolProgram.String
   ToolName.String
@@ -119,7 +118,6 @@ Signal
     Outsider
     SystemKinds
     HandoverRequest
-    GoOn
     PreviousFlowsKept
     HookProgram
     Tool

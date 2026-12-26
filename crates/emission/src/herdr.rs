@@ -15,7 +15,7 @@ use translator_contract::Emittable;
 
 use crate::harness::Starting;
 use crate::link::Linking;
-use crate::{Attend, Close, Ending, Open, Opened, Prompt, Shown, Written};
+use crate::{Close, Ending, Open, Opened, Prompt, Shown, Written};
 
 /// An Open, and the translator's own socket, where the flow's link leads.
 pub struct Opener<'emission> {
@@ -95,27 +95,6 @@ impl Emittable for Opener<'_> {
         };
         let _ = close.emit();
         ended.map(refused)
-    }
-}
-
-/// Made for as long as the harness is there: Herdr waits for one status of it,
-/// then for any other, and says so when it ends.
-impl Emittable for Attend {
-    type Outcome = Result<Ending, Refusal>;
-
-    fn emit(&self) -> Result<Self::Outcome, Unobserved> {
-        let statuses = [
-            json!(["blocked"]),
-            json!(["idle", "working", "done", "unknown"]),
-        ];
-        for until in statuses.iter().cycle() {
-            let other = json!({ "target": self.pane_id.0, "until": until });
-            let ended = self.herdr.call("agent.wait", other, i64::MAX)?;
-            if !matches!(ended, Called::Made(_)) {
-                return Ok(ended.into());
-            }
-        }
-        Ok(Ok(Ending::Gone))
     }
 }
 

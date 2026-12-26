@@ -111,24 +111,6 @@ impl datom_codec::Keying for HandoverRequest {
     }
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct GoOn(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for GoOn {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -240,8 +222,6 @@ pub struct Prompted_Data {
 pub enum Told {
     Prompted(Prompted_Data),
     Rested,
-    Ended,
-    Left,
     Reopened(alloc::string::String),
 }
 #[rustfmt::skip]
@@ -701,7 +681,6 @@ pub struct Settings {
     pub outsider: Outsider,
     pub system_kinds: SystemKinds,
     pub handover_request: HandoverRequest,
-    pub go_on: GoOn,
     pub previous_flows_kept: PreviousFlowsKept,
     pub hook_program: HookProgram,
     pub tool: Tool,
@@ -791,7 +770,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(8898995058214267349i64),
+    ::signal::ContractDigest(-3759841556347403393i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

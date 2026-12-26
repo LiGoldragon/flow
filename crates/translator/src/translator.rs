@@ -68,7 +68,6 @@ impl EmissionAnswering for FlowTranslator {
                 let (open, socket) = (&open, &*self.socket);
                 Outcome::Opening(Opener { open, socket }.emit()?)
             }
-            Emission::Attend(attend) => Outcome::Attending(attend.emit()?),
             Emission::Prompt(prompt) => Outcome::Prompting(prompt.emit()?),
             Emission::Close(close) => Outcome::Closing(close.emit()?),
             Emission::ReadHandover(read) => Outcome::Reading(read.emit()?),

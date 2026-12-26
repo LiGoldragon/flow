@@ -9,7 +9,6 @@ mod index;
 mod launch;
 mod matrix;
 mod reminder;
-mod reopening;
 mod server;
 
 pub use server::Running;

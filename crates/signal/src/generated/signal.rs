@@ -547,28 +547,9 @@ impl datom_codec::Keying for PaneId {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum HandoverState {
-    Unasked,
-    Asked,
-    Given,
-    AskAgain,
-    AskedAtSize,
-    GivenAtSize,
-    ReadyAtSize,
-    AskAgainAtSize,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Activity {
     Working,
-    Mended,
     Resting,
-    Left,
-    Waiting,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -576,17 +557,22 @@ pub enum Activity {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum Investigation {
-    Untold,
-    Told,
+pub enum Using {
+    Kept,
+    Once(core::option::Option<Handover>),
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct BeforeAsk(pub i64);
+pub enum Refreshing {
+    Unasked,
+    Asked,
+    Missed,
+    Due(Using),
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -597,10 +583,8 @@ pub struct Current {
     pub flow_id: FlowId,
     pub session_id: SessionId,
     pub pane_id: PaneId,
-    pub handover_state: HandoverState,
     pub activity: Activity,
-    pub investigation: Investigation,
-    pub before_ask: BeforeAsk,
+    pub refreshing: Refreshing,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -625,13 +609,6 @@ pub struct PreviousFlows(pub alloc::vec::Vec<PreviousFlow>);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Draining(pub alloc::vec::Vec<Current>);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub struct Pending(pub alloc::vec::Vec<Delivered>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -646,7 +623,6 @@ pub struct Permaflow {
     pub handover_option: core::option::Option<Handover>,
     pub current_option: core::option::Option<Current>,
     pub previous_flows: PreviousFlows,
-    pub draining: Draining,
     pub pending: Pending,
 }
 #[rustfmt::skip]
@@ -685,9 +661,6 @@ pub struct Tokens(pub i64);
 pub enum Event {
     Prompted(core::option::Option<Verbatim>),
     Rested(Tokens),
-    Waiting(Tokens),
-    Ended,
-    Left,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -884,6 +857,7 @@ pub enum Output {
     Down(Address),
     NoHandover,
     NoHandoverFile(Path),
+    RefreshDue(FlowId),
     Refused(Refusal),
 }
 #[rustfmt::skip]
@@ -1024,7 +998,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(8063028397705147024i64),
+    ::signal::ContractDigest(981772267377034807i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

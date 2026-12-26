@@ -1,7 +1,6 @@
 ; What the Flow Nexus wants done in the world: a permaflow's two prompts
-; composed, a flow's harness opened in a pane of its own, attended until it
-; ends, and prompted, and the pane closed; and a refusal noted in the journal,
-; where nobody waits for it. Each emission is made by the translator, on
+; composed, a flow's harness opened in a pane of its own and prompted, and the
+; pane closed; and a refusal noted in the journal, where nobody waits for it. Each emission is made by the translator, on
 ; Curriculum or on Herdr, and has one outcome, in the same order.
 ;
 ; Open names the flow, unless it is given one to open again: the translator
@@ -11,11 +10,10 @@
 Emission
 [ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Text Path Delivered PaneId Current Modules Features Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
-  :meta_signal_flow:[ Curriculum Herdr Directory SystemKinds HandoverRequest GoOn HookProgram Tool Harness Before After ModelId ] ]
-[ Compose Open Attend Prompt Close Note.Refusal ReadHandover ]
+  :meta_signal_flow:[ Curriculum Herdr Directory SystemKinds HandoverRequest HookProgram Tool Harness Before After ModelId ] ]
+[ Compose Open Prompt Close Note.Refusal ReadHandover ]
 [ Composing.Result<Composed Refusal>
   Opening.Result<Opened Refusal>
-  Attending.Result<Ending Refusal>
   Prompting.Result<Ending Refusal>
   Closing.Result<Ending Refusal>
   Noted
@@ -29,8 +27,6 @@ Emission
   Open.{ Herdr Directory Root Address Option<Current> ModelId Effort Harness Features HookProgram Tool SystemText }
   Opened.{ FlowId SessionId PaneId }
 
-  Attend.{ Herdr PaneId }
-
   ; What a prompt is made of: datoms, and nothing between them. What is
   ; delivered goes by its own name, every other part by that of its type.
   Part.[
@@ -43,7 +39,6 @@ Emission
     Purpose
     Handover.Text
     HandoverRequest
-    GoOn
     RefreshFailed
     Delivered ]
   RefreshFailed.{ Address Refusal }

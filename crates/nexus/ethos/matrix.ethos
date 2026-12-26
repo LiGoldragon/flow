@@ -1,37 +1,20 @@
-; What the Flow Nexus remembers, and the stored forms of the preceding release.
+; What the Flow Nexus remembers, and the stored form of the preceding release.
 Matrix
-[ :signal_flow:[ Permaflow PermaflowId Address Handover Current PreviousFlows Draining Pending
-                 Model Effort Purpose Features Root RequestId ]
-  :meta_signal_flow:[ Settings Herdr Curriculum Directory Outsider HandoverRequest GoOn
-                      PreviousFlowsKept HookProgram Tool Harness ModelRecord Investigator ]
-  :signal_curriculum_nexus:[ ModuleSubject ReferenceVersion ] ]
+[ :signal_flow:[ PermaflowId Address Configuration Handover FlowId SessionId PaneId PreviousFlows Pending
+                 Permaflow RequestId ]
+  :meta_signal_flow:[ Settings ] ]
 [ Row.Permaflow
   Due.{ RequestId Address Moment String }
   Kept.Settings
-  OldRow.OldPermaflow
-  OldKept.OldSettings ]
+  OldRow.OldPermaflow ]
 []
 []
 [ Moment.Integer
-  OldModuleKind.[ Spirit Intent Vision Knowledge Inquiry Compensation Role Raw Notion State Rationale ]
-  OldModuleReference.{ OldModuleKind ModuleSubject ReferenceVersion }
-  OldModules.⟦ OldModuleReference ⟧
-  OldConfiguration.{ Option<Model> Effort Option<Purpose> OldModules Features Option<Root> }
-  OldPermaflow.{ PermaflowId Option<Address> OldConfiguration Option<Handover> Option<Current>
-                 PreviousFlows Draining Pending }
-  OldSystemKinds.⟦ OldModuleKind ⟧
-  OldSettings.{
-    Herdr
-    Curriculum
-    Directory
-    Root
-    Outsider
-    OldSystemKinds
-    HandoverRequest
-    GoOn
-    PreviousFlowsKept
-    HookProgram
-    Tool
-    ⟦ Harness ⟧
-    ⟦ ModelRecord ⟧
-    Option<Investigator> } ]
+  OldHandoverState.[ Unasked Asked Given AskAgain AskedAtSize GivenAtSize ReadyAtSize AskAgainAtSize ]
+  OldActivity.[ Working Mended Resting Left Waiting ]
+  OldInvestigation.[ Untold Told ]
+  OldBeforeAsk.Integer
+  OldCurrent.{ FlowId SessionId PaneId OldHandoverState OldActivity OldInvestigation OldBeforeAsk }
+  OldDraining.⟦ OldCurrent ⟧
+  OldPermaflow.{ PermaflowId Option<Address> Configuration Option<Handover> Option<OldCurrent>
+                 PreviousFlows OldDraining Pending } ]

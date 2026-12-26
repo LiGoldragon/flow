@@ -81,7 +81,7 @@ impl EngineRecord for Row {
 
 impl Tabled for Row {
     const TABLE: &'static str = "permaflows";
-    const FORMAT: &'static str = "permaflows 5";
+    const FORMAT: &'static str = "permaflows 6";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.rows
@@ -110,8 +110,8 @@ impl EngineRecord for Kept {
 }
 
 impl Tabled for Kept {
-    const TABLE: &'static str = "settings";
-    const FORMAT: &'static str = "settings 5";
+    const TABLE: &'static str = "configuration";
+    const FORMAT: &'static str = "configuration 1";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.kept
@@ -136,17 +136,16 @@ pub trait Remembering: Sized {
 impl Remembering for Matrix {
     fn open(path: &Path) -> Result<Self, Box<dyn Error>> {
         let rows = Row::descriptor().with_predecessor::<generated::OldRow>();
-        let kept = Kept::descriptor().with_predecessor::<generated::OldKept>();
         let mut engine = Engine::open(
             EngineOpen::new(path, SchemaVersion::new(1))
                 .with_family(&rows)
                 .with_family(&Due::descriptor())
-                .with_family(&kept),
+                .with_family(&Kept::descriptor()),
         )?;
         Ok(Self {
             rows: engine.upgrade_table(rows).carried()?,
             due: engine.register_table(Due::descriptor())?,
-            kept: engine.upgrade_table(kept).carried()?,
+            kept: engine.register_table(Kept::descriptor())?,
             engine,
         })
     }

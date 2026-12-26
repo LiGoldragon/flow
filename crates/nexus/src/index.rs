@@ -9,9 +9,9 @@ use nexus_exchange::ValidAdmission;
 use nexus_serving::EmissionLane;
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, BeforeAsk, Configuration, Current, Delivered, Draining, Edit, Effort, Features,
-    FlowId, HandoverState, Message, Modules, Pending, Permaflow, PermaflowId, PreviousFlow,
-    PreviousFlows, Refusal, RequestId, Said,
+    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Handover, Message,
+    Modules, Pending, Permaflow, PermaflowId, PreviousFlow, PreviousFlows, Refreshing, Refusal,
+    RequestId, Said, Using,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 
@@ -98,11 +98,6 @@ impl Indexing for Flows {
             By::Flow(flow) => {
                 row.flow() == Some(flow)
                     || row
-                        .draining
-                        .0
-                        .iter()
-                        .any(|current| current.flow_id == *flow)
-                    || row
                         .previous_flows
                         .0
                         .iter()
@@ -151,7 +146,6 @@ impl Indexing for Flows {
             handover_option: None,
             current_option: None,
             previous_flows: PreviousFlows(Vec::new()),
-            draining: Draining(Vec::new()),
             pending: Pending(Vec::new()),
         }))?;
         Ok(id)
@@ -205,13 +199,11 @@ pub trait Continuing {
     /// What has been read is pending no more: the open requests are.
     fn settle(&mut self);
 
-    /// The pending deliveries through the ask are kept for a plain Refresh
-    /// until the flow gives a fresh handover.
-    fn mark_ask(&mut self, state: HandoverState);
+    /// The running flow gives its handover, in the place of the one before. It
+    /// covers what was read until now; a refresh it was asked for is due.
+    fn keep(&mut self, handover: Handover);
 
-    /// The new handover covers the deliveries through the ask, not those
-    /// that reached the flow afterwards.
-    fn settle_at_ask(&mut self);
+    fn refreshing(&mut self, refreshing: Refreshing);
 
     /// The request of this id is open no more.
     fn answer(&mut self, id: &RequestId);
@@ -249,36 +241,24 @@ impl Continuing for Permaflow {
     }
 
     fn settle(&mut self) {
-        self.pending.0.retain(PendingDelivery::open_request);
-        if let Some(current) = &mut self.current_option {
-            current.before_ask = BeforeAsk(0);
+        self.pending
+            .0
+            .retain(|delivered| matches!(delivered, Delivered::Question(_) | Delivered::Task(_)));
+    }
+
+    fn keep(&mut self, handover: Handover) {
+        self.settle();
+        self.handover_option = Some(handover);
+        if let Some(current) = &mut self.current_option
+            && let Refreshing::Asked | Refreshing::Missed = current.refreshing
+        {
+            current.refreshing = Refreshing::Due(Using::Kept);
         }
     }
 
-    fn mark_ask(&mut self, state: HandoverState) {
+    fn refreshing(&mut self, refreshing: Refreshing) {
         if let Some(current) = &mut self.current_option {
-            // Closing a Question or Task does not move this boundary.
-            let before = self
-                .pending
-                .0
-                .iter()
-                .filter(|part| !part.open_request())
-                .count();
-            current.before_ask = BeforeAsk(before as i64);
-            current.handover_state = state;
-        }
-    }
-
-    fn settle_at_ask(&mut self) {
-        if let Some(current) = &mut self.current_option {
-            let mut earlier = std::mem::take(&mut current.before_ask.0);
-            self.pending.0.retain(|delivered| {
-                if delivered.open_request() || earlier == 0 {
-                    return true;
-                }
-                earlier -= 1;
-                false
-            });
+            current.refreshing = refreshing;
         }
     }
 
@@ -288,16 +268,6 @@ impl Continuing for Permaflow {
             Delivered::Task(task) => task.request_id != *id,
             _ => true,
         });
-    }
-}
-
-trait PendingDelivery {
-    fn open_request(&self) -> bool;
-}
-
-impl PendingDelivery for Delivered {
-    fn open_request(&self) -> bool {
-        matches!(self, Delivered::Question(_) | Delivered::Task(_))
     }
 }
 

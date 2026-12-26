@@ -557,6 +557,24 @@ pub struct Before(pub Keys);
 )]
 pub struct After(pub Keys);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct AgentStatus(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for AgentStatus {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -572,6 +590,7 @@ pub struct Harness {
     pub interrupting: Interrupting,
     pub before: Before,
     pub after: After,
+    pub agent_status_option: core::option::Option<AgentStatus>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -589,6 +608,6 @@ pub struct Tuning {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-6577313409321172032i64),
+    ::signal::ContractDigest(-5752387331829476456i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );

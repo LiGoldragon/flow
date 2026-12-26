@@ -89,7 +89,8 @@ impl Making for Open {
                     flow_id: opened.flow_id,
                 }
                 .make();
-                return Err(called.err().unwrap_or(Refusal::Down(self.address.clone())));
+                let gone = Refusal::Herdr(format!("{method}: the harness is gone"));
+                return Err(called.err().unwrap_or(gone));
             }
         }
         Ok(opened)
@@ -108,7 +109,12 @@ impl Making for Prompt {
         };
         let parts = self.part_vector.iter().map(|part| Ok(part.make()?.word()));
         let parts: Vec<String> = parts.collect::<Result<_, Refusal>>()?;
-        let prompt = json!({ "target": self.pane_id.0, "text": parts.join("\n\n") });
+        let begun = harness.agent_status_option.as_ref();
+        let prompt = json!({
+            "target": self.pane_id.0,
+            "text": parts.join("\n\n"),
+            "wait": begun.map(|begun| json!({ "until": [begun.0] })),
+        });
         let before = [interrupting, &harness.before.0.0].concat();
         if herdr.press(&self.pane_id, &before)?.is_none() {
             return Ok(Ending::Gone);
@@ -162,6 +168,7 @@ impl Calling for Herdr {
         };
         match error["code"].as_str().unwrap_or_default() {
             "agent_not_running" => Ok(None),
+            "agent_prompt_stalled" => Err(Refusal::Unbegun),
             code if code.ends_with("_not_found") => Ok(None),
             _ => Err(Refusal::Herdr(
                 error["message"].as_str().unwrap_or_default().to_owned(),

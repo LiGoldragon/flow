@@ -188,6 +188,7 @@ Signal
     NoHandoverFile.Path
     Running.Address
     Starting.Address
+    Unbegun
     UnknownHarness.Target
     Unobserved
     Unmade.String

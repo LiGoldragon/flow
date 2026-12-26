@@ -45,7 +45,7 @@ What is called is what happens, and the answer says it:
 
 The Nexus calls Curriculum itself, in signal, with the words of an address as
 they are: an added word begins with a small letter, so it needs a Curriculum
-that takes one: 0.8.5.
+that takes one: 0.8.5, or what follows it.
 
 The settings are two. The Nexus has what it decides by: Curriculum, the
 models, how many flows are kept, and how long a reminder that could not be
@@ -58,6 +58,15 @@ Two texts are gone from the settings: the one for a fallen harness, and the
 one that asked for a handover. That is asked by the word HandoverRequest, and
 what the tool says of itself says what to do with it. The hooks Ended and
 Left are no more.
+
+What a harness does not begin is an error, Unbegun: it was still coming up, or
+he had a menu open. For a first prompt the next flow is closed again and the
+running one stays; a message is not kept; nothing is tried again. The translator
+asks Herdr to wait until the harness has the AgentStatus of the settings: for
+Claude `working`, for Codex none, where Herdr does not see it.
+
+What reaches a flow after it was asked for its handover, or in the turn its
+refresh waits for, is given to the next one.
 
 The errors of what the translator makes for a flow, its files and the JSON of
 its tuning, are Unmade, no longer Herdr's.
@@ -75,8 +84,8 @@ prompted with it. Where it is not there the next flow is closed again, the
 running one stays, and the answer is NoHandoverFile. A flow now reads its
 handover as `Handover.Text.«…»`.
 
-A reminder that falls due while the Nexus or Herdr is down is given once both
-are up. It ends with the Done of its own Task alone; a Task from no flow has
+A reminder that falls due while the Nexus or Herdr is down, or its harness does
+not come up, is given once they are. It ends with the Done of its own Task alone; a Task from no flow has
 none, since nobody can answer it.
 
 A line of the journal says whose it is, what was not done, and why:

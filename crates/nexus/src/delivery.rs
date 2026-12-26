@@ -126,10 +126,8 @@ impl Delivering for Flows {
                     Event::Rested(_) => Activity::Resting,
                 };
             }
-            match &report.event {
-                Event::Prompted(typed) => row.pending.0.extend(typed.clone().map(Delivered::Typed)),
-                Event::Rested(_) if row.handover_option.is_none() => row.settle(),
-                Event::Rested(_) => {}
+            if let Event::Prompted(typed) = &report.event {
+                row.pending.0.extend(typed.clone().map(Delivered::Typed));
             }
             row.clone()
         })?;
@@ -143,7 +141,8 @@ impl Delivering for Flows {
 /// The refresh a flow comes to by itself.
 trait Refreshes {
     /// A turn is over: the refresh that is due is done, one asked for and not
-    /// given is missed, and a flow at its size is asked for its handover.
+    /// given is missed, and a flow at its size is asked for its handover. What
+    /// has been read is settled as it is asked, or where nothing is kept.
     fn rested(&self, taken: Taken, tokens: Tokens) -> Result<(), Refusal>;
 
     /// The flow runs on, and the investigator is told, or the journal where
@@ -169,8 +168,12 @@ impl Refreshes for Flows {
             }
             Refreshing::Unasked if tokens >= settings.chosen(&current.model)?.refresh_size.0 => {
                 self.reach(&taken, vec![Part::HandoverRequest], Reaching::Sending)?;
-                self.change(id, |row| row.refreshing(Refreshing::Asked))
+                self.change(id, |row| {
+                    row.settle();
+                    row.refreshing(Refreshing::Asked)
+                })
             }
+            _ if row.handover_option.is_none() => self.change(id, Permaflow::settle),
             Refreshing::Unasked | Refreshing::Missed => Ok(()),
         }
     }

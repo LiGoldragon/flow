@@ -58,8 +58,8 @@ trait Waiting {
     /// be.
     fn wait(&self, due: Due);
 
-    /// Takes the reminder away once it is given, or where there is nobody to
-    /// give it to.
+    /// Takes the reminder away once it is given, or not begun, or where there
+    /// is nobody to give it to.
     fn give(&self, due: &Due) -> Result<(), Refusal>;
 }
 
@@ -97,7 +97,9 @@ impl Waiting for Flows {
             string: due.string.clone(),
         });
         let given = self.deliver(By::Address(&due.address), vec![reminder], Reaching::Sending);
-        if let Ok(()) | Err(Refusal::Down(_) | Refusal::UnknownAddress(_)) = given {
+        if let Ok(()) | Err(Refusal::Down(_) | Refusal::Unbegun | Refusal::UnknownAddress(_)) =
+            given
+        {
             self.matrix().take::<Due>(&id.0)?;
         }
         given

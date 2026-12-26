@@ -24,7 +24,7 @@ pub trait Linking {
 
     fn keep(&self, flow: &FlowId, text: &SystemText) -> io::Result<()>;
 
-    /// Takes away what the flow had.
+    /// Takes away what the flow had, where it is still there.
     fn clear(&self, flow: &FlowId);
 }
 
@@ -45,9 +45,7 @@ impl Linking for Directory {
 
     fn clear(&self, flow: &FlowId) {
         for file in [self.socket_link(flow), self.system_prompt(flow)] {
-            if let Err(error) = fs::remove_file(&file) {
-                eprintln!("{}: {error}", file.display());
-            }
+            let _ = fs::remove_file(file);
         }
     }
 }

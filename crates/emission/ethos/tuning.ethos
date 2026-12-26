@@ -42,7 +42,8 @@ Library
   ; every launch has, and what each feature a permaflow may name adds to it.
   ; Then its keys: those that interrupt it, those before every message, which
   ; set aside what the living has half typed, and those after it, which bring
-  ; that back.
+  ; that back. Where Herdr can see it, the AgentStatus a harness has once a
+  ; message has begun: one that does not come to it is Unbegun.
   ;
   ; A Word is a flag, then a prefix and the value as one argument; one whose
   ; effort is the harness's own is left out. Lists of one flag are given it
@@ -74,7 +75,8 @@ Library
   Interrupting.Keys
   Before.Keys
   After.Keys
-  Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Interrupting Before After }
+  AgentStatus.String
+  Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Interrupting Before After Option< AgentStatus > }
 
   ; The Root is where a flow works, where its permaflow names none.
   Tuning.{

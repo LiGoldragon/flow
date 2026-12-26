@@ -204,7 +204,8 @@ pub trait Continuing {
     fn settle(&mut self);
 
     /// The running flow gives its handover, in the place of the one before. It
-    /// covers what was read until now; a refresh it was asked for is due.
+    /// covers what was read until now, or until it was asked for: the refresh
+    /// is then due.
     fn keep(&mut self, handover: Handover);
 
     fn refreshing(&mut self, refreshing: Refreshing);
@@ -263,7 +264,10 @@ impl Continuing for Permaflow {
     }
 
     fn keep(&mut self, handover: Handover) {
-        self.settle();
+        let current = self.current_option.as_ref();
+        if current.is_none_or(|current| current.refreshing != Refreshing::Asked) {
+            self.settle();
+        }
         self.handover_option = Some(handover);
         if let Some(current) = &mut self.current_option
             && let Refreshing::Asked | Refreshing::Missed = current.refreshing

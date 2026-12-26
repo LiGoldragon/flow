@@ -1,9 +1,10 @@
-; What the Flow Nexus remembers: the index, one row for each permaflow under
-; its PermaflowId; each reminder until it is due, under its id; and what a
-; person set.
+; What the Flow Nexus remembers, and the stored forms of the preceding release.
 Matrix
-[ :signal_flow:[ Permaflow PermaflowId Configuration FlowId SessionId PaneId HandoverState Activity Pending Root RequestId Address ]
-  :meta_signal_flow:[ Settings Herdr Curriculum Directory Outsider SystemKinds HandoverRequest GoOn PreviousFlowsKept HookProgram Tool Harness ModelRecord ] ]
+[ :signal_flow:[ Permaflow PermaflowId Address Handover Current PreviousFlows Draining Pending
+                 Model Effort Purpose Features Root RequestId ]
+  :meta_signal_flow:[ Settings Herdr Curriculum Directory Outsider HandoverRequest GoOn
+                      PreviousFlowsKept HookProgram Tool Harness ModelRecord Investigator ]
+  :signal_curriculum_nexus:[ ModuleSubject ReferenceVersion ] ]
 [ Row.Permaflow
   Due.{ RequestId Address Moment String }
   Kept.Settings
@@ -11,25 +12,26 @@ Matrix
   OldKept.OldSettings ]
 []
 []
-[ ; Seconds since the epoch.
-  Moment.Integer
-
-  ; Frozen stored shapes of 1.3.0.
-  OldHandover.String
-  OldFlows.⟦ FlowId ⟧
-  OldCurrent.{ FlowId SessionId PaneId HandoverState Activity }
-  OldPermaflow.{ PermaflowId Option<Address> Configuration Option<OldHandover> Option<OldCurrent> OldFlows Pending }
+[ Moment.Integer
+  OldModuleKind.[ Spirit Intent Vision Knowledge Inquiry Compensation Role Raw Notion State Rationale ]
+  OldModuleReference.{ OldModuleKind ModuleSubject ReferenceVersion }
+  OldModules.⟦ OldModuleReference ⟧
+  OldConfiguration.{ Option<Model> Effort Option<Purpose> OldModules Features Option<Root> }
+  OldPermaflow.{ PermaflowId Option<Address> OldConfiguration Option<Handover> Option<Current>
+                 PreviousFlows Draining Pending }
+  OldSystemKinds.⟦ OldModuleKind ⟧
   OldSettings.{
     Herdr
     Curriculum
     Directory
     Root
     Outsider
-    SystemKinds
+    OldSystemKinds
     HandoverRequest
     GoOn
     PreviousFlowsKept
     HookProgram
     Tool
     ⟦ Harness ⟧
-    ⟦ ModelRecord ⟧ } ]
+    ⟦ ModelRecord ⟧
+    Option<Investigator> } ]

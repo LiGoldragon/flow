@@ -1,4 +1,4 @@
-//! The formats of 1.3.0, and how their records carry forward.
+//! The formats of 1.4, and how their module kinds carry forward.
 
 use std::{convert::Infallible, error::Error, fmt};
 
@@ -6,30 +6,52 @@ use matrix_engine::{
     Decision, MatrixDefinition, MatrixVersion, SchemaHash, StorageFailure, TableReference,
     UpgradeFrom, UpgradeOutcome,
 };
-use meta_signal_flow::Settings;
-use signal_flow::{
-    BeforeAsk, Current, Draining, Handover, HandoverState, Investigation, Permaflow, PreviousFlow,
-    PreviousFlows, Text,
-};
+use meta_signal_flow::{Settings, SystemKinds};
+use signal_curriculum_nexus::{ModuleKind, ModuleReference};
+use signal_flow::{Configuration, Modules, Permaflow};
 
 use super::{
     Kept, Row, Tabled,
-    generated::{OldKept, OldRow},
+    generated::{OldKept, OldModuleKind, OldRow},
 };
+
+macro_rules! kinds_as_text {
+    ($($word:ident),+ $(,)?) => {
+        impl From<OldModuleKind> for ModuleKind {
+            fn from(before: OldModuleKind) -> Self {
+                Self(match before { $(OldModuleKind::$word => stringify!($word)),+ }.into())
+            }
+        }
+    };
+}
+
+kinds_as_text!(
+    Spirit,
+    Intent,
+    Vision,
+    Knowledge,
+    Inquiry,
+    Compensation,
+    Role,
+    Raw,
+    Notion,
+    State,
+    Rationale
+);
 
 impl MatrixDefinition for OldRow {
     fn matrix_version() -> MatrixVersion {
-        MatrixVersion::new(3)
+        MatrixVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("permaflows 3")
+        SchemaHash::for_label("permaflows 4")
     }
 }
 
 impl MatrixDefinition for Row {
     fn matrix_version() -> MatrixVersion {
-        MatrixVersion::new(4)
+        MatrixVersion::new(5)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -41,48 +63,33 @@ impl UpgradeFrom<OldRow> for Row {
     type Refusal = Infallible;
 
     fn upgrade_from(OldRow(old): OldRow) -> Decision<Self, Infallible> {
-        let mut previous_flows: Vec<PreviousFlow> = old
-            .old_flows
-            .0
-            .into_iter()
-            .map(|flow_id| PreviousFlow {
-                flow_id_option: Some(flow_id),
-                handover_option: None,
-            })
-            .collect();
-        let mut handover = old
-            .old_handover_option
-            .map(|old| Handover::Text(Text(old.0)));
-        let given = old
-            .old_current_option
-            .as_ref()
-            .is_some_and(|flow| flow.handover_state == HandoverState::Given);
-        if !given && let Some(handover) = handover.take() {
-            if let Some(previous) = previous_flows.first_mut() {
-                previous.handover_option = Some(handover);
-            } else {
-                previous_flows.push(PreviousFlow {
-                    flow_id_option: None,
-                    handover_option: Some(handover),
-                });
-            }
-        }
+        let selection = old.old_configuration;
         Decision::Ready(Self(Permaflow {
             permaflow_id: old.permaflow_id,
             address_option: old.address_option,
-            configuration: old.configuration,
-            handover_option: handover,
-            current_option: old.old_current_option.map(|flow| Current {
-                flow_id: flow.flow_id,
-                session_id: flow.session_id,
-                pane_id: flow.pane_id,
-                handover_state: flow.handover_state,
-                activity: flow.activity,
-                investigation: Investigation::Untold,
-                before_ask: BeforeAsk(0),
-            }),
-            previous_flows: PreviousFlows(previous_flows),
-            draining: Draining(Vec::new()),
+            configuration: Configuration {
+                model_option: selection.model_option,
+                effort: selection.effort,
+                purpose_option: selection.purpose_option,
+                modules: Modules(
+                    selection
+                        .old_modules
+                        .0
+                        .into_iter()
+                        .map(|reference| ModuleReference {
+                            module_kind: reference.old_module_kind.into(),
+                            module_subject: reference.module_subject,
+                            reference_version: reference.reference_version,
+                        })
+                        .collect(),
+                ),
+                features: selection.features,
+                root_option: selection.root_option,
+            },
+            handover_option: old.handover_option,
+            current_option: old.current_option,
+            previous_flows: old.previous_flows,
+            draining: old.draining,
             pending: old.pending,
         }))
     }
@@ -90,17 +97,17 @@ impl UpgradeFrom<OldRow> for Row {
 
 impl MatrixDefinition for OldKept {
     fn matrix_version() -> MatrixVersion {
-        MatrixVersion::new(3)
+        MatrixVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("settings 3")
+        SchemaHash::for_label("settings 4")
     }
 }
 
 impl MatrixDefinition for Kept {
     fn matrix_version() -> MatrixVersion {
-        MatrixVersion::new(4)
+        MatrixVersion::new(5)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -118,7 +125,7 @@ impl UpgradeFrom<OldKept> for Kept {
             directory: old.directory,
             root: old.root,
             outsider: old.outsider,
-            system_kinds: old.system_kinds,
+            system_kinds: SystemKinds(old.old_system_kinds.0.into_iter().map(Into::into).collect()),
             handover_request: old.handover_request,
             go_on: old.go_on,
             previous_flows_kept: old.previous_flows_kept,
@@ -126,7 +133,7 @@ impl UpgradeFrom<OldKept> for Kept {
             tool: old.tool,
             harness_vector: old.harness_vector,
             model_record_vector: old.model_record_vector,
-            investigator_option: None,
+            investigator_option: old.investigator_option,
         }))
     }
 }

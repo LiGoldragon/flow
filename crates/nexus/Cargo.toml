@@ -21,6 +21,7 @@ rustix.workspace = true
 shared-translator.workspace = true
 signal.workspace = true
 signal-flow.workspace = true
+signal-curriculum-nexus.workspace = true
 tokio.workspace = true
 
 [lints]

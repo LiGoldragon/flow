@@ -8,23 +8,22 @@ use datom_codec::OpenEnum;
 use nexus::Unobserved;
 use nexus_exchange::ExchangeError;
 use nexus_querying::{ExchangeFollowing, Patience, Querying, QueryingConnection};
-use signal::{ContractDigest, FrameCapacity, Greeting, Handshake};
+use signal::{ContractDigest, FrameCapacity, Greeting};
 use signal_curriculum_nexus::{
-    CallerFaculty, ETHOS, FacultyDomain, FacultyRole, Input, Output, StartupSelection,
-    SystemModules, UserModules,
+    CallerFaculty, FacultyDomain, FacultyRole, Input, Output, StartupSelection, SystemModules,
+    UserModules,
 };
 use signal_flow::Refusal;
 use translator_contract::Emittable;
 
 use crate::{Compose, Composed};
 
-/// Curriculum's own input. The Curriculum that runs names its contract by the
-/// digest of its text, and is greeted by it.
+/// Curriculum’s own input, with the generated greeting of its paired release.
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 struct Call(Input);
 
 impl Greeting for Call {
-    const GREETING: ContractDigest = Handshake::of_source(ETHOS).contract_digest;
+    const GREETING: ContractDigest = <Input as Greeting>::GREETING;
 }
 
 impl Emittable for Compose {

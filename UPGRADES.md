@@ -45,7 +45,8 @@ RenewedWith: each the output of its own input.
 
 A flow keeps the model it was started with: an edited model is the next
 flow's. SendFlow finds the flow that runs, and none that ended: UnknownFlow.
-HarnessReset closes the old pane once it has all that opens the next.
+HarnessReset closes the old pane once it has all that opens the next. A
+handover kept while the next flow starts is the one it is given.
 
 A reminder that falls due while the Nexus or Herdr is down is given once both
 are up. It ends with the Done of its own Task alone; a Task from no flow has

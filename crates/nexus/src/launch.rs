@@ -49,10 +49,9 @@ impl Launching for Flows {
         if row.flow() != after {
             return Err(Refusal::Running(address.clone()));
         }
-        let handover = self.handover(&row, using)?;
+        self.handover(&row, using)?;
         let (next, told) = self.open(&row, None)?;
-        let parts = handover.map(Part::Handover).into_iter().chain(told);
-        let replaced = self.replace(id, after, &next, parts.collect());
+        let replaced = self.replace(id, after, using, &next, told);
         if replaced.is_err() {
             let undone = Undone::Closing(next.pane_id.clone());
             self.note(address, undone, self.close(&next));
@@ -106,15 +105,16 @@ trait Opening {
         again: Option<&Current>,
     ) -> Result<(Current, Vec<Part>), Refusal>;
 
-    /// Gives the next flow its first prompt: the handover, what it is told of
-    /// itself, its purpose and all that is pending. Only after this succeeds
-    /// is the preceding flow closed.
+    /// Gives the next flow its first prompt: the handover as it is by now,
+    /// what it is told of itself, its purpose and all that is pending. Only
+    /// after this succeeds is the preceding flow closed.
     fn replace(
         &self,
         id: &PermaflowId,
         after: Option<&FlowId>,
+        using: &Using,
         next: &Current,
-        parts: Vec<Part>,
+        told: Vec<Part>,
     ) -> Result<(), Refusal>;
 }
 
@@ -179,8 +179,9 @@ impl Opening for Flows {
         &self,
         id: &PermaflowId,
         after: Option<&FlowId>,
+        using: &Using,
         next: &Current,
-        mut parts: Vec<Part>,
+        told: Vec<Part>,
     ) -> Result<(), Refusal> {
         let taken = self.taken(By::Permaflow(id))?;
         let before = &taken.row;
@@ -189,6 +190,8 @@ impl Opening for Flows {
         if before.flow() != after {
             return down;
         }
+        let handover = self.handover(before, using)?.map(Part::Handover);
+        let mut parts: Vec<Part> = handover.into_iter().chain(told).collect();
         let purpose = before.configuration.purpose_option.clone();
         parts.extend(purpose.map(Part::Purpose));
         parts.extend(before.pending.0.iter().cloned().map(Part::Delivered));

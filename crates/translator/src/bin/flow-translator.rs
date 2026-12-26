@@ -1,8 +1,8 @@
 use flow_emission::{OWN, Own};
 use flow_translator::{FlowTranslator, FlowTuning, Tunable};
 use nexus_exchange::{MemoryPlacing, Named, SocketPaths};
+use nexus_serving::{OwnedListener, SocketBinding};
 use signal_flow::FlowNexus;
-use std::os::unix::net::UnixListener;
 use translator_serving::{BootstrapReading, TranslatorBootstrap, TranslatorServing};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -12,10 +12,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket: SocketPaths::<FlowNexus>::from(&bootstrap.place).translator,
     });
     let socket = SocketPaths::<FlowTuning>::from(&bootstrap.place).translator;
-    let _ = std::fs::remove_file(&socket);
-    let tuning = UnixListener::bind(socket)?;
+    let tuning = OwnedListener::bind(socket)?;
     std::thread::spawn(move || {
-        let ended = tuning.serve(own);
+        let ended = tuning.listener().serve(own);
         eprintln!("{ended:?}");
         std::process::exit(1);
     });

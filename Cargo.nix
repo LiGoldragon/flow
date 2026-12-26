@@ -819,6 +819,11 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "nexus-serving";
+            packageId = "nexus-serving";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "serde_json";
             packageId = "serde_json";
           }

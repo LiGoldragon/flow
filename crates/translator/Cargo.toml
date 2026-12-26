@@ -14,6 +14,7 @@ flow-emission = { workspace = true, features = ["emit"] }
 meta-signal-flow = { workspace = true, features = ["datom"] }
 nexus.workspace = true
 nexus-exchange.workspace = true
+nexus-serving.workspace = true
 serde_json.workspace = true
 shared-translator = { workspace = true, features = ["text"] }
 signal = { workspace = true, features = ["datom"] }

@@ -213,6 +213,7 @@ dependencies = [
  "meta-signal-flow",
  "nexus",
  "nexus-exchange",
+ "nexus-serving",
  "serde_json",
  "signal",
  "signal-flow",

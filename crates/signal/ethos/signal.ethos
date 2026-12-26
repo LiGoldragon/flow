@@ -84,9 +84,9 @@ Signal
   Address.{ Role Domain }
 
   ; What a permaflow is started with. The modules' own kinds say which of the
-  ; two prompts each is in; a Default effort is the model's. A feature does to
-  ; the launch what the settings say of its name. With no Root of its own, a
-  ; permaflow works in the settings' one.
+  ; two prompts each is in; a Default effort is the model's. What a feature does
+  ; to the launch, and the Root of a permaflow that names none, are the
+  ; translator's.
   Model.[ Fable Opus Sonnet Haiku Astra Sol Luna Terra ]
   Effort.[ Default Native.String ]
   Purpose.String

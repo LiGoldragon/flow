@@ -311,14 +311,14 @@ def storm(place, system, code):
         while time.time() < over:
             word = f"{name}{number}:"
             kind = random.choice(["Notice.«%s so.»", "Order.«%s WORK:2»", "Question.«%s which?»"])
-            sent.append((word, sender, sender.send(code, kind % word), kind[0]))
+            sent.append((time.time(), word, sender, sender.send(code, kind % word), kind[0]))
             number += 1
             time.sleep(random.expovariate(0.4))
 
     def writes_alone():
         while time.time() < over:
             word, flow = f"d{len(alone)}:", code.id
-            alone.append((word, flow, place.flow(f"SendFlow.{{ {flow} Notice.«{word} so.» }}", system)))
+            alone.append((time.time(), word, flow, place.flow(f"SendFlow.{{ {flow} Notice.«{word} so.» }}", system)))
             time.sleep(random.expovariate(0.4))
 
     writers = [threading.Thread(target=writes, args=pair) for pair in zip(senders, "abc")]
@@ -336,25 +336,26 @@ def storm(place, system, code):
         else:
             begun = time.time()
             say(what, place.flow(f"{what}.{code.address}", meta=what == "Renew"), "after", flow)
-            cuts += [(begun - 20, time.time())] * (what != "Refresh")
+            cuts += [(begun, time.time())] * (what != "Refresh")
     for writer in writers:
         writer.join()
     place.until(lambda: code.row[7] == "[]" and code.current[5] == "[]", 120, "all of it is taken")
     assert len(sent) > 40, "they write all the while"
-    # Given again, what was of a turn that was cut: it was first given shortly before.
-    cut = lambda word: any(begun < code.since(word) < ended for begun, ended in cuts)
+    # Given again, what was of a turn that was cut. Its model had it shortly
+    # before, or, where its harness had it alone, both times shortly after.
+    cut = lambda at, word: any(at < ended and begun - 20 < code.since(word) < ended + 10 for begun, ended in cuts)
     again = 0
-    for word, sender, message, kind in sent:
+    for at, word, sender, message, kind in sent:
         times = sum(code.given(word).values())
         # An Escape can come before its model has read it: the next flow is told.
-        assert times == 1 or times and cut(word) or not times and code.told(word), (word, message, times, "times")
+        assert times == 1 or times and cut(at, word) or not times and code.told(word), (word, message, times, "times")
         again += times > 1
         if kind == "Q":
             known = lambda: sender.given(f"{message} «answered") or message in "".join(code.row[4:])
             place.until(known, 20, f"{word} answered, or open")
     say(len(sent), "sent, each given;", again, "given again after a turn was cut")
     refused = back = 0
-    for word, flow, said in alone:
+    for at, word, flow, said in alone:
         there, told = code.given(word), code.told(word)
         if said.startswith("Refused."):
             refused += 1
@@ -363,7 +364,7 @@ def storm(place, system, code):
             back += 1
             place.until(lambda: system.given(f"Refused.{{ {said[-4:]} UnknownFlow.{flow} }}"), 20, f"{word} came back")
         else:
-            assert flow in there or not there or cut(word), (word, flow, said, there)
+            assert flow in there or not there or cut(at, word), (word, flow, said, there)
     say(len(alone), "to one flow alone:", refused, "refused,", back, "came back")
     place.until(lambda: len(place.panes()) == 4, 60, "one pane to each")
 

@@ -1,0 +1,46 @@
+// Flow's part in OpenCode's window. Before that is shown, it opens the session
+// of the flow in it. Then it has two keys for Flow: after the first, what is
+// pasted and entered goes to the session past the line the living is typing,
+// and the second stops a turn.
+import { agent, keys, tell } from "../hooks.js"
+
+const { FLOW_SESSION, FLOW_TITLE: title, FLOW_MODEL, FLOW_EFFORT = "" } = process.env
+
+const open = async ({ session }, sessionID) => {
+  const isThere = await session.get({ sessionID }).catch(() => undefined)
+  if (isThere) {
+    const text = await tell("reopened", { session_id: sessionID })
+    return session.synthetic({ sessionID, text, resume: false })
+  }
+  const [, providerID, id, variant] = /^([^/]+)\/([^#]+)#?(.*)$/.exec(FLOW_MODEL + FLOW_EFFORT)
+  const model = { providerID, id, ...(variant && { variant }) }
+  return session.create({ id: sessionID, title, agent, model, location: { directory: process.cwd() } })
+}
+
+export default {
+  id: "flow.window",
+  async setup({ client, keymap, renderer, ui }) {
+    await open(client, FLOW_SESSION)
+    ui.router.navigate({ type: "session", sessionID: FLOW_SESSION })
+    const shown = () => ui.router.current().sessionID ?? FLOW_SESSION
+
+    let given
+    renderer.keyInput.on("paste", (pasted) => {
+      if (given === undefined) return
+      pasted.preventDefault()
+      given += new TextDecoder().decode(pasted.bytes).replace(/\r\n?/g, "\n")
+    })
+    const enter = () => {
+      const text = given
+      given = undefined
+      if (!text) return false
+      void client.session.prompt({ sessionID: shown(), text })
+    }
+    const commands = [
+      { id: "flow.give", title: "What Flow gives follows", bind: keys.give, run: () => void (given = "") },
+      { id: "flow.enter", title: "Give it", bind: keys.enter, run: enter },
+      { id: "flow.stop", title: "Stop the turn", bind: keys.stop, run: () => void client.session.interrupt({ sessionID: shown(), resume: true }) },
+    ]
+    keymap.layer(() => ({ mode: "global", priority: 1000, commands }))
+  },
+}

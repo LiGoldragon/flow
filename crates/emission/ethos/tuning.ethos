@@ -47,17 +47,21 @@ Library
   ; set aside what the living has half typed, and those after it, which bring
   ; that back.
   ;
-  ; A Word is a flag, then a prefix and the value as one argument. Left out are
-  ; an effort that is the harness's own, and a system prompt with nothing in it:
-  ; the flow has the harness's own then. Lists of one flag are given it once,
-  ; with their values together, and so are Json properties, as one object. A
-  ; Toml property is given its flag alone, as name=value.
+  ; A harness is told a thing by a flag, or by a variable of its pane. A Word is
+  ; that, then a prefix and the value as one text. Left out are an effort that
+  ; is the harness's own, and a system prompt with nothing in it: the flow has
+  ; the harness's own then. ToolText is what the tool's program is given. Lists
+  ; of one flag are given it once, with their values together, and so are Json
+  ; properties of one flag or variable, as one object, where a property that is
+  ; a list has the values of each that is declared of it. A Toml property is
+  ; given its flag alone, as name=value.
   FlagName.String
-  Prefix.String
-  Value.[ Title SystemPromptFile Session ModelName EffortLevel ]
-  Word.{ FlagName Prefix Value }
-  Argument.String
   VariableName.String
+  Carrier.[ Flag.FlagName Variable.VariableName ]
+  Prefix.String
+  Value.[ Title SystemPromptFile Session ModelName EffortLevel ToolText ]
+  Word.{ Carrier Prefix Value }
+  Argument.String
   VariableValue.String
   ; What a property holds: a value, as its JSON; the hooks; or the tool's
   ; server, with what else this harness is told of it, as JSON.
@@ -68,7 +72,7 @@ Library
     Arguments.⟦ Argument ⟧
     List.{ FlagName ⟦ Argument ⟧ }
     Environment.{ VariableName VariableValue }
-    Json.{ FlagName PropertyName Held }
+    Json.{ Carrier PropertyName Held }
     Toml.{ FlagName PropertyName Held } ]
   Feature.{ FeatureName ⟦ Effect ⟧ }
   Key.String

@@ -1,11 +1,11 @@
-"""The model of the runs, played for the true Claude and the true Codex:
-python3 model.py <port> <log>.
+"""The model of the runs, played for the true Claude, Codex and
+OpenCode: python3 model.py <port> <log>.
 
 It is a thread that does what is sent it: it answers each Question and each
 Task, and gives its handover when it is due. Words in what it is told say how:
 WORK:5 works for so many seconds first, LATER leaves what is asked open,
 THINK:5 says nothing for so long, SHELL:5 has a command run, BACK:5 has Claude
-run one in the background, and work for a time once it has ended, SILENT gives
+or OpenCode run one in the background, and work for a time once it has ended, SILENT gives
 no handover, WRITES:20 takes so long to, FAIL is a fault of the model,
 SIZE:150000 is how much it says it has read. What it was given stands in the log, a mark before each prompt."""
 
@@ -26,7 +26,7 @@ def texts(content):
 
 
 class Turn:
-    """One request, of either harness: all it was told, and what is new."""
+    """One request, of any of them: all it was told, and what is new."""
 
     def __init__(self, body):
         self.claude = "messages" in body
@@ -139,7 +139,7 @@ class Model(BaseHTTPRequestHandler):
         self.event("message_delta", delta={"stop_reason": why, "stop_sequence": None}, usage={"output_tokens": 1})
         self.event("message_stop")
 
-    def as_codex(self, turn, _):
+    def as_codex(self, turn, body):
         this = f"r{time.time_ns()}"
         self.event("response.created", response={"id": this})
         time.sleep(turn.number("THINK", 0))
@@ -149,11 +149,20 @@ class Model(BaseHTTPRequestHandler):
             time.sleep(1 if second else 0)
             self.event("response.output_text.delta", delta=f"{second} ", item_id=f"m{this}", output_index=0, content_index=0)
         self.event("response.output_item.done", item=said | {"content": [{"type": "output_text", "text": "ok"}]})
-        # This model of Codex calls its tools in a script.
-        calls = [("mcp__flow__flow", {"request": request}) for request in turn.calls()]
-        if shell := turn.number("SHELL", 0):
-            calls.append(("exec_command", {"cmd": f"sleep {shell}", "yield_time_ms": 60000}))
-        if calls:
+        shell, back = turn.number("SHELL", 0), turn.number("BACK", 0)
+        if "flow_flow" in [tool.get("name") for tool in body.get("tools") or []]:  # it is OpenCode
+            calls = [("flow_flow", {"request": request}) for request in turn.calls()]
+            calls += [("shell", {"command": f"sleep {shell}"})] * bool(shell)
+            calls += [("shell", {"command": f"sleep {back} # WORK:9 waits", "background": True})] * bool(back)
+            for at, (name, given) in enumerate(calls):
+                call = {"type": "function_call", "id": f"f{at}{this}", "call_id": f"c{at}{this}", "name": name}
+                self.event("response.output_item.added", output_index=at + 1, item=call | {"arguments": ""})
+                self.event("response.output_item.done", output_index=at + 1, item=call | {"arguments": json.dumps(given)})
+            calls = []
+        else:
+            calls = [("mcp__flow__flow", {"request": request}) for request in turn.calls()]
+            calls += [("exec_command", {"cmd": f"sleep {shell}", "yield_time_ms": 60000})] * bool(shell)
+        if calls:  # Codex has this model call its tools in a script
             script = "".join(f"text(await tools.{name}({json.dumps(given)}));\n" for name, given in calls)
             call = {"type": "custom_tool_call", "id": f"f{this}", "call_id": f"c{this}", "name": "exec", "namespace": "functions"}
             self.event("response.output_item.done", item=call | {"input": script})

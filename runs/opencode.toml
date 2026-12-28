@@ -1,0 +1,9 @@
+
+# A menu of OpenCode's is open: the line of its title says how it is left.
+[[rules]]
+id = "flow_menu"
+state = "blocked"
+priority = 1200
+region = "whole_recent"
+visible_blocker = true
+any = [{ line_regex = ['\s{2}[A-Z].*\s{3}esc(?:/enter)?\s*$'] }]

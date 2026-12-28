@@ -24,7 +24,8 @@ impl Telling for Value {
                     .as_str()
                     .and_then(|path| std::fs::read_to_string(path).ok())
                     .unwrap_or_default();
-                let size = transcript.lines().rev().find_map(Sizing::usage);
+                let size = self["tokens"].as_i64();
+                let size = size.or_else(|| transcript.lines().rev().find_map(Sizing::usage));
                 Event::Stopped(Tokens(size.unwrap_or_default()))
             }
             Told::Reopened(_) => return None,

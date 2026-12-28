@@ -1,6 +1,6 @@
 //! What a harness is started with, from its declaration.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, from_str, json};
 use signal_flow::{Effort, FlowId, Refusal, SessionId};
@@ -9,7 +9,7 @@ use translator::Worded;
 use crate::Open;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
 use crate::tuned::Declared;
-use crate::tuning::{Effect, FlagName, Harness, Held, JsonText, Tuning, Value as Carried};
+use crate::tuning::{Carrier, Effect, FlagName, Harness, Held, JsonText, Tuning, Value as Carried};
 
 /// The variables of a flow's pane, and the arguments of its harness.
 pub struct Start {
@@ -29,10 +29,13 @@ impl Starting for Open {
         let prompt = tuning.directory.system_prompt(flow).display().to_string();
         let mut start = Start {
             variables: json!({ FLOW_ID: flow.0, FLOW_SOCKET: link }),
-            arguments: self.words(harness, session, prompt),
+            arguments: Vec::new(),
         };
+        for (carrier, value) in self.words(harness, session, prompt, tuning.tool.word()) {
+            start.carry(carrier, value);
+        }
         let mut lists = BTreeMap::<&FlagName, Vec<&str>>::new();
-        let mut objects = BTreeMap::<&FlagName, BTreeMap<&str, Value>>::new();
+        let mut objects = HashMap::<&Carrier, BTreeMap<&str, Value>>::new();
         for effect in self.effects(harness)? {
             match effect {
                 Effect::Arguments(arguments) => {
@@ -47,8 +50,14 @@ impl Starting for Open {
                     start.variables[&variable.variable_name.0] = json!(variable.variable_value.0);
                 }
                 Effect::Json(property) => {
-                    let object = objects.entry(&property.flag_name).or_default();
-                    object.insert(&property.property_name.0, tuning.held(&property.held)?);
+                    let mut value = tuning.held(&property.held)?;
+                    let object = objects.entry(&property.carrier).or_default();
+                    let held = object.entry(&property.property_name.0);
+                    let held = held.or_insert_with(|| json!([]));
+                    match (held.as_array_mut(), value.as_array_mut()) {
+                        (Some(held), Some(further)) => held.append(further),
+                        _ => *held = value,
+                    }
                 }
                 Effect::Toml(property) => {
                     let value = tuning.held(&property.held)?.toml();
@@ -58,16 +67,26 @@ impl Starting for Open {
                 }
             }
         }
-        let lists = lists
-            .into_iter()
-            .map(|(flag, values)| (flag, values.join(",")));
-        let objects = objects
-            .into_iter()
-            .map(|(flag, object)| (flag, json!(object).to_string()));
-        for (flag, value) in lists.chain(objects) {
-            start.arguments.extend([flag.0.clone(), value]);
+        for (flag, values) in lists {
+            start.arguments.extend([flag.0.clone(), values.join(",")]);
+        }
+        for (carrier, object) in objects {
+            start.carry(carrier, json!(object).to_string());
         }
         Ok(start)
+    }
+}
+
+trait Carrying {
+    fn carry(&mut self, carrier: &Carrier, value: String);
+}
+
+impl Carrying for Start {
+    fn carry(&mut self, carrier: &Carrier, value: String) {
+        match carrier {
+            Carrier::Flag(flag) => self.arguments.extend([flag.0.clone(), value]),
+            Carrier::Variable(variable) => self.variables[&variable.0] = json!(value),
+        }
     }
 }
 
@@ -76,7 +95,13 @@ trait Declaring {
     /// What every launch has, then what each feature named adds.
     fn effects<'tuned>(&self, harness: &'tuned Harness) -> Result<Vec<&'tuned Effect>, Refusal>;
 
-    fn words(&self, harness: &Harness, session: &SessionId, prompt: String) -> Vec<String>;
+    fn words<'tuned>(
+        &self,
+        harness: &'tuned Harness,
+        session: &SessionId,
+        prompt: String,
+        tool: String,
+    ) -> Vec<(&'tuned Carrier, String)>;
 }
 
 impl Declaring for Open {
@@ -92,7 +117,13 @@ impl Declaring for Open {
         Ok(effects)
     }
 
-    fn words(&self, harness: &Harness, session: &SessionId, prompt: String) -> Vec<String> {
+    fn words<'tuned>(
+        &self,
+        harness: &'tuned Harness,
+        session: &SessionId,
+        prompt: String,
+        tool: String,
+    ) -> Vec<(&'tuned Carrier, String)> {
         let opening = match self.current_option {
             Some(_) => &harness.again.0,
             None => &harness.new.0,
@@ -107,9 +138,9 @@ impl Declaring for Open {
                 (Carried::ModelName, _) => self.model_id.0.clone(),
                 (Carried::EffortLevel, Effort::Native(effort)) => effort.clone(),
                 (Carried::EffortLevel, Effort::Default) => continue,
+                (Carried::ToolText, _) => tool.clone(),
             };
-            let value = format!("{}{value}", word.prefix.0);
-            words.extend([word.flag_name.0.clone(), value]);
+            words.push((&word.carrier, format!("{}{value}", word.prefix.0)));
         }
         words
     }

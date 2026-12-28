@@ -303,6 +303,34 @@ impl datom_codec::Keying for FlagName {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 #[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct VariableName(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for VariableName {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum Carrier {
+    Flag(FlagName),
+    Variable(VariableName),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct Prefix(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
@@ -326,6 +354,7 @@ pub enum Value {
     Session,
     ModelName,
     EffortLevel,
+    ToolText,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -334,7 +363,7 @@ pub enum Value {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Word {
-    pub flag_name: FlagName,
+    pub carrier: Carrier,
     pub prefix: Prefix,
     pub value: Value,
 }
@@ -349,24 +378,6 @@ pub struct Argument(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
 impl datom_codec::Keying for Argument {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct VariableName(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for VariableName {
     fn as_word(&self) -> &str {
         datom_codec::Keying::as_word(&self.0)
     }
@@ -466,7 +477,7 @@ pub struct Environment_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Json_Data {
-    pub flag_name: FlagName,
+    pub carrier: Carrier,
     pub property_name: PropertyName,
     pub held: Held,
 }
@@ -597,6 +608,6 @@ pub struct Tuning {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(3687857938302262296i64),
+    ::signal::ContractDigest(7527436799467648883i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );

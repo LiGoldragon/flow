@@ -1,4 +1,4 @@
-# Flow 1.10.4 — made again
+# Flow 1.11.0 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -20,6 +20,15 @@ its own sockets before each start. The two may start in any order, after
 Herdr: the Nexus waits for its translator. The two, and every Nexus that calls
 this one, are of one release.
 
+From 1.10.4 the store is kept: only the tuning is another. A word, and a Json
+property, says by what the harness is told it, a flag or a variable of its
+pane: what was `{ --model «» ModelName }` is `{ Flag.--model «» ModelName }`,
+and `Json.{ --settings …` is `Json.{ Flag.--settings …`. And there is a third
+harness, OpenCode, which is told by variables. It has no shell hooks: the two
+plugins in `opencode/` stand in for them, and their folders are named in its
+declaration. Its models are named with their provider in the settings, as
+`openai/gpt-6-luna`.
+
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:
 
@@ -36,8 +45,8 @@ refresh size a flow is asked for its handover, 20000. Their last number is no
 longer the time until a reminder is tried again: it is how long a harness may
 take to say it has what it was given, 5000.
 
-Herdr needs the rules of `runs/claude.toml` and `runs/codex.toml` after its
-own, in `agent-detection/`: without them it calls most open menus idle. A
+Herdr needs the rules of `runs/claude.toml`, `runs/codex.toml` and
+`runs/opencode.toml` after its own, in `agent-detection/`: without them it calls most open menus idle. A
 message sent into such a menu is not lost, but waits until something else
 happens there.
 
@@ -79,8 +88,8 @@ again or to clear; the next flow is told of it all the same.
 
 # The runs
 
-`runs/run.sh`, on a machine with Claude, Codex and Herdr, builds the pair and
+`runs/run.sh`, on a machine with Claude, Codex, OpenCode and Herdr, builds the pair and
 runs it with them, the model alone being played: a day of messages up to the
 next flow; turns that end by Escape, a fault of the model, a kill and a boot;
 an open menu; what he types at a refresh; and a storm of messages with
-refreshes in it. All ten, five for each harness, take under four minutes.
+refreshes in it. All fifteen, five for each harness, take under five minutes.

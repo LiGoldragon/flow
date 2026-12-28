@@ -1,6 +1,7 @@
-"""The place of one run: the built pair, the true Curriculum, Herdr, Claude and
-Codex, and a played model. What is said of a flow is read where it is true:
-what its model was given, in the model's log; what is there, in its pane."""
+"""The place of one run: the built pair, the true Curriculum, Herdr, Claude,
+Codex and OpenCode, and a played model. What is said of a flow is read where it
+is true: what its model was given, in the model's log; what is there, in its
+pane."""
 
 import atexit
 import json
@@ -44,9 +45,9 @@ class Place:
         root = self.root = pathlib.Path(tempfile.mkdtemp(prefix="flow.", dir="/tmp"))
         self.port = 20000 + os.getpid() % 20000
         self.model = root / "model.log"
-        for name in ["place", "curriculum/state", "flows", "work", "claude", "codex", "herdr/agent-detection"]:
+        for name in ["place", "curriculum/state", "flows", "work", "claude", "codex", "opencode", "herdr/agent-detection"]:
             (root / name).mkdir(parents=True)
-        outside = {name: value for name, value in os.environ.items() if not re.match("CLAUDE|FLOW_|HERDR|CODEX", name)}
+        outside = {name: value for name, value in os.environ.items() if not re.match("CLAUDE|FLOW_|HERDR|CODEX|OPENCODE|XDG_", name)}
         self.environment = outside | {
             "HOME": str(root),
             "XDG_CONFIG_HOME": str(root),
@@ -62,6 +63,7 @@ class Place:
         self.herdr()
         for name in ["settings.datom", "programs.datom"]:
             text = (HERE / name).read_text().replace("PLACE", str(root)).replace("PORT", str(self.port))
+            text = text.replace("RUNS", str(HERE))
             (root / "place" / name).write_text(text)
         subprocess.run(["flow-compile"], env=self.environment, cwd=root / "place", check=True)
         self.start()
@@ -102,7 +104,14 @@ requires_openai_auth = false
 trust_level = "trusted"
 """
         )
-        for name in ["claude", "codex"]:
+        model = {"limit": {"context": 200000, "output": 4000}, "variants": [{"id": "medium", "body": {"reasoning": {"effort": "medium"}}}]}
+        played = {
+            "package": "@opencode/ai/providers/openai-compatible/responses",
+            "settings": {"baseURL": f"http://127.0.0.1:{self.port}/v1", "apiKey": "played"},
+            "models": {"model": model},
+        }
+        (root / "opencode/opencode.json").write_text(json.dumps({"providers": {"played": played}}))
+        for name in ["claude", "codex", "opencode"]:
             rules = pathlib.Path(os.environ["HERDR_RULES"]) / f"{name}.toml"
             (root / f"herdr/agent-detection/{name}.toml").write_text(rules.read_text() + (HERE / f"{name}.toml").read_text())
 
@@ -168,7 +177,7 @@ trust_level = "trusted"
         found = []
         for process in pathlib.Path("/proc").glob("[0-9]*"):
             try:
-                if (process / "cwd").resolve() == self.root / "work" and b"flow-hook" in (process / "cmdline").read_bytes():
+                if (process / "cwd").resolve() == self.root / "work" and b"FLOW_ID=" in (process / "environ").read_bytes():
                     found.append(int(process.name))
             except OSError:
                 pass
@@ -205,9 +214,11 @@ trust_level = "trusted"
         say("journal:", (self.root / "journal").read_text()[-3000:])
 
     def screen(self, pane):
+        return "\n" + "\n".join(f"      | {line.rstrip()}" for line in self.lines(pane) if line.strip())
+
+    def lines(self, pane):
         read = self.ask_herdr("pane.read", pane_id=pane, source="visible").get("result", {})
-        text = read.get("read", read).get("text", "")
-        return "\n" + "\n".join(f"      | {line.rstrip()}" for line in text.splitlines() if line.strip())
+        return read.get("read", read).get("text", "").splitlines()
 
 
 class Thread:
@@ -264,14 +275,31 @@ class Thread:
 
     def shows(self, line, pane):
         """The line stands there still, to be edited."""
-        edited = re.findall(r"\| [❯›]\s(.*)", self.place.screen(pane))
+        lines = self.place.lines(pane)
+        if self.model == "Terra":  # OpenCode's stands in a box, which ends in its last ╹
+            end = max((at for at, text in enumerate(lines) if "╹▀" in text), default=0)
+            begin = max(at for at in range(end + 1) if at == 0 or "┃" not in lines[at - 1])
+            return any(text.strip("┃ ").startswith(line) for text in lines[begin:end])
+        edited = [text[1:].strip() for text in lines if text[:1] in "❯›"]
         return bool(edited) and edited[-1].startswith(line)
+
+    def stops(self):
+        """The living stops its turn: OpenCode asks for the key twice."""
+        pane = self.pane
+        for _ in range(1 + (self.model == "Terra")):
+            self.keys("esc", pane=pane)
+            time.sleep(0.3)
+
+    def asks(self):
+        """A menu is open in it, as Herdr sees it."""
+        seen = self.place.ask_herdr("agent.get", target=f"flow-{self.id}")
+        return seen["result"]["agent"]["agent_status"] == "blocked"
 
     def escapes(self):
         """The living stops it. Before its model has said a word, that puts what
         it was given back before him: he sends it again."""
         pane = self.pane
-        self.keys("esc", pane=pane)
+        self.stops()
         time.sleep(1)
         if any(self.shows(start, pane) for start in ["[Pasted", "Handover.", *(f"{kind}." for kind in KINDS)]):
             say("he sends it again")

@@ -26,7 +26,7 @@ Remind.{ { Direction System } 30 «…» } reminds that address in 30 minutes.
 Start.{ Code example } starts it from its last flow’s handover; StartWith.{ { Code example } None } starts it without one. TakeDown.{ Code example } ends it.
 Refresh.{ Code example } starts its next flow from the handover it kept, and closes the old one; NoHandover: it kept none, and nothing was done. RefreshDue.f58186: that flow is in a turn, and is refreshed when it ends. RefreshWith.{ { Code example } Some.Path./absolute/path } uses that file this once.
 HarnessReset.{ Code example } ends its harness and opens it again, on the same conversation. A message to one whose harness is gone opens it so too.
-Keep.{ { Role Domain } Text.«The whole handover» } or Keep.{ { Role Domain } Path./absolute/path } gives your flow’s one handover; use your own address. When the next flow starts, the translator reads the file whole as it is then. Keep answers Kept; it does not start another flow.
+Keep.{ { Role Domain } Text.«The whole handover» } or Keep.{ { Role Domain } Path./absolute/path } gives your flow’s one handover; use your own address. It is the whole request: it is not put in a Send. When the next flow starts, the translator reads the file whole as it is then. Keep answers Kept; it does not start another flow.
 HandoverRequest.q3w5, from the Nexus: your handover is due. Give it with Keep, and end your turn: your next flow starts when the turn ends, and what you have running ends with it. Until then nothing more is put to you: it waits for your next flow.
 AfterHandover.[ … ], in a first prompt: what the flow before yours was given as it wrote that handover and after, and what it was asked and has not answered. It is told you, not sent again: that flow was given it, and may not have done it. A Question and a Task in it are still to be answered. Of the rest, do nothing that the handover says is done. Where it does not say so, ask its sender whether it is, and end your turn: the answer comes to you, and you do it only if that says it is not done.
 Typed.{ q3w5 «…» }: what the living typed to the flow before yours, which had no time for it. Reminder.{ q3w5 «…» }: a reminder asked for, or that of a Task you gave whose minutes have passed. RefreshFailed.{ q3w5 { Code example } NoHandover }: that one runs on in its old flow, and why. Refused.{ q3w5 UnknownFlow.f58186 }: that flow ended before it was given what you sent by SendFlow; Send reaches the next.
@@ -37,16 +37,16 @@ MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Addr
 Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refused.… says why a request was not done; Refused.Replaced.f58186: the flow after that one is being started; Send reaches it. Refused.Unbegun: the next flow did not say it had its first prompt, and the one before runs on.»
     «One request, as its datom.» }
   [ { Claude
-      [ { --session-id «» Session } ]
-      [ { --resume «» Session } ]
-      [ { --name «» Title } { --system-prompt-file «» SystemPromptFile } { --model «» ModelName } { --effort «» EffortLevel } ]
+      [ { Flag.--session-id «» Session } ]
+      [ { Flag.--resume «» Session } ]
+      [ { Flag.--name «» Title } { Flag.--system-prompt-file «» SystemPromptFile } { Flag.--model «» ModelName } { Flag.--effort «» EffortLevel } ]
       [
         Arguments.[ --dangerously-skip-permissions ]
         Environment.{ CLAUDE_CONFIG_DIR PLACE/claude } Environment.{ ANTHROPIC_BASE_URL http://127.0.0.1:PORT } Environment.{ ANTHROPIC_API_KEY played } Environment.{ DISABLE_AUTOUPDATER 1 } Environment.{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1 }
-        Json.{ --mcp-config mcpServers Server.«{"type":"stdio","alwaysLoad":true}» }
+        Json.{ Flag.--mcp-config mcpServers Server.«{"type":"stdio","alwaysLoad":true}» }
         List.{ --disallowedTools [ AskUserQuestion DesignSync EnterWorktree ExitWorktree Monitor RemoteTrigger LSP NotebookEdit PushNotification ReadNotifications ListAgents SendMessage ] }
-        Json.{ --settings permissions JsonText.«{"defaultMode":"bypassPermissions"}» }
-        Json.{ --settings hooks Hooks.[
+        Json.{ Flag.--settings permissions JsonText.«{"defaultMode":"bypassPermissions"}» }
+        Json.{ Flag.--settings hooks Hooks.[
           { UserPromptSubmit None Prompted.{ [ «<task-notification>» ] [ «<pasted_content » «</pasted_content » ] } }
           { Stop None Stopped }
           { StopFailure None Stopped }
@@ -67,7 +67,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoBundledSkills [ Environment.{ CLAUDE_CODE_DISABLE_BUNDLED_SKILLS 1 } ] }
         { NoClaudeMd [ Environment.{ CLAUDE_CODE_DISABLE_CLAUDE_MDS 1 } ] }
         { NoGitInstructions [ Environment.{ CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS 1 } ] }
-        { NoAttributionReminder [ Json.{ --settings attribution JsonText.«{"commit":"","pr":""}» } ] }
+        { NoAttributionReminder [ Json.{ Flag.--settings attribution JsonText.«{"commit":"","pr":""}» } ] }
         { NoToolSearch [ List.{ --disallowedTools [ ToolSearch ] } ] }
         { NoBashTool [ List.{ --disallowedTools [ Bash ] } ] }
         { NoArtifactTool [ List.{ --disallowedTools [ Artifact ArtifactComments ArtifactData ArtifactCheck ] } ] } ]
@@ -76,8 +76,8 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
       [] }
     { Codex
       []
-      [ { resume «» Session } ]
-      [ { --model «» ModelName } { -c model_reasoning_effort= EffortLevel } { -c model_instructions_file= SystemPromptFile } ]
+      [ { Flag.resume «» Session } ]
+      [ { Flag.--model «» ModelName } { Flag.-c model_reasoning_effort= EffortLevel } { Flag.-c model_instructions_file= SystemPromptFile } ]
       [
         Environment.{ CODEX_HOME PLACE/codex }
         Arguments.[ --no-daemon --ask-for-approval never --sandbox danger-full-access --dangerously-bypass-hook-trust ]
@@ -97,5 +97,36 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoShell [ Arguments.[ -c features.shell_tool=false ] Arguments.[ -c features.shell_snapshot=false ] Arguments.[ -c features.multi_agent=false ] Arguments.[ -c features.multi_agent_v2.disable_native_tools=true ] ] } ]
       [ esc ]
       [ ctrl+e space ctrl+u ]
-      [ ctrl+y backspace ] } ]
+      [ ctrl+y backspace ] }
+    { OpenCode
+      [ { Variable.FLOW_SESSION ses_ Session } ]
+      [ { Variable.FLOW_SESSION «» Session } ]
+      [ { Variable.FLOW_TITLE «» Title } { Variable.FLOW_MODEL «» ModelName } { Variable.FLOW_EFFORT # EffortLevel } { Variable.FLOW_TOOL «» ToolText } ]
+      [
+        Arguments.[ --standalone ]
+        Environment.{ OPENCODE_DISABLE_AUTOUPDATE 1 } Environment.{ OPENCODE_DISABLE_MODELS_FETCH 1 } Environment.{ OPENCODE_DISABLE_FREE_MODELS 1 }
+        Json.{ Variable.OPENCODE_CONFIG_CONTENT update JsonText."disable" }
+        Json.{ Variable.OPENCODE_CONFIG_CONTENT compaction JsonText.«{"auto":false}» }
+        Json.{ Variable.OPENCODE_CONFIG_CONTENT default_agent JsonText."flow" }
+        Json.{ Variable.OPENCODE_CONFIG_CONTENT agents JsonText.«{"flow":{"mode":"primary","model":"{env:FLOW_MODEL}{env:FLOW_EFFORT}","system":"{file:PLACE/flows/{env:FLOW_ID}.md}"}}» }
+        Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"*","resource":"*","effect":"allow"},{"action":"question","resource":"*","effect":"deny"},{"action":"execute","resource":"*","effect":"deny"},{"action":"opencode_*","resource":"*","effect":"deny"},{"action":"automation_*","resource":"*","effect":"deny"}]» }
+        Json.{ Variable.OPENCODE_CONFIG_CONTENT mcp JsonText.«{"servers":{"flow":{"type":"local","command":["flow-mcp","{env:FLOW_TOOL}"],"codemode":false}}}» }
+        Json.{ Variable.OPENCODE_CONFIG_CONTENT plugins JsonText.«["RUNS/../opencode/server"]» }
+        Json.{ Variable.OPENCODE_CLI_CONFIG_CONTENT plugins JsonText.«["RUNS/../opencode/window"]» }
+        Json.{ Variable.FLOW_PLUGIN agent JsonText."flow" }
+        Json.{ Variable.FLOW_PLUGIN keys JsonText.«{"give":"f7","enter":"return","stop":"f8"}» }
+        Json.{ Variable.FLOW_PLUGIN hooks Hooks.[
+          { prompted None Prompted.{ [] [] } }
+          { stopped None Stopped }
+          { reopened None Reopened.«Your harness had ended, and is open again on this same conversation: what it had running in the background is gone.» } ] } ]
+      [
+        { NoAgentsMd [ Environment.{ OPENCODE_DISABLE_PROJECT_CONFIG 1 } Environment.{ OPENCODE_DISABLE_CLAUDE_CODE_PROMPT 1 } ] }
+        { NoAgentTool [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"subagent","resource":"*","effect":"deny"}]» } ] }
+        { NoFileTools [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"read","resource":"*","effect":"deny"},{"action":"glob","resource":"*","effect":"deny"},{"action":"grep","resource":"*","effect":"deny"},{"action":"edit","resource":"*","effect":"deny"}]» } ] }
+        { NoWebTools [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"}]» } ] }
+        { NoSkillTool [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"skill","resource":"*","effect":"deny"}]» } ] }
+        { NoShell [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"shell","resource":"*","effect":"deny"}]» } ] } ]
+      [ f8 ]
+      [ f7 ]
+      [] } ]
 }

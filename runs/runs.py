@@ -1,4 +1,4 @@
-"""The runs: python3 runs.py <run> <Claude or Codex>. Each is some time in the
+"""The runs: python3 runs.py <run> <Claude, Codex or OpenCode>. Each is some time in the
 life of a thread that is written to, by another and by the living."""
 
 import os
@@ -111,7 +111,7 @@ def ends(place, system, code):
     code.works()
     time.sleep(2)
     say("Escape")
-    code.keys("esc")
+    code.stops()
     code.rests(20)
     system.send(code, "Notice.«first: after Escape.»")
     code.takes("first:", 20)
@@ -149,7 +149,7 @@ def ends(place, system, code):
     system.takes("wake:")
     system.send(code, "Notice.«fifth: after a boot.»")
     code.takes("fifth:", 60)
-    code.keys("esc")
+    code.stops()
     code.rests()
     system.send(code, "Question.«sixth: still there?»")
     code.takes("sixth:")
@@ -182,8 +182,8 @@ def ends(place, system, code):
 
 def menu(place, system, code):
     """The living has a menu open, at rest and in a turn, while it is written to."""
-    menus = ["/config", "/status", "/model"] if code.model == "Haiku" else ["/model", "/status"]
-    for at, command in enumerate(menus):
+    menus = {"Haiku": ["/config", "/status", "/model"], "Luna": ["/model", "/status"], "Terra": ["/models", "/status"]}
+    for at, command in enumerate(menus[code.model]):
         say(command)
         if at:
             system.send(code, "Order.«WORK:8 dig.»")
@@ -198,7 +198,7 @@ def menu(place, system, code):
         assert f"waits {at}:" in code.row[7], code.row
         assert task not in "".join(code.row[7:]), "it was withdrawn while it waited"
         say(place.screen(code.pane)[-220:])
-        while "esc " in place.screen(code.pane)[-120:].lower():
+        while code.asks():
             code.keys("esc")
             time.sleep(1)
         code.takes(f"waits {at}:", 40)
@@ -248,24 +248,25 @@ def typed(place, system, code):
     asked = system.send(code, "Question.«gate: SHELL:9 which one?»")
     system.takes(f"{asked} «answered by {code.id}»")
     amid(place, system, code, "wall:")
-    if code.model == "Haiku":
+    ends = {"Haiku": "<task-notification>", "Terra": "<background-result"}
+    if code.model in ends:
         say("and in one that began as a command in the background ended")
         system.send(code, "Order.«roof: BACK:6 build it.»")
         code.works()
         code.rests()
-        place.until(lambda: code.id in code.given("<task-notification>"), 30, "it is told of the end")
+        place.until(lambda: code.id in code.given(ends[code.model]), 30, "it is told of the end")
         amid(place, system, code, "door:")
 
     say("a menu open, and the refresh after it: what is for this one alone goes back")
     before = code.id
     place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
-    code.types("/model")
+    code.types("/models" if code.model == "Terra" else "/model")
     time.sleep(3)
     asked = time.time()
     back = place.flow(f"SendFlow.{{ {before} Task.{{ 1 «back: paint it.» }} }}", system)
     assert back.startswith("SentToFlow."), back
     place.until(lambda: place.flow(f"Refresh.{code.address}") == f"RefreshDue.{before}", 20, "it waits for the menu")
-    while code.id == before and "esc " in place.screen(code.pane)[-120:].lower():
+    while code.id == before and code.asks():
         code.keys("esc")
         time.sleep(1)
     code.follows(before)
@@ -302,7 +303,7 @@ def typed(place, system, code):
     place.until(lambda: code.id in code.given("third:"), 60, "his line, in the next flow")
     code.takes("fourth:")
     assert code.given("third:")[code.id] == 1, code.given("third:")
-    code.keys("esc")
+    code.stops()
     code.rests()
 
     say("a next flow that does not start")
@@ -404,7 +405,7 @@ if __name__ == "__main__":
     place = Place()
     say(run.__name__, kind, place.root, "-", run.__doc__)
     system = Thread(place, "{ Direction System }", "Haiku")
-    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna"}[kind])
+    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna", "OpenCode": "Terra"}[kind])
     try:
         run(place, system, code)
     except Exception:

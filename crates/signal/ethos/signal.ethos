@@ -7,8 +7,9 @@
 ; raw forms name the permaflow, or one flow, by its ID. Send, SendPermaflow and
 ; SendFlow each have an output of their own because an output answers one
 ; input; all three carry the id the Nexus minted for the message. What SendFlow
-; sends is for that flow alone, also where the next is awaited; a flow that
-; runs no more is an UnknownFlow.
+; sends is for that flow alone, also where the next is awaited: once the next is
+; being started it is Refused, as Replaced; a flow that runs no more is an
+; UnknownFlow.
 ; Send is as if typed: it is put in at once, also in a turn. Interrupt is
 ; Escape, then sending. A Down permaflow is started by Start alone, and keeps
 ; nothing it was sent.
@@ -123,10 +124,11 @@ Signal
   Reached.[ Sent.RequestId Down.Address Refused.Refusal ]
 
   ; What is delivered: the same, with its sender and its id, which for a reply
-  ; is that of what it is to. The next three are the Nexus's own: a Reminder is
+  ; is that of what it is to. The next four are the Nexus's own: a Reminder is
   ; one asked for, or that of a Task whose minutes have passed, under the
   ; Task's id; a HandoverRequest comes to a flow near its size; a RefreshFailed
-  ; tells the investigator. Typed is what the living typed in a flow himself.
+  ; tells the investigator; a Refused tells who sent this to one flow alone that
+  ; it ended without it. Typed is what the living typed in a flow himself.
   Said.{ Address RequestId String }
   Delivered.[
     Order.Said
@@ -140,6 +142,7 @@ Signal
     Reminder.{ RequestId String }
     HandoverRequest.RequestId
     RefreshFailed.{ RequestId Address Refusal }
+    Refused.{ RequestId Refusal }
     Typed.{ RequestId Verbatim } ]
 
   ; What is sent is Waiting until the harness of a flow says that it has it.
@@ -147,8 +150,9 @@ Signal
   ; handover is kept in a later one or, where a flow keeps none, not at all; a
   ; Question and a Task are so until they are answered. The next flow is told
   ; what is Pending. What was of a Turn that was cut is Waiting again.
-  ; What waits for the running flow alone, and not for the one that follows, is
-  ; Urgent, where it is to interrupt it, or else Alone.
+  ; What waits for the running flow alone is Urgent, where it is to interrupt it,
+  ; or else Alone. The next flow is given the first, and is told nothing of the
+  ; second: its sender is.
   Waiting.⟦ Delivered ⟧
   Urgent.⟦ Delivered ⟧
   Alone.⟦ Delivered ⟧
@@ -205,6 +209,7 @@ Signal
     UnknownAddress.Address
     UnknownPermaflow.PermaflowId
     UnknownFlow.FlowId
+    Replaced.FlowId
     UnknownModel.Model
     UnknownFeature.FeatureName
     AddressTaken.Address

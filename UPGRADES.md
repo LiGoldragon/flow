@@ -1,4 +1,4 @@
-# Flow 1.9.0 — made again
+# Flow 1.10.0 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -58,6 +58,9 @@ What is otherwise than before, to who uses it:
   Refused.AskedBy, with the asker's address. A Result closes a Question, and a
   Done a Task.
 - What SendFlow sends reaches that flow alone, also where a refresh is due.
+  Once the next flow is being started it is Refused.Replaced; what was taken
+  before that, and the flow ended without, comes back to its sender as
+  Refused, under its id.
 - What one SendSeveral sends to one address is in one prompt.
 - A translator with no tuning answers Untuned.
 

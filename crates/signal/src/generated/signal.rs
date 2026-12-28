@@ -458,6 +458,16 @@ pub struct RefreshFailed_Data {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Refused_Data {
+    pub request_id: RequestId,
+    pub refusal: Refusal,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Typed_Data {
     pub request_id: RequestId,
     pub verbatim: Verbatim,
@@ -480,6 +490,7 @@ pub enum Delivered {
     Reminder(Reminder_Data),
     HandoverRequest(RequestId),
     RefreshFailed(RefreshFailed_Data),
+    Refused(Refused_Data),
     Typed(Typed_Data),
 }
 #[rustfmt::skip]
@@ -747,6 +758,7 @@ pub enum Refusal {
     UnknownAddress(Address),
     UnknownPermaflow(PermaflowId),
     UnknownFlow(FlowId),
+    Replaced(FlowId),
     UnknownModel(Model),
     UnknownFeature(FeatureName),
     AddressTaken(Address),
@@ -1065,7 +1077,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-4128248446391761639i64),
+    ::signal::ContractDigest(-7433518284254502734i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

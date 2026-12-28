@@ -43,6 +43,8 @@ pub struct Heard {
     pub stopped: Vec<RequestId>,
     /// It is in a turn, and somebody waits for its end.
     pub watched: bool,
+    /// The flow that follows it is being started.
+    pub replaced: bool,
     /// Who is giving it a prompt, and waits to hear that it has it.
     pub giver: Option<Sender<Vec<RequestId>>>,
 }

@@ -226,6 +226,39 @@ def typed(place, system, code):
     assert code.told("first:"), "his line, in the next flow"
     code.rests()
 
+    say("a menu open, and the refresh after it: what is for this one alone goes back")
+    before = code.id
+    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
+    code.types("/model")
+    time.sleep(3)
+    asked = time.time()
+    back = place.flow(f"SendFlow.{{ {before} Task.{{ 1 «back: paint it.» }} }}", system)
+    assert back.startswith("SentToFlow."), back
+    place.until(lambda: place.flow(f"Refresh.{code.address}") == f"RefreshDue.{before}", 20, "it waits for the menu")
+    while code.id == before and "esc " in place.screen(code.pane)[-120:].lower():
+        code.keys("esc")
+        time.sleep(1)
+    code.follows(before)
+    system.takes(f"Refused.{{ {back[-4:]} UnknownFlow.{before} }}")
+    system.send(code, "Notice.«welcome: to the next.»")
+    code.takes("welcome:")
+    code.rests()
+
+    say("for the old one alone, as the next one starts, and as both are there")
+    before = code.id
+    refresh = threading.Thread(target=place.flow, args=(f"RefreshWith.{{ {code.address} None }}",))
+    refresh.start()
+    time.sleep(1)
+    for there in [lambda: True, lambda: code.row[5] != "None"]:
+        place.until(there, 30, "the next one")
+        said = place.flow(f"SendFlow.{{ {before} Notice.«late: for the old one.» }}", system)
+        assert said == f"Refused.Replaced.{before}", said
+    refresh.join()
+    code.follows(before)
+    system.send(code, "Notice.«again: welcome.»")
+    code.takes("again:")
+    code.rests()
+
     say("at rest, as the next one starts")
     before, pane = code.id, code.pane
     place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
@@ -247,7 +280,8 @@ def typed(place, system, code):
     place.flow(f"Keep.{{ {code.address} Path.{place.root}/gone }}", code)
     said = place.flow(f"Refresh.{code.address}")
     assert said.startswith("NoHandoverFile."), said
-    system.send(code, "Notice.«fifth: it runs on.»")
+    said = place.flow(f"SendFlow.{{ {before} Notice.«fifth: it runs on.» }}", system)
+    assert said.startswith("SentToFlow."), said
     code.takes("fifth:")
     assert code.id == before and len(place.panes()) == 2, place.panes()
     say("no handover kept, where it was asked for")
@@ -255,28 +289,40 @@ def typed(place, system, code):
     system.takes("RefreshFailed.", 60)
     system.send(code, "Notice.«sixth: it runs on.»")
     code.takes("sixth:")
+    for word in ["back:", "late:"]:
+        assert not code.given(word) and not code.told(word), code.given(word)
+    time.sleep(max(0, asked + 65 - time.time()))
+    assert not system.given("Reminder."), "what came back is due no more"
 
 
 def storm(place, system, code):
     """Three write to it while it is refreshed and cut by Escape, and then also
-    renewed and reset, which cut its turns: what was of these is given again."""
+    renewed and reset, which cut its turns: what was of these is given again. A
+    fourth writes to each of its flows alone: it is given, or its sender knows."""
     keep = lambda: place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
     keep()
     half = time.time() + float(os.environ.get("STORM", 180)) / 2
     over = 2 * half - time.time()
     senders = [system, Thread(place, "{ Audit System }", "Haiku"), Thread(place, "{ Design Flow }", "Haiku")]
-    sent, cuts = [], []
+    sent, cuts, alone = [], [], []
 
     def writes(sender, name):
         number = 0
         while time.time() < over:
             word = f"{name}{number}:"
             kind = random.choice(["Notice.«%s so.»", "Order.«%s WORK:2»", "Question.«%s which?»"])
-            sent.append((time.time(), word, sender, sender.send(code, kind % word), kind[0]))
+            sent.append((word, sender, sender.send(code, kind % word), kind[0]))
             number += 1
             time.sleep(random.expovariate(0.4))
 
+    def writes_alone():
+        while time.time() < over:
+            word, flow = f"d{len(alone)}:", code.id
+            alone.append((word, flow, place.flow(f"SendFlow.{{ {flow} Notice.«{word} so.» }}", system)))
+            time.sleep(random.expovariate(0.4))
+
     writers = [threading.Thread(target=writes, args=pair) for pair in zip(senders, "abc")]
+    writers.append(threading.Thread(target=writes_alone))
     for writer in writers:
         writer.start()
     while time.time() < over:
@@ -295,17 +341,30 @@ def storm(place, system, code):
         writer.join()
     place.until(lambda: code.row[7] == "[]" and code.current[5] == "[]", 120, "all of it is taken")
     assert len(sent) > 40, "they write all the while"
+    # Given again, what was of a turn that was cut: it was first given shortly before.
+    cut = lambda word: any(begun < code.since(word) < ended for begun, ended in cuts)
     again = 0
-    for at, word, sender, message, kind in sent:
+    for word, sender, message, kind in sent:
         times = sum(code.given(word).values())
         # An Escape can come before its model has read it: the next flow is told.
-        cut = any(begun < at < ended for begun, ended in cuts)
-        assert times == 1 or times and cut or not times and code.told(word), (word, message, times, "times")
+        assert times == 1 or times and cut(word) or not times and code.told(word), (word, message, times, "times")
         again += times > 1
         if kind == "Q":
             known = lambda: sender.given(f"{message} «answered") or message in "".join(code.row[4:])
             place.until(known, 20, f"{word} answered, or open")
     say(len(sent), "sent, each given;", again, "given again after a turn was cut")
+    refused = back = 0
+    for word, flow, said in alone:
+        there, told = code.given(word), code.told(word)
+        if said.startswith("Refused."):
+            refused += 1
+            assert not there and not told, (word, flow, said, there)
+        elif not there and not told:
+            back += 1
+            place.until(lambda: system.given(f"Refused.{{ {said[-4:]} UnknownFlow.{flow} }}"), 20, f"{word} came back")
+        else:
+            assert flow in there or not there or cut(word), (word, flow, said, there)
+    say(len(alone), "to one flow alone:", refused, "refused,", back, "came back")
     place.until(lambda: len(place.panes()) == 4, 60, "one pane to each")
 
 

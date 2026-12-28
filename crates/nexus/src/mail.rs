@@ -51,7 +51,10 @@ impl Delivering for Flows {
         let outsider = self.settings().outsider.0;
         let (to, ids) = self.change(|rows| {
             let from = sender.map(|flow| rows.place(By::Flow(flow))).transpose()?;
-            let alone = matches!(to, By::Flow(_));
+            let alone = match to {
+                By::Flow(flow) => Some(flow),
+                _ => None,
+            };
             let to = rows.place(to)?;
             let address = match from {
                 Some(from) => rows[from].permaflow.address()?.clone(),
@@ -59,6 +62,11 @@ impl Delivering for Flows {
             };
             let flow = heard.get(&rows[to].permaflow.running()?.flow_id);
             let giving = flow.is_some_and(|flow| flow.giver.is_some());
+            if let Some(alone) = alone
+                && flow.is_some_and(|flow| flow.replaced)
+            {
+                return Err(Refusal::Replaced(alone.clone()));
+            }
             let send = |message: &&Message| {
                 let letter = message.delivered(&address, || rows.request_id());
                 let id = letter.id().clone();
@@ -96,7 +104,7 @@ impl Delivering for Flows {
                 let row = &mut rows[to].permaflow;
                 let letters = match (&mut row.current_option, &by) {
                     (Some(flow), Reaching::Interrupting) => &mut flow.urgent.0,
-                    (Some(flow), Reaching::Sending) if alone => &mut flow.alone.0,
+                    (Some(flow), Reaching::Sending) if alone.is_some() => &mut flow.alone.0,
                     _ => &mut row.waiting.0,
                 };
                 letters.push(letter);

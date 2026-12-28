@@ -290,6 +290,10 @@ class Thread:
         counting what it was told of the flow before."""
         return {flow: count for flow, text in self.contexts().items() if (count := text.count(words))}
 
+    def since(self, words):
+        """When its model was first given these."""
+        return next(request["at"] for request in self.place.requests() if words in request["all"])
+
     def contexts(self):
         ours = f"\n\nPermaflowId.{self.permaflow}\n\n"
         last = {request["flow"]: request["all"] for request in self.place.requests() if ours in request["all"]}

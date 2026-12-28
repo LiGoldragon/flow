@@ -6,8 +6,8 @@ use flow_emission::{Opened, Reaching};
 use meta_signal_flow::PreviousFlowsKept;
 use signal_flow::{
     Address, Current, Delivered, Delivered_Living_Data, Delivered_Task_Data, FlowId, Handover,
-    Message, Model, Next, Permaflow, PreviousFlow, Refreshing, Refusal, Reply, RequestId, Said,
-    Typed_Data, Using, Whose,
+    Message, Model, Next, Permaflow, PreviousFlow, Refreshing, Refusal, Refused_Data, Reply,
+    RequestId, Said, Typed_Data, Using, Whose,
 };
 
 pub trait Continuing {
@@ -28,9 +28,6 @@ pub trait Continuing {
     /// What is to be put in the running flow now, as one prompt, and how. While
     /// it writes its handover, or a refresh is due, what waits is for the next.
     fn ready(&self, in_turn: bool) -> (Vec<Delivered>, Reaching);
-
-    /// What the next flow is told that the running one was sent.
-    fn told(&self) -> Vec<Delivered>;
 
     /// A flow of it has this prompt: gives the ids of what was in it. What the
     /// living typed in a flow that is no more waits for the one after it. What
@@ -59,12 +56,13 @@ pub trait Continuing {
     /// That is open no more: true, where it still waited.
     fn close(&mut self, id: &RequestId) -> bool;
 
-    /// The running flow is no more: what was of its turn waits again.
-    fn end(&mut self, kept: PreviousFlowsKept);
+    /// The running flow is no more: what was of its turn waits again. What was
+    /// for it alone, and it was not given, is refused: gives who is told so.
+    fn end(&mut self, kept: PreviousFlowsKept) -> Vec<(Address, Delivered)>;
 
-    /// The next flow runs in the place of the running one. What it was not
-    /// told of waits for it.
-    fn follow(&mut self, told: &[Delivered], kept: PreviousFlowsKept);
+    /// The next flow runs in the place of the running one, which ends. What it
+    /// was not told of waits for it.
+    fn follow(&mut self, told: &[Delivered], kept: PreviousFlowsKept) -> Vec<(Address, Delivered)>;
 
     /// The running flow's harness is opened again: what was of its turn waits
     /// again.
@@ -104,6 +102,7 @@ impl Lettered for Delivered {
             Self::Reminder(reminder) => &reminder.request_id,
             Self::HandoverRequest(id) => id,
             Self::RefreshFailed(failed) => &failed.request_id,
+            Self::Refused(refused) => &refused.request_id,
             Self::Typed(typed) => &typed.request_id,
         }
     }
@@ -119,7 +118,9 @@ impl Lettered for Delivered {
             Self::Living(living) => Some(&mut living.address),
             Self::Task(task) => Some(&mut task.address),
             Self::RefreshFailed(failed) => Some(&mut failed.address),
-            Self::Reminder(_) | Self::HandoverRequest(_) | Self::Typed(_) => None,
+            Self::Reminder(_) | Self::HandoverRequest(_) | Self::Refused(_) | Self::Typed(_) => {
+                None
+            }
         }
     }
 
@@ -197,12 +198,6 @@ impl Continuing for Permaflow {
         let waiting = self.waiting.0.iter().filter(|_| !held);
         let ready = flow.alone.0.iter().chain(waiting);
         (ready.cloned().collect(), Reaching::Sending)
-    }
-
-    fn told(&self) -> Vec<Delivered> {
-        let alone = self.current_option.iter().flat_map(|flow| &flow.alone.0);
-        let alone = alone.filter(|letter| !letter.requests_handover());
-        self.pending.0.iter().chain(alone).cloned().collect()
     }
 
     fn prompted(&mut self, flow: &FlowId, whose: Whose, id: RequestId) -> Vec<RequestId> {
@@ -295,34 +290,42 @@ impl Continuing for Permaflow {
         waited
     }
 
-    fn end(&mut self, kept: PreviousFlowsKept) {
-        if let Some(flow) = self.current_option.take() {
-            let cut = flow.turn.0.into_iter().chain(flow.urgent.0);
-            self.waiting.0.splice(0..0, cut);
-            self.pending.0.extend(flow.alone.0);
-            for letters in [&mut self.waiting.0, &mut self.pending.0] {
-                letters.retain(|letter| !letter.requests_handover());
-            }
-            let previous = &mut self.previous_flows.0;
-            previous.insert(
-                0,
-                PreviousFlow {
-                    flow_id: flow.flow_id,
-                    handover_option: self.handover_option.take(),
-                },
-            );
-            previous.truncate(usize::try_from(kept.0).unwrap_or_default());
-        }
+    fn end(&mut self, kept: PreviousFlowsKept) -> Vec<(Address, Delivered)> {
+        let Some(flow) = self.current_option.take() else {
+            return Vec::new();
+        };
+        let cut = flow.turn.0.into_iter().chain(flow.urgent.0);
+        let cut = cut.filter(|letter| !letter.requests_handover());
+        self.waiting.0.splice(0..0, cut);
+        let refused = flow.alone.0.into_iter().filter_map(|mut letter| {
+            let refused = Delivered::Refused(Refused_Data {
+                request_id: letter.id().clone(),
+                refusal: Refusal::UnknownFlow(flow.flow_id.clone()),
+            });
+            Some((letter.address()?.clone(), refused))
+        });
+        let refused = refused.collect();
+        let previous = &mut self.previous_flows.0;
+        previous.insert(
+            0,
+            PreviousFlow {
+                flow_id: flow.flow_id,
+                handover_option: self.handover_option.take(),
+            },
+        );
+        previous.truncate(usize::try_from(kept.0).unwrap_or_default());
+        refused
     }
 
-    fn follow(&mut self, told: &[Delivered], kept: PreviousFlowsKept) {
-        self.end(kept);
+    fn follow(&mut self, told: &[Delivered], kept: PreviousFlowsKept) -> Vec<(Address, Delivered)> {
+        let refused = self.end(kept);
         let (told, untold) = take(&mut self.pending.0)
             .into_iter()
             .partition(|letter| told.iter().any(|told| told.is(letter)));
         self.pending.0 = told;
         self.waiting.0.splice(0..0, untold);
         self.current_option = self.next_option.take().map(|Next(next)| next);
+        refused
     }
 
     fn again(&mut self, opened: Opened) {

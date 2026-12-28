@@ -210,9 +210,9 @@ def typed(place, system, code):
     """What he types at a refresh: into the turn it waits for, and into the old
     pane as the next one starts."""
     first, pane = code.id, code.pane
-    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
-    system.send(code, "Order.«WORK:8 dig.»")
+    system.send(code, "Order.«WORK:8 covered: dig.»")
     code.works()
+    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
     said = place.flow(f"Refresh.{code.address}")
     assert said == f"RefreshDue.{first}", said
     code.types("first: his line in the turn")
@@ -224,6 +224,7 @@ def typed(place, system, code):
     assert list(code.given("alone:")) == [first] and code.told("alone:"), code.given("alone:")
     assert list(code.given("first:")) == [first], code.given("first:")
     assert code.told("first:"), "his line, in the next flow"
+    assert not code.told("covered:"), "he had read it as he wrote the handover"
     code.rests()
 
     say("a menu open, and the refresh after it: what is for this one alone goes back")

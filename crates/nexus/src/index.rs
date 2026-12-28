@@ -41,6 +41,11 @@ pub struct Heard {
     /// What it had been given when it last stopped. Some of that may have
     /// waited in its harness for the turn after: at the next stop it is over.
     pub stopped: Vec<RequestId>,
+    /// What the turn it is in began with.
+    pub began: Vec<RequestId>,
+    /// What a turn began with in which it kept its handover: it had read that
+    /// as it wrote.
+    pub covered: Vec<RequestId>,
     /// It is in a turn, and somebody waits for its end.
     pub watched: bool,
     /// The flow that follows it is being started.

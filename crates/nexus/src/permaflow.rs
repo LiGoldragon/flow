@@ -39,15 +39,16 @@ pub trait Continuing {
     fn sized(&mut self, flow: &FlowId, large: impl Fn(&Model) -> bool, id: RequestId);
 
     /// These, of what the running flow was given, are of a turn that is over.
-    fn over(&mut self, flow: &FlowId, these: impl Fn(&Delivered) -> bool);
+    /// What its handover covers is held no more, but for what is asked.
+    fn over(&mut self, flow: &FlowId, these: impl Fn(&Delivered) -> bool, covered: &[RequestId]);
 
     /// The running flow's turn is over: true, where it was asked for its
     /// handover in it, and gave none.
-    fn rested(&mut self, flow: &FlowId) -> bool;
+    fn rested(&mut self, flow: &FlowId, covered: &[RequestId]) -> bool;
 
     /// The running flow gives its handover, in the place of the one before. It
-    /// covers the turns that are over: what is given in this one may still be
-    /// before the model as it writes.
+    /// covers the turns that are over, and what this one began with: what is
+    /// put into this one may still be before the model as it writes.
     fn keep(&mut self, handover: Handover);
 
     /// What is asked of it under this id, and is open.
@@ -242,11 +243,12 @@ impl Continuing for Permaflow {
         }
     }
 
-    fn over(&mut self, flow: &FlowId, these: impl Fn(&Delivered) -> bool) {
+    fn over(&mut self, flow: &FlowId, these: impl Fn(&Delivered) -> bool, covered: &[RequestId]) {
         let running = self.current_option.as_mut();
         if let Some(running) = running.filter(|running| running.flow_id == *flow) {
             let over = running.turn.0.extract_if(.., |letter| these(letter));
-            self.pending.0.extend(over);
+            let told = |letter: &Delivered| letter.asks() || !covered.contains(letter.id());
+            self.pending.0.extend(over.filter(told));
         }
         let kept = self.handover_option.is_some();
         self.pending
@@ -254,8 +256,8 @@ impl Continuing for Permaflow {
             .retain(|letter| letter.asks() || kept && !letter.requests_handover());
     }
 
-    fn rested(&mut self, flow: &FlowId) -> bool {
-        self.over(flow, |_| true);
+    fn rested(&mut self, flow: &FlowId, covered: &[RequestId]) -> bool {
+        self.over(flow, |_| true, covered);
         self.current_option.as_ref().is_some_and(|running| {
             running.flow_id == *flow
                 && running.refreshing == Refreshing::Asked

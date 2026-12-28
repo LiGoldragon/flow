@@ -25,8 +25,9 @@ Emission
   ; What a prompt is made of: datoms, and nothing between them. What is
   ; delivered goes by its own name, every other part by that of its type. A
   ; handover of a Path is given as the Text of its file, read whole by then.
-  ; AfterHandover is what the flow before was given in the turn in which it kept
-  ; that handover, and after, and what it was asked and has not answered.
+  ; AfterHandover is what the flow before was given after it kept that handover,
+  ; and what was put into the turn in which it did; and what it was asked and has
+  ; not answered.
   AfterHandover.⟦ Delivered ⟧
   Part.[
     UserText

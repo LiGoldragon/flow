@@ -212,9 +212,13 @@ impl signal_flow::Answering for Asked {
             return Err(Refusal::UnknownFlow(caller.clone()).into());
         }
         let handover = keep.handover.clone();
-        Ok(self
-            .flows
-            .alter(&row.permaflow_id, |row| row.keep(handover))?)
+        let mut heard = self.flows.heard();
+        self.flows
+            .alter(&row.permaflow_id, |row| row.keep(handover))?;
+        if let Some(heard) = heard.get_mut(caller) {
+            heard.covered.clone_from(&heard.began);
+        }
+        Ok(())
     }
 
     fn read(&self, address: &Address) -> Result<Permaflow, Output> {

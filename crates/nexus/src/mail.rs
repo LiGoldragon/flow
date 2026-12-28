@@ -132,9 +132,17 @@ impl Delivering for Flows {
             let (id, runs) = self.change(|rows| {
                 let (new, place) = (rows.request_id(), rows.place(By::AnyFlow(flow))?);
                 let row = &mut rows[place].permaflow;
+                let ids = |row: &mut Permaflow| -> Vec<RequestId> {
+                    let turn = row.flow(flow).into_iter().flat_map(|flow| &flow.turn.0);
+                    turn.map(|letter| letter.id().clone()).collect()
+                };
                 match report.event {
                     Event::Prompted(whose) => {
+                        let begins = ids(row).is_empty();
                         let given = row.prompted(flow, whose, new);
+                        if begins {
+                            heard.began = ids(row);
+                        }
                         heard.prompts += 1;
                         if let Some(giver) = &heard.giver {
                             let _ = giver.send(given);
@@ -142,9 +150,9 @@ impl Delivering for Flows {
                     }
                     Event::Stopped(tokens) => {
                         row.sized(flow, |model| large(tokens, model), new);
-                        row.over(flow, |letter| heard.stopped.contains(letter.id()));
-                        let left = row.flow(flow).into_iter().flat_map(|flow| &flow.turn.0);
-                        heard.stopped = left.map(|letter| letter.id().clone()).collect();
+                        let these = |letter: &Delivered| heard.stopped.contains(letter.id());
+                        row.over(flow, these, &heard.covered);
+                        heard.stopped = ids(row);
                     }
                 }
                 let runs = row.flow(flow);
@@ -365,7 +373,9 @@ impl Caring for Flows {
             if Some(heard.prompts) == seen || still.is_err() {
                 heard.watched = false;
                 return match still? {
-                    Outcome::Resting(Ok(Still::Resting)) => self.alter(id, |row| row.rested(flow)),
+                    Outcome::Resting(Ok(Still::Resting)) => {
+                        self.alter(id, |row| row.rested(flow, &heard.covered))
+                    }
                     Outcome::Resting(still) => still.map(|_| false),
                     _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
                 };

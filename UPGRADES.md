@@ -1,4 +1,4 @@
-# Flow 1.10.2 — made again
+# Flow 1.10.3 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -65,6 +65,8 @@ What is otherwise than before, to who uses it:
 - A translator with no tuning answers Untuned.
 - What the tool cannot read is a fault of the call, to the harness too: before,
   a model took it for done.
+- What the turn began with in which a flow kept its handover is covered by it:
+  the next flow is not told it. A smaller model did such an order again.
 - A flow whose modules give no system prompt has the harness's own. Codex did
   not start with an empty one.
 

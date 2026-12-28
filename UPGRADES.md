@@ -1,4 +1,4 @@
-# Flow 1.11.2 — made again
+# Flow 1.11.3 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made

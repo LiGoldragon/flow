@@ -111,7 +111,8 @@ impl Making for Prompt {
 
 /// It rests once it is idle and has been so for a while: Herdr sees the end of
 /// a turn some moments before that of a harness which was killed, and the
-/// beginning of one some moments after it. Of his editor it sees nothing.
+/// beginning of one some moments after it. Of his editor it sees nothing, and
+/// of a turn no more while that is open, nor for a moment after.
 impl Making for Rest {
     type Made = Still;
 
@@ -125,13 +126,16 @@ impl Making for Rest {
                 "until": ["working", "blocked", "unknown"],
                 "timeout_ms": still,
             });
-            let ended = herdr
-                .waited("agent.wait", idle, i64::MAX)
-                .and_then(|_| herdr.waited("agent.wait", stirs, still));
+            let free = || herdr.free(&self.0).is_ok();
+            let mut was_free = false;
+            let ended = herdr.waited("agent.wait", idle, i64::MAX).and_then(|_| {
+                was_free = free();
+                herdr.waited("agent.wait", stirs, still)
+            });
             match ended {
                 Ok(_) => {}
                 Err(said) if said.is("timeout") => {
-                    if herdr.free(&self.0).is_ok() {
+                    if was_free && free() {
                         return Ok(Still::Resting);
                     }
                 }

@@ -138,9 +138,8 @@ impl Delivering for Flows {
                 };
                 match report.event {
                     Event::Prompted(whose) => {
-                        let begins = ids(row).is_empty();
                         let given = row.prompted(flow, whose, new);
-                        if begins {
+                        if !heard.watched {
                             heard.began = ids(row);
                         }
                         heard.prompts += 1;

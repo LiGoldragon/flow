@@ -4,9 +4,10 @@ python3 model.py <port> <log>.
 It is a thread that does what is sent it: it answers each Question and each
 Task, and gives its handover when it is due. Words in what it is told say how:
 WORK:5 works for so many seconds first, LATER leaves what is asked open,
-THINK:5 says nothing for so long, SHELL:5 has a command run, SILENT gives no
-handover, WRITES:20 takes so long to, FAIL is a fault of the model, SIZE:150000 is how much it says it has
-read. What it was given stands in the log, a mark before each prompt."""
+THINK:5 says nothing for so long, SHELL:5 has a command run, BACK:5 has Claude
+run one in the background, and work for a time once it has ended, SILENT gives
+no handover, WRITES:20 takes so long to, FAIL is a fault of the model,
+SIZE:150000 is how much it says it has read. What it was given stands in the log, a mark before each prompt."""
 
 import json
 import re
@@ -125,6 +126,9 @@ class Model(BaseHTTPRequestHandler):
         calls = [("mcp__flow__flow", {"request": request}) for request in turn.calls()]
         if shell := turn.number("SHELL", 0):
             calls.append(("Bash", {"command": f"sleep {shell}", "description": "Waits"}))
+        if back := turn.number("BACK", 0):
+            # Claude is told of its end by these words.
+            calls.append(("Bash", {"command": f"sleep {back}", "description": "WORK:9 waits", "run_in_background": True}))
         for at, (name, given) in enumerate(calls, 1):
             block = {"type": "tool_use", "id": f"toolu_{time.time_ns()}", "input": {}, "name": name}
             self.event("content_block_start", index=at, content_block=block)

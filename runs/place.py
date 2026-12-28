@@ -319,6 +319,11 @@ class Thread:
         """Waits until its turn is over: all it was given is of that turn no more."""
         self.place.until(lambda: self.current[5] == "[]", seconds, f"{self.address} rests")
 
+    def settles(self):
+        """Waits until the Nexus has seen it at rest too, a little later."""
+        self.rests()
+        time.sleep(3)
+
     def works(self):
         self.place.until(lambda: self.current[5] != "[]", 20, f"{self.address} works")
 

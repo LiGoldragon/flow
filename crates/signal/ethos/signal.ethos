@@ -147,7 +147,8 @@ Signal
 
   ; What is sent is Waiting until the harness of a flow says that it has it.
   ; From then it is of that flow's Turn. A Turn that ends is Pending, until a
-  ; handover is kept in a later one or, where a flow keeps none, not at all; a
+  ; handover is kept in a later one or, where a flow keeps none, not at all; but
+  ; what a Turn began with, in which a handover is kept, is covered by that. A
   ; Question and a Task are so until they are answered. The next flow is told
   ; what is Pending. What was of a Turn that was cut is Waiting again.
   ; What waits for the running flow alone is Urgent, where it is to interrupt it,

@@ -206,10 +206,27 @@ def menu(place, system, code):
         assert not code.given(f"undone {at}:")
 
 
+def amid(place, system, code, word):
+    """An Order comes in a turn that holds nothing, and its handover then."""
+    first = code.id
+    assert code.current[5] == "[]", code.current
+    system.send(code, f"Order.«{word} paint it.»")
+    code.works()
+    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
+    said = place.flow(f"Refresh.{code.address}")
+    assert said == f"RefreshDue.{first}", said
+    code.follows(first)
+    place.until(lambda: code.told(word), 20, "it is told what the one before may not have read as it wrote")
+    code.rests()
+
+
 def typed(place, system, code):
     """What he types at a refresh: into the turn it waits for, and into the old
     pane as the next one starts."""
     first, pane = code.id, code.pane
+    system.send(code, "Notice.«zero: good day.»")
+    code.takes("zero:")
+    code.settles()
     system.send(code, "Order.«WORK:8 covered: dig.»")
     code.works()
     place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
@@ -225,7 +242,19 @@ def typed(place, system, code):
     assert list(code.given("first:")) == [first], code.given("first:")
     assert code.told("first:"), "his line, in the next flow"
     assert not code.told("covered:"), "he had read it as he wrote the handover"
-    code.rests()
+    code.settles()
+
+    say("an Order as it writes its handover, in a turn that began with a Question, answered by then")
+    asked = system.send(code, "Question.«gate: SHELL:9 which one?»")
+    system.takes(f"{asked} «answered by {code.id}»")
+    amid(place, system, code, "wall:")
+    if code.model == "Haiku":
+        say("and in one that began as a command in the background ended")
+        system.send(code, "Order.«roof: BACK:6 build it.»")
+        code.works()
+        code.rests()
+        place.until(lambda: code.id in code.given("<task-notification>"), 30, "it is told of the end")
+        amid(place, system, code, "door:")
 
     say("a menu open, and the refresh after it: what is for this one alone goes back")
     before = code.id

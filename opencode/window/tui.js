@@ -2,7 +2,6 @@
 // of the flow in it. Then it has two keys for Flow: after the first, what is
 // pasted and entered goes to the session past the line the living is typing,
 // and the second stops a turn.
-import { writeSync } from "node:fs"
 import { agent, keys, tell } from "../hooks.js"
 
 const { FLOW_SESSION, FLOW_TITLE: title, FLOW_MODEL, FLOW_EFFORT = "" } = process.env
@@ -29,12 +28,6 @@ export default {
     const isAtWork = () => data.session.status(FLOW_SESSION) === "running"
     const how = () => (isOpen() ? "open" : isAtWork() ? "at work" : "at rest")
     setInterval(() => renderer.setTerminalTitle(`${title} ${how()}`), 100)
-    // His own editor takes the pane, and OpenCode writes no title until it is closed.
-    const { suspend } = renderer
-    renderer.suspend = async () => {
-      await suspend.call(renderer)
-      writeSync(1, `\x1b]2;${title} open\x07`)
-    }
 
     let given
     renderer.keyInput.on("paste", (pasted) => {

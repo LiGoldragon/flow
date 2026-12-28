@@ -2,6 +2,7 @@
 //! The words here are Herdr's own: its methods, their parameters, and what it
 //! answers.
 
+use std::fs::read_link;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
@@ -21,6 +22,10 @@ use crate::{Close, Open, Opened, Prompt, Put, Reaching, Rest, Still};
 /// What it says of a harness the living is asked something in, or has a menu
 /// open in.
 const BLOCKED: &str = "agent_blocked";
+
+/// What is said here of one whose pane another program has: he writes his line
+/// in his own editor. No key is pressed there.
+const LENT: &str = "pane_lent";
 
 /// The pane's shell shows its prompt before the harness is started: a line
 /// typed before that is cut at 4,095 characters.
@@ -98,7 +103,7 @@ impl Making for Prompt {
         match prompted {
             Ok(()) => Ok(Put::Submitted),
             Err(said) if said.gone() => Ok(Put::Gone),
-            Err(said) if said.is(BLOCKED) => Ok(Put::Blocked),
+            Err(said) if said.is(BLOCKED) || said.is(LENT) => Ok(Put::Blocked),
             Err(said) => Err(said.into()),
         }
     }
@@ -106,7 +111,7 @@ impl Making for Prompt {
 
 /// It rests once it is idle and has been so for a while: Herdr sees the end of
 /// a turn some moments before that of a harness which was killed, and the
-/// beginning of one some moments after it.
+/// beginning of one some moments after it. Of his editor it sees nothing.
 impl Making for Rest {
     type Made = Still;
 
@@ -125,7 +130,11 @@ impl Making for Rest {
                 .and_then(|_| herdr.waited("agent.wait", stirs, still));
             match ended {
                 Ok(_) => {}
-                Err(said) if said.is("timeout") => return Ok(Still::Resting),
+                Err(said) if said.is("timeout") => {
+                    if herdr.free(&self.0).is_ok() {
+                        return Ok(Still::Resting);
+                    }
+                }
                 Err(said) if said.gone() => return Ok(Still::Gone),
                 Err(said) => return Err(said.into()),
             }
@@ -204,6 +213,9 @@ trait Calling {
     /// Whether a prompt can be typed there.
     fn free(&self, flow: &FlowId) -> Result<(), Said>;
 
+    /// Whether another program than the harness reads this pane's terminal.
+    fn lent(&self, pane: &Value) -> Result<bool, Said>;
+
     /// Closes a pane, where it is still there.
     fn close(&self, pane: &PaneId) -> Result<(), Said>;
 }
@@ -270,13 +282,37 @@ impl Calling for Herdr {
 
     fn free(&self, flow: &FlowId) -> Result<(), Said> {
         let there = self.call("agent.get", json!({ "target": flow.agent() }))?;
-        match there["agent"]["agent_status"].as_str() {
-            Some("blocked") => Err(Said::No {
-                code: BLOCKED.to_owned(),
-                message: "the harness is blocked".to_owned(),
-            }),
-            _ => Ok(()),
+        let agent = &there["agent"];
+        let said = |code: &str, message: &str| {
+            Err(Said::No {
+                code: code.to_owned(),
+                message: message.to_owned(),
+            })
+        };
+        if self.lent(&agent["pane_id"])? {
+            said(LENT, "another program has the pane")
+        } else if agent["agent_status"] == "blocked" {
+            said(BLOCKED, "the harness is blocked")
+        } else {
+            Ok(())
         }
+    }
+
+    fn lent(&self, pane: &Value) -> Result<bool, Said> {
+        let there = self.call("pane.process_info", json!({ "pane_id": pane }))?;
+        let there = &there["process_info"];
+        let reads = |process: &Value| read_link(format!("/proc/{process}/fd/0")).ok();
+        let harness = &there["foreground_process_group_id"];
+        let terminal = reads(harness);
+        let mut processes = there["foreground_processes"]
+            .as_array()
+            .into_iter()
+            .flatten();
+        Ok(terminal.is_some()
+            && processes.any(|process| {
+                let process = &process["pid"];
+                process != harness && reads(process) == terminal
+            }))
     }
 
     fn close(&self, pane: &PaneId) -> Result<(), Said> {

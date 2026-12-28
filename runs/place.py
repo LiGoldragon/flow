@@ -58,7 +58,7 @@ class Place:
             "LANG": "C.UTF-8",
             "__NIXOS_SET_ENVIRONMENT_DONE": "1",
         }
-        (root / "editor").write_text("#!/bin/sh\nsleep 10\n")
+        (root / "editor").write_text("#!/bin/sh\nsleep 10\necho edited: his line > \"$1\"\n")
         (root / "editor").chmod(0o755)
         self.serve([sys.executable, HERE / "model.py", str(self.port), str(self.model)])
         self.harnesses()

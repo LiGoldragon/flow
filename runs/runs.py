@@ -181,7 +181,8 @@ def ends(place, system, code):
 
 
 def menu(place, system, code):
-    """The living has a menu open, at rest and in a turn, while it is written to."""
+    """The living has a menu open, at rest and in a turn, or his own editor,
+    while it is written to."""
     menus = ["/config", "/status", "/model"] if code.model == "Haiku" else ["/model", "/status"]
     for at, command in enumerate(menus):
         say(command)
@@ -204,6 +205,19 @@ def menu(place, system, code):
         code.takes(f"waits {at}:", 40)
         code.rests()
         assert not code.given(f"undone {at}:")
+    say("he writes his line in his own editor")
+    code.keys("ctrl+g")
+    time.sleep(2)
+    system.send(code, "Notice.«beside: his editor.»")
+    system.send(code, "Order.«between: him.»", "Interrupt")
+    time.sleep(6)
+    assert not code.given("beside:") and not code.given("between:"), place.screen(code.pane)
+    code.takes("beside:")
+    code.takes("between:")
+    code.rests()
+    code.keys("enter")
+    for words in ["edited:", "beside:", "between:"]:
+        code.takes(words)
 
 
 def amid(place, system, code, word):

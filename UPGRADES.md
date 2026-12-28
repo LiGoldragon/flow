@@ -1,4 +1,4 @@
-# Flow 1.10.4 — made again
+# Flow 1.10.5 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -44,7 +44,8 @@ happens there.
 What is otherwise than before, to who uses it:
 
 - A Send is put in at once, also in a turn. It waits only where a menu is
-  open, a handover is being written, or a refresh is due.
+  open, he writes his line in his own editor, a handover is being written, or
+  a refresh is due.
 - Read shows what waits, and what was given and is not covered by a handover
   yet, each under its id.
 - What the harness was given in a turn that was cut, by a kill, a boot, a
@@ -82,5 +83,5 @@ again or to clear; the next flow is told of it all the same.
 `runs/run.sh`, on a machine with Claude, Codex and Herdr, builds the pair and
 runs it with them, the model alone being played: a day of messages up to the
 next flow; turns that end by Escape, a fault of the model, a kill and a boot;
-an open menu; what he types at a refresh; and a storm of messages with
+an open menu and his own editor; what he types at a refresh; and a storm of messages with
 refreshes in it. All ten, five for each harness, take under four minutes.

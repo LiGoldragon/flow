@@ -1,79 +1,96 @@
 //! What a permaflow is told once its minutes have passed.
 
+use std::sync::mpsc::Receiver;
+use std::thread::spawn;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use flow_emission::Reaching;
-use signal_flow::{Address, Delivered, Minutes, Refusal, Reminder_Data, RequestId};
+use signal_flow::{Delivered, Minutes, Refusal, Reminder_Data};
 
-use crate::index::{By, Flows, Indexing};
-use crate::mail::{Delivering, Tending};
-use crate::matrix::{Due, Moment, Remembering};
+use crate::index::{Flows, Indexing};
+use crate::mail::Tending;
+use crate::matrix::{Moment, Row};
 
 pub trait Reminding {
-    /// Keeps a reminder, and waits for it.
-    fn remind(
-        &self,
-        id: RequestId,
-        address: Address,
-        minutes: &Minutes,
-        string: String,
-    ) -> Result<(), Refusal>;
+    /// Gives each reminder once it is due, unless it is taken away before: it
+    /// waits for the first of them, or until the bell is rung.
+    fn remind(&self, bell: Receiver<()>);
 
-    /// Gives a reminder once it is due, unless it is taken away before. Where
-    /// nothing runs at its address it is given to nobody.
-    fn wait(&self, due: Due);
+    /// Rings it, as there may be another.
+    fn reminding(&self);
+
+    /// Gives those that are due: where nothing runs, to nobody.
+    fn give_due(&self) -> Result<(), Refusal>;
 }
 
 impl Reminding for Flows {
-    fn remind(
-        &self,
-        id: RequestId,
-        address: Address,
-        minutes: &Minutes,
-        string: String,
-    ) -> Result<(), Refusal> {
-        let due = Due {
-            request_id: id,
-            address,
-            moment: Moment(Moment::now().0.saturating_add(minutes.0.saturating_mul(60))),
-            string,
-        };
-        self.matrix().write(due.clone())?;
-        self.wait(due);
-        Ok(())
-    }
-
-    fn wait(&self, due: Due) {
+    fn remind(&self, bell: Receiver<()>) {
         let flows = self.clone();
-        std::thread::spawn(move || {
-            let left = due.moment.0 - Moment::now().0;
-            std::thread::sleep(Duration::from_secs(u64::try_from(left).unwrap_or_default()));
-            let taken = flows.matrix().take::<Due>(&due.request_id.0);
-            if taken == Ok(true) {
-                let reminder = Delivered::Reminder(Reminder_Data {
-                    request_id: due.request_id,
-                    string: due.string,
-                });
-                let to = flows.row(By::Address(&due.address));
-                if let Ok(to) = to.map(|row| row.permaflow_id)
-                    && flows.admit(&to, reminder, Reaching::Sending).is_ok()
-                {
-                    flows.tended(to, None);
-                }
+        spawn(move || {
+            loop {
+                let rows = flows.rows();
+                let dues = rows.iter().flat_map(|row| &row.due_vector);
+                let first = dues.map(|due| due.moment.0).min();
+                let wait = match first.map(|first| first - Moment::now().0) {
+                    Some(left @ 1..) => Duration::from_secs(left.unsigned_abs()),
+                    Some(_) if flows.give_due().is_ok() => continue,
+                    _ => Duration::MAX,
+                };
+                let _ = bell.recv_timeout(wait);
             }
         });
     }
+
+    fn reminding(&self) {
+        let _ = self.bell().send(());
+    }
+
+    fn give_due(&self) -> Result<(), Refusal> {
+        let now = Moment::now().0;
+        let given = self.change(|rows| {
+            let mut given = Vec::new();
+            for Row {
+                permaflow,
+                due_vector,
+            } in rows
+            {
+                let due = due_vector.extract_if(.., |due| due.moment.0 <= now);
+                let due = due.map(|due| {
+                    Delivered::Reminder(Reminder_Data {
+                        request_id: due.request_id,
+                        string: due.string,
+                    })
+                });
+                let due: Vec<_> = due.collect();
+                if permaflow.current_option.is_some() && !due.is_empty() {
+                    permaflow.waiting.0.extend(due);
+                    given.push(permaflow.permaflow_id.clone());
+                }
+            }
+            Ok(given)
+        })?;
+        for id in given {
+            self.tended(id);
+        }
+        Ok(())
+    }
 }
 
-trait Telling {
+pub trait Timing {
     fn now() -> Self;
+
+    /// Once these minutes have passed.
+    fn after(minutes: &Minutes) -> Self;
 }
 
-impl Telling for Moment {
+impl Timing for Moment {
     fn now() -> Self {
         let elapsed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
         Self(i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+    }
+
+    fn after(minutes: &Minutes) -> Self {
+        Self(Self::now().0.saturating_add(minutes.0.saturating_mul(60)))
     }
 }

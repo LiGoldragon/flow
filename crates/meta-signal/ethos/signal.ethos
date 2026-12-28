@@ -38,6 +38,10 @@ Signal
   RefreshSize.Tokens
   ModelRecord.{ Model Target ModelId Effort RefreshSize }
 
+  ; How far ahead of that size a flow is asked for its handover, so that it is
+  ; written by then.
+  Ahead.Tokens
+
   Investigator.Address
 
   ; The milliseconds a harness may take to say that it has what it was given.
@@ -49,5 +53,6 @@ Signal
     SystemKinds
     PreviousFlowsKept
     ⟦ ModelRecord ⟧
+    Ahead
     Option<Investigator>
     Beginning } ]

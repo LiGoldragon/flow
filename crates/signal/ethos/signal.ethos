@@ -6,7 +6,8 @@
 ; Send names an address, which the Nexus turns into a permaflow ID. The two
 ; raw forms name the permaflow, or one flow, by its ID. Send, SendPermaflow and
 ; SendFlow each have an output of their own because an output answers one
-; input; all three carry the id the Nexus minted for the message. A flow that
+; input; all three carry the id the Nexus minted for the message. What SendFlow
+; sends is for that flow alone, also where the next is awaited; a flow that
 ; runs no more is an UnknownFlow.
 ; Send is as if typed: it is put in at once, also in a turn. Interrupt is
 ; Escape, then sending. A Down permaflow is started by Start alone, and keeps
@@ -100,7 +101,9 @@ Signal
   Edit.[ Address Model Effort Purpose Modules Features Root ]
 
   ; What is sent. A Reply names what it is to: a Result a Question, a Done a
-  ; Task, and a Withdrawal the one of either that its sender asks no more.
+  ; Task, and a Withdrawal the one of either that its sender asks no more. A
+  ; reply to what is open goes to whoever asked it: sent elsewhere, it is
+  ; Refused, and AskedBy names the asker by the address it has now.
   Context.String
   Verbatim.String
   Minutes.Integer
@@ -122,7 +125,7 @@ Signal
   ; What is delivered: the same, with its sender and its id, which for a reply
   ; is that of what it is to. The next three are the Nexus's own: a Reminder is
   ; one asked for, or that of a Task whose minutes have passed, under the
-  ; Task's id; a HandoverRequest comes to a flow at its size; a RefreshFailed
+  ; Task's id; a HandoverRequest comes to a flow near its size; a RefreshFailed
   ; tells the investigator. Typed is what the living typed in a flow himself.
   Said.{ Address RequestId String }
   Delivered.[
@@ -144,7 +147,11 @@ Signal
   ; handover is kept in a later one or, where a flow keeps none, not at all; a
   ; Question and a Task are so until they are answered. The next flow is told
   ; what is Pending. What was of a Turn that was cut is Waiting again.
+  ; What waits for the running flow alone, and not for the one that follows, is
+  ; Urgent, where it is to interrupt it, or else Alone.
   Waiting.⟦ Delivered ⟧
+  Urgent.⟦ Delivered ⟧
+  Alone.⟦ Delivered ⟧
   Turn.⟦ Delivered ⟧
   Pending.⟦ Delivered ⟧
 
@@ -157,13 +164,13 @@ Signal
   SessionId.String
   PaneId.String
 
-  ; A flow at its size is Asked for its handover. The refresh is Due once it
+  ; A flow near its size is Asked for its handover. The refresh is Due once it
   ; keeps one, or once a Refresh finds it in a turn, and is done when it rests.
   ; It is Missed, and the investigator told, where the turn ends with none kept
   ; or the next flow does not start; a later Keep makes it Due.
   Using.[ Kept Once.Option<Handover> ]
   Refreshing.[ Unasked Asked Missed Due.Using ]
-  Current.{ FlowId SessionId PaneId Model Refreshing Turn }
+  Current.{ FlowId SessionId PaneId Model Refreshing Turn Urgent Alone }
   ; The flow that is to follow, while it is given its first prompt.
   Next.Current
   PreviousFlow.{ FlowId Option<Handover> }
@@ -201,6 +208,7 @@ Signal
     UnknownModel.Model
     UnknownFeature.FeatureName
     AddressTaken.Address
+    AskedBy.Address
     NoAddress.PermaflowId
     NoModel.PermaflowId
     NoFlow

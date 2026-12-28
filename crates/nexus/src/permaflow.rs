@@ -2,11 +2,11 @@
 
 use std::mem::take;
 
-use flow_emission::Opened;
+use flow_emission::{Opened, Reaching};
 use meta_signal_flow::PreviousFlowsKept;
 use signal_flow::{
     Address, Current, Delivered, Delivered_Living_Data, Delivered_Task_Data, FlowId, Handover,
-    Message, Model, Next, Permaflow, PreviousFlow, Refreshing, Refusal, RequestId, Said,
+    Message, Model, Next, Permaflow, PreviousFlow, Refreshing, Refusal, Reply, RequestId, Said,
     Typed_Data, Using, Whose,
 };
 
@@ -22,15 +22,19 @@ pub trait Continuing {
     /// The handover the next flow is given, where it is to have one.
     fn handover(&self, using: &Using) -> Result<Option<Handover>, Refusal>;
 
-    /// Everything it holds that was sent.
-    fn letters(&self) -> impl Iterator<Item = &Delivered>;
+    /// Each of its lists of what was sent.
+    fn lists(&mut self) -> impl Iterator<Item = &mut Vec<Delivered>>;
 
-    /// What waits is not for the running flow, but for the one that follows.
-    fn held(&self) -> bool;
+    /// What is to be put in the running flow now, as one prompt, and how. While
+    /// it writes its handover, or a refresh is due, what waits is for the next.
+    fn ready(&self, in_turn: bool) -> (Vec<Delivered>, Reaching);
+
+    /// What the next flow is told that the running one was sent.
+    fn told(&self) -> Vec<Delivered>;
 
     /// A flow of it has this prompt: gives the ids of what was in it. What the
     /// living typed in a flow that is no more waits for the one after it. What
-    /// is asked and waits no more was withdrawn, or is there already.
+    /// is asked and is here no more was withdrawn.
     fn prompted(&mut self, flow: &FlowId, whose: Whose, id: RequestId) -> Vec<RequestId>;
 
     /// The running flow is asked for its handover once, where it is large for
@@ -49,9 +53,11 @@ pub trait Continuing {
     /// before the model as it writes.
     fn keep(&mut self, handover: Handover);
 
-    /// What this address asked under this id is open no more, or what anyone
-    /// asked where it is answered.
-    fn close(&mut self, id: &RequestId, asker: Option<&Address>) -> Closed;
+    /// What is asked of it under this id, and is open.
+    fn asked(&mut self, id: &RequestId) -> Option<Delivered>;
+
+    /// That is open no more: true, where it still waited.
+    fn close(&mut self, id: &RequestId) -> bool;
 
     /// The running flow is no more: what was of its turn waits again.
     fn end(&mut self, kept: PreviousFlowsKept);
@@ -65,21 +71,18 @@ pub trait Continuing {
     fn again(&mut self, opened: Opened);
 }
 
-/// How a request was closed: it still waited, a flow has it, or it was not
-/// there.
-#[derive(PartialEq, Eq)]
-pub enum Closed {
-    Waiting,
-    Given,
-    Unknown,
-}
-
 /// What is delivered, whatever it is.
 pub trait Lettered {
     fn id(&self) -> &RequestId;
 
-    /// Whether it is asked, and by whom.
-    fn asker(&self) -> Option<&Address>;
+    /// Whom it is from, or about.
+    fn address(&mut self) -> Option<&mut Address>;
+
+    /// It is open until it is answered.
+    fn asks(&self) -> bool;
+
+    /// It is the reply that closes that one.
+    fn answers(&self, asked: &Self) -> bool;
 
     /// It is that one, though its harness may have changed a letter of it.
     fn is(&self, other: &Self) -> bool;
@@ -105,12 +108,30 @@ impl Lettered for Delivered {
         }
     }
 
-    fn asker(&self) -> Option<&Address> {
+    fn address(&mut self) -> Option<&mut Address> {
         match self {
-            Self::Question(said) => Some(&said.address),
-            Self::Task(task) => Some(&task.address),
-            _ => None,
+            Self::Order(said)
+            | Self::Question(said)
+            | Self::Result(said)
+            | Self::Notice(said)
+            | Self::Done(said)
+            | Self::Withdrawal(said) => Some(&mut said.address),
+            Self::Living(living) => Some(&mut living.address),
+            Self::Task(task) => Some(&mut task.address),
+            Self::RefreshFailed(failed) => Some(&mut failed.address),
+            Self::Reminder(_) | Self::HandoverRequest(_) | Self::Typed(_) => None,
         }
+    }
+
+    fn asks(&self) -> bool {
+        matches!(self, Self::Question(_) | Self::Task(_))
+    }
+
+    fn answers(&self, asked: &Self) -> bool {
+        matches!(
+            (self, asked),
+            (Self::Result(_), Self::Question(_)) | (Self::Done(_), Self::Task(_))
+        )
     }
 
     fn is(&self, other: &Self) -> bool {
@@ -152,44 +173,65 @@ impl Continuing for Permaflow {
         kept.ok_or(Refusal::NoHandover).map(Some)
     }
 
-    fn letters(&self) -> impl Iterator<Item = &Delivered> {
-        let next = self.next_option.iter().map(|Next(next)| next);
-        let turns = self.current_option.iter().chain(next);
-        let turns = turns.flat_map(|flow| &flow.turn.0);
-        self.pending.0.iter().chain(turns).chain(&self.waiting.0)
+    fn lists(&mut self) -> impl Iterator<Item = &mut Vec<Delivered>> {
+        let next = self.next_option.iter_mut().map(|Next(next)| next);
+        let flows = self.current_option.iter_mut().chain(next);
+        let of_flows =
+            flows.flat_map(|flow| [&mut flow.turn.0, &mut flow.urgent.0, &mut flow.alone.0]);
+        let own = [&mut self.waiting.0, &mut self.pending.0];
+        own.into_iter().chain(of_flows)
     }
 
-    fn held(&self) -> bool {
-        let refreshing = self.current_option.as_ref().map(|flow| &flow.refreshing);
-        match refreshing {
-            Some(Refreshing::Due(_)) => true,
-            Some(Refreshing::Asked) => !self.waiting.0.iter().any(Lettered::requests_handover),
-            _ => false,
+    fn ready(&self, in_turn: bool) -> (Vec<Delivered>, Reaching) {
+        let Some(flow) = &self.current_option else {
+            return (Vec::new(), Reaching::Sending);
+        };
+        if !flow.urgent.0.is_empty() {
+            return (flow.urgent.0.clone(), Reaching::Interrupting);
         }
+        let held = match flow.refreshing {
+            Refreshing::Asked => in_turn,
+            Refreshing::Due(_) => true,
+            Refreshing::Unasked | Refreshing::Missed => false,
+        };
+        let waiting = self.waiting.0.iter().filter(|_| !held);
+        let ready = flow.alone.0.iter().chain(waiting);
+        (ready.cloned().collect(), Reaching::Sending)
+    }
+
+    fn told(&self) -> Vec<Delivered> {
+        let alone = self.current_option.iter().flat_map(|flow| &flow.alone.0);
+        let alone = alone.filter(|letter| !letter.requests_handover());
+        self.pending.0.iter().chain(alone).cloned().collect()
     }
 
     fn prompted(&mut self, flow: &FlowId, whose: Whose, id: RequestId) -> Vec<RequestId> {
-        let given = match whose {
-            Whose::Own => Vec::new(),
-            Whose::Typed(verbatim) => vec![Delivered::Typed(Typed_Data {
-                request_id: id,
-                verbatim,
-            })],
-            Whose::Given(letters) => letters,
+        let (given, mut turn) = match whose {
+            Whose::Own => return Vec::new(),
+            Whose::Given(letters) => (letters, Vec::new()),
+            Whose::Typed(verbatim) => {
+                let request_id = id;
+                let typed = Delivered::Typed(Typed_Data {
+                    request_id,
+                    verbatim,
+                });
+                (Vec::new(), vec![typed])
+            }
         };
         let ids = given.iter().map(|letter| letter.id().clone()).collect();
+        if self.flow(flow).is_none() {
+            self.waiting.0.append(&mut turn);
+            return ids;
+        }
         for letter in given {
-            let waited = self.waiting.0.iter().position(|had| had.is(&letter));
-            let letter = match waited {
-                Some(place) => self.waiting.0.remove(place),
-                None if letter.asker().is_some() => continue,
-                None if self.letters().any(|had| had.is(&letter)) => continue,
-                None => letter,
-            };
-            match self.flow(flow) {
-                Some(running) => running.turn.0.push(letter),
-                None => self.waiting.0.push(letter),
-            }
+            let held = self.lists().find_map(|letters| {
+                let place = letters.iter().position(|held| held.is(&letter))?;
+                Some(letters.remove(place))
+            });
+            turn.extend(held.or_else(|| Some(letter).filter(|letter| !letter.asks())));
+        }
+        if let Some(running) = self.flow(flow) {
+            running.turn.0.append(&mut turn);
         }
         ids
     }
@@ -201,7 +243,7 @@ impl Continuing for Permaflow {
             && large(&running.model)
         {
             running.refreshing = Refreshing::Asked;
-            self.waiting.0.push(Delivered::HandoverRequest(id));
+            running.alone.0.push(Delivered::HandoverRequest(id));
         }
     }
 
@@ -214,51 +256,53 @@ impl Continuing for Permaflow {
         let kept = self.handover_option.is_some();
         self.pending
             .0
-            .retain(|letter| letter.asker().is_some() || kept && !letter.requests_handover());
+            .retain(|letter| letter.asks() || kept && !letter.requests_handover());
     }
 
     fn rested(&mut self, flow: &FlowId) -> bool {
-        let held = self.held();
         self.over(flow, |_| true);
-        let running = self.current_option.as_ref();
-        held && running.is_some_and(|running| {
-            running.flow_id == *flow && running.refreshing == Refreshing::Asked
+        self.current_option.as_ref().is_some_and(|running| {
+            running.flow_id == *flow
+                && running.refreshing == Refreshing::Asked
+                && !running.alone.0.iter().any(Lettered::requests_handover)
         })
     }
 
     fn keep(&mut self, handover: Handover) {
         self.handover_option = Some(handover);
-        self.pending.0.retain(|letter| letter.asker().is_some());
-        self.waiting.0.retain(|letter| !letter.requests_handover());
-        if let Some(flow) = &mut self.current_option
-            && let Refreshing::Asked | Refreshing::Missed = flow.refreshing
-        {
-            flow.refreshing = Refreshing::Due(Using::Kept);
+        self.pending.0.retain(Lettered::asks);
+        if let Some(flow) = &mut self.current_option {
+            flow.alone.0.retain(|letter| !letter.requests_handover());
+            if let Refreshing::Asked | Refreshing::Missed = flow.refreshing {
+                flow.refreshing = Refreshing::Due(Using::Kept);
+            }
         }
     }
 
-    fn close(&mut self, id: &RequestId, asker: Option<&Address>) -> Closed {
-        let asked = |letter: &Delivered| {
-            let by = letter.asker().filter(|_| letter.id() == id);
-            by.is_some_and(|by| asker.is_none_or(|asker| asker == by))
-        };
-        let closed = match (self.waiting.0.iter().any(asked), self.letters().any(asked)) {
-            (true, _) => Closed::Waiting,
-            (_, true) => Closed::Given,
-            _ => Closed::Unknown,
-        };
-        let turn = self.current_option.as_mut().map(|flow| &mut flow.turn.0);
-        let rest = [&mut self.pending.0, &mut self.waiting.0];
-        for letters in turn.into_iter().chain(rest) {
-            letters.retain(|letter| !asked(letter));
+    fn asked(&mut self, id: &RequestId) -> Option<Delivered> {
+        let mut letters = self.lists().flatten();
+        letters
+            .find(|letter| letter.asks() && letter.id() == id)
+            .cloned()
+    }
+
+    fn close(&mut self, id: &RequestId) -> bool {
+        let open = |letter: &Delivered| letter.asks() && letter.id() == id;
+        let waited = self.waiting.0.iter().any(open);
+        for letters in self.lists() {
+            letters.retain(|letter| !open(letter));
         }
-        closed
+        waited
     }
 
     fn end(&mut self, kept: PreviousFlowsKept) {
-        if let Some(mut flow) = self.current_option.take() {
-            self.waiting.0.splice(0..0, take(&mut flow.turn.0));
-            self.waiting.0.retain(|letter| !letter.requests_handover());
+        if let Some(flow) = self.current_option.take() {
+            let cut = flow.turn.0.into_iter().chain(flow.urgent.0);
+            self.waiting.0.splice(0..0, cut);
+            self.pending.0.extend(flow.alone.0);
+            for letters in [&mut self.waiting.0, &mut self.pending.0] {
+                letters.retain(|letter| !letter.requests_handover());
+            }
             let previous = &mut self.previous_flows.0;
             previous.insert(
                 0,
@@ -275,7 +319,7 @@ impl Continuing for Permaflow {
         self.end(kept);
         let (told, untold) = take(&mut self.pending.0)
             .into_iter()
-            .partition(|letter| told.contains(letter));
+            .partition(|letter| told.iter().any(|told| told.is(letter)));
         self.pending.0 = told;
         self.waiting.0.splice(0..0, untold);
         self.current_option = self.next_option.take().map(|Next(next)| next);
@@ -284,42 +328,44 @@ impl Continuing for Permaflow {
     fn again(&mut self, opened: Opened) {
         if let Some(flow) = &mut self.current_option {
             (flow.session_id, flow.pane_id) = (opened.session_id, opened.pane_id);
-            self.waiting.0.splice(0..0, take(&mut flow.turn.0));
+            let cut = take(&mut flow.turn.0).into_iter();
+            let (asked, cut): (Vec<_>, Vec<_>) = cut.partition(Lettered::requests_handover);
+            flow.alone.0.extend(asked);
+            self.waiting.0.splice(0..0, cut);
         }
     }
 }
 
-/// A message, once it has a sender and an id: this one, or that of what it is
-/// to.
+/// A message, once it has a sender and an id: a fresh one, or that of what it
+/// is to.
 pub trait Sent {
-    fn delivered(&self, address: &Address, id: RequestId) -> Delivered;
+    fn delivered(&self, address: &Address, fresh: impl FnOnce() -> RequestId) -> Delivered;
 }
 
 impl Sent for Message {
-    fn delivered(&self, address: &Address, id: RequestId) -> Delivered {
-        let said = |id: &RequestId, string: &String| Said {
+    fn delivered(&self, address: &Address, fresh: impl FnOnce() -> RequestId) -> Delivered {
+        let said = |id: RequestId, string: &String| Said {
             address: address.clone(),
-            request_id: id.clone(),
+            request_id: id,
             string: string.clone(),
         };
+        let reply = |reply: &Reply| said(reply.request_id.clone(), &reply.string);
         match self {
-            Self::Order(string) => Delivered::Order(said(&id, string)),
-            Self::Question(string) => Delivered::Question(said(&id, string)),
-            Self::Notice(string) => Delivered::Notice(said(&id, string)),
-            Self::Result(reply) => Delivered::Result(said(&reply.request_id, &reply.string)),
-            Self::Done(reply) => Delivered::Done(said(&reply.request_id, &reply.string)),
-            Self::Withdrawal(reply) => {
-                Delivered::Withdrawal(said(&reply.request_id, &reply.string))
-            }
+            Self::Order(string) => Delivered::Order(said(fresh(), string)),
+            Self::Question(string) => Delivered::Question(said(fresh(), string)),
+            Self::Notice(string) => Delivered::Notice(said(fresh(), string)),
+            Self::Result(result) => Delivered::Result(reply(result)),
+            Self::Done(done) => Delivered::Done(reply(done)),
+            Self::Withdrawal(withdrawal) => Delivered::Withdrawal(reply(withdrawal)),
             Self::Living(living) => Delivered::Living(Delivered_Living_Data {
                 address: address.clone(),
-                request_id: id,
+                request_id: fresh(),
                 context: living.context.clone(),
                 verbatim: living.verbatim.clone(),
             }),
             Self::Task(task) => Delivered::Task(Delivered_Task_Data {
                 address: address.clone(),
-                request_id: id,
+                request_id: fresh(),
                 minutes: task.minutes,
                 string: task.string.clone(),
             }),

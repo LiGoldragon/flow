@@ -1,4 +1,4 @@
-# Flow 1.8.0 — made again
+# Flow 1.9.0 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -31,9 +31,10 @@ whole, and its text of the tool is to be taken over:
 | Codex's arguments | `-c tui.animations=false` | none: with it Herdr never sees Codex at work |
 | the end of a harness | an AgentStatus | none |
 
-The last number of the settings is no longer the time until a reminder is
-tried again: it is how long a harness may take to say it has what it was
-given, 5000.
+The settings have one number more, after the models: how many tokens before its
+refresh size a flow is asked for its handover, 20000. Their last number is no
+longer the time until a reminder is tried again: it is how long a harness may
+take to say it has what it was given, 5000.
 
 Herdr needs the rules of `runs/claude.toml` and `runs/codex.toml` after its
 own, in `agent-detection/`: without them it calls most open menus idle. A
@@ -52,6 +53,12 @@ What is otherwise than before, to who uses it:
   was given since its handover.
 - HandoverRequest, RefreshFailed and Typed have an id, as all that is
   delivered.
+- What was asked, and what is due, is the asker's still where its address has
+  passed to another. A Result or a Done sent to anyone else is
+  Refused.AskedBy, with the asker's address. A Result closes a Question, and a
+  Done a Task.
+- What SendFlow sends reaches that flow alone, also where a refresh is due.
+- What one SendSeveral sends to one address is in one prompt.
 - A translator with no tuning answers Untuned.
 
 What he has half typed in a pane is lost where that pane is closed.

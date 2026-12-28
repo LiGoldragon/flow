@@ -121,7 +121,7 @@ impl Making for Rest {
                 "timeout_ms": still,
             });
             let ended = herdr
-                .called("agent.wait", idle, None)
+                .waited("agent.wait", idle, i64::MAX)
                 .and_then(|_| herdr.waited("agent.wait", stirs, still));
             match ended {
                 Ok(_) => {}
@@ -196,9 +196,6 @@ trait Calling {
     /// It may take this many milliseconds past those of every call.
     fn waited(&self, method: &str, given: Value, further: i64) -> Result<Value, Said>;
 
-    /// Within these milliseconds, or as long as it takes.
-    fn called(&self, method: &str, given: Value, within: Option<i64>) -> Result<Value, Said>;
-
     /// Starts this agent in a pane of its own, and waits until it is up.
     fn open(&self, workspace: Value, agent: Value) -> Result<PaneId, Said>;
 
@@ -217,18 +214,14 @@ impl Calling for Herdr {
     }
 
     fn waited(&self, method: &str, given: Value, further: i64) -> Result<Value, Said> {
-        let within = self.call_timeout.0.saturating_add(further);
-        self.called(method, given, Some(within))
-    }
-
-    fn called(&self, method: &str, given: Value, within: Option<i64>) -> Result<Value, Said> {
         let mut stream = UnixStream::connect(&self.socket_path.0)
             .map_err(|_| Said::Unobserved(Unobserved::Unsubmitted))?;
         let request = json!({ "id": "flow", "method": method, "params": given });
-        let within = within.map(|wait| Duration::from_millis(wait.unsigned_abs()));
+        let within = self.call_timeout.0.saturating_add(further);
+        let within = Duration::from_millis(within.unsigned_abs());
         let mut said = String::new();
         let answered = stream
-            .set_read_timeout(within)
+            .set_read_timeout(Some(within))
             .and_then(|()| stream.write_all(format!("{request}\n").as_bytes()))
             .and_then(|()| BufReader::new(stream).read_line(&mut said));
         let answer = answered.ok().and_then(|_| from_str::<Value>(&said).ok());

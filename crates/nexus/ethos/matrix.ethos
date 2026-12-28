@@ -1,8 +1,9 @@
-; What the Flow Nexus remembers.
+; What the Flow Nexus remembers: each permaflow, with what it is to be
+; reminded of.
 Matrix
-[ :signal_flow:[ Address Permaflow RequestId ] ]
-[ Row.Permaflow
-  Due.{ RequestId Address Moment String } ]
+[ :signal_flow:[ Permaflow RequestId ] ]
+[ Row.{ Permaflow ⟦ Due ⟧ } ]
 []
 []
-[ Moment.Integer ]
+[ Moment.Integer
+  Due.{ RequestId Moment String } ]

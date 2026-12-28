@@ -4,8 +4,9 @@ python3 model.py <port> <log>.
 It is a thread that does what is sent it: it answers each Question and each
 Task, and gives its handover when it is due. Words in what it is told say how:
 WORK:5 works for so many seconds first, LATER leaves what is asked open,
-THINK:5 says nothing for so long, SHELL:5 has a command run, SILENT gives no handover, FAIL is a fault of
-the model, SIZE:150000 is how much it says it has read. What it was given stands in the log."""
+THINK:5 says nothing for so long, SHELL:5 has a command run, SILENT gives no
+handover, WRITES:20 takes so long to, FAIL is a fault of the model, SIZE:150000 is how much it says it has
+read. What it was given stands in the log, a mark before each prompt."""
 
 import json
 import re
@@ -33,9 +34,10 @@ class Turn:
         last = max((at for at, item in enumerate(items) if own(item)), default=-1)
         told = lambda items: [texts(item["content"]) for item in items if item.get("role") == "user"]
         new = told(items[last + 1 :])
-        self.all, self.new = "\n\n".join(told(items)), "\n\n".join(new)
+        self.all, self.new = "\n\n\x1e".join(told(items)), "\n\n".join(new)
         # How it is to work is said by the last that came.
         self.last = re.split(r"\b[A-Z]\w+\.\{ ", self.new)[-1]
+        self.asked = re.search(r"HandoverRequest\.\w{4}", self.new)
         # A harness asks some things of its own, with no tools.
         self.tools = body.get("tools") or [item for item in items if item.get("tools")]
         flow = re.search(r"FlowId\.(\w+)", self.all)
@@ -52,7 +54,7 @@ class Turn:
             if "LATER" not in text:
                 answer = "Result" if kind == "Question" else "Done"
                 calls.append(f"Send.{{ {asker} {answer}.{{ {at} «answered by {self.flow}» }} }}")
-        if re.search(r"HandoverRequest\.\w{4}", self.new) and "SILENT" not in self.all:
+        if self.asked and "SILENT" not in self.all:
             own = re.search(r"Address\.(\{ \w+ \w+ \})", self.all).group(1)
             calls.append(f"Keep.{{ {own} Text.«kept by {self.flow}» }}")
         if "SIZE" in self.new:
@@ -88,7 +90,7 @@ class Model(BaseHTTPRequestHandler):
         if turn.tools and turn.flow:
             with LOCK:
                 LOG.write(json.dumps({"at": time.time(), "flow": turn.flow, "all": turn.all}) + "\n")
-        time.sleep(0.3)
+        time.sleep(turn.number("WRITES", 0, turn.all) if turn.asked else 0.3)
         if "FAIL" in turn.new:
             return self.answer(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "played fault"}})
         if turn.claude and not body.get("stream"):

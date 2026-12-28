@@ -212,12 +212,17 @@ class Thread:
     """One address, and whichever flow runs there."""
 
     def __init__(self, place, address, model):
-        self.place, self.address, self.model = place, address, model
-        permaflow = place.flow("MintPermaflow").removeprefix("Minted.")
-        for edit in [f"Address.{address}", f"Model.{model}", "Modules.[ { Intent run Single.0 } { Vision run Single.1 } ]"]:
-            place.flow(f"EditPermaflow.{{ {permaflow} {edit} }}")
+        self.place, self.model = place, model
+        self.permaflow = place.flow("MintPermaflow").removeprefix("Minted.")
+        self.moves(address)
+        for edit in [f"Model.{model}", "Modules.[ { Intent run Single.0 } { Vision run Single.1 } ]"]:
+            place.flow(f"EditPermaflow.{{ {self.permaflow} {edit} }}")
         started = place.flow(f"StartWith.{{ {address} None }}")
         assert started.startswith("StartedWith."), started
+
+    def moves(self, address):
+        self.address = address
+        self.place.flow(f"EditPermaflow.{{ {self.permaflow} Address.{address} }}")
 
     @property
     def row(self):
@@ -270,16 +275,30 @@ class Thread:
             say("he sends it again")
             self.keys("enter", pane=pane)
 
+    def dies(self):
+        """Its harness is killed, and Herdr has seen it."""
+        pane = self.place.ask_herdr("pane.process_info", pane_id=self.pane)["result"]["process_info"]
+        for process in pane["foreground_processes"]:
+            os.kill(process["pid"], 9)
+        time.sleep(3)
+
     def keys(self, *keys, pane=None):
         self.place.ask_herdr("pane.send_keys", pane_id=pane or self.pane, keys=list(keys))
 
     def given(self, words):
         """How often the model of each of its flows was given these words, not
         counting what it was told of the flow before."""
-        ours = f"\n\nAddress.{self.address}\n\n"
+        return {flow: count for flow, text in self.contexts().items() if (count := text.count(words))}
+
+    def contexts(self):
+        ours = f"\n\nPermaflowId.{self.permaflow}\n\n"
         last = {request["flow"]: request["all"] for request in self.place.requests() if ours in request["all"]}
-        given = lambda text: re.sub(AFTER, "", text, flags=re.S)
-        return {flow: count for flow, text in last.items() if (count := given(text).count(words))}
+        return {flow: re.sub(AFTER, "", text, flags=re.S) for flow, text in last.items()}
+
+    def together(self, words):
+        """Whether it was given all of these in one prompt."""
+        prompts = (prompt for text in self.contexts().values() for prompt in text.split("\x1e"))
+        return any(all(word in prompt for word in words) for prompt in prompts)
 
     def told(self, words):
         """Whether one of its flows was told this of the flow before."""

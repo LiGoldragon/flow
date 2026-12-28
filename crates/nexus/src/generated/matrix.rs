@@ -13,18 +13,9 @@ extern crate alloc;
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Row(pub signal_flow::Permaflow);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Due {
-    pub request_id: signal_flow::RequestId,
-    pub address: signal_flow::Address,
-    pub moment: Moment,
-    pub string: alloc::string::String,
+pub struct Row {
+    pub permaflow: signal_flow::Permaflow,
+    pub due_vector: alloc::vec::Vec<Due>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -33,3 +24,14 @@ pub struct Due {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Moment(pub i64);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Due {
+    pub request_id: signal_flow::RequestId,
+    pub moment: Moment,
+    pub string: alloc::string::String,
+}

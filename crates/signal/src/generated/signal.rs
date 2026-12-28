@@ -495,6 +495,20 @@ pub struct Waiting(pub alloc::vec::Vec<Delivered>);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Urgent(pub alloc::vec::Vec<Delivered>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Alone(pub alloc::vec::Vec<Delivered>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Turn(pub alloc::vec::Vec<Delivered>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -620,6 +634,8 @@ pub struct Current {
     pub model: Model,
     pub refreshing: Refreshing,
     pub turn: Turn,
+    pub urgent: Urgent,
+    pub alone: Alone,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -734,6 +750,7 @@ pub enum Refusal {
     UnknownModel(Model),
     UnknownFeature(FeatureName),
     AddressTaken(Address),
+    AskedBy(Address),
     NoAddress(PermaflowId),
     NoModel(PermaflowId),
     NoFlow,
@@ -1048,7 +1065,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-7247221986200039420i64),
+    ::signal::ContractDigest(-4128248446391761639i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

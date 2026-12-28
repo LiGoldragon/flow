@@ -44,20 +44,56 @@ def day(place, system, code):
             code.takes(f"{work} {word}:")
         code.rests()
 
-    say("interrupted, and asked no more")
+    say("its address passes to another: what was asked, and is due, is the first one's still")
+    open_to = system.send(code, "Question.«moved: LATER which roof?»")
+    code.takes("moved:")
+    old, other = system.address, Thread(place, "{ Audit System }", "Haiku")
+    system.moves("{ Design System }")
+    other.moves(old)
+    said = place.flow(f"Send.{{ {old} Result.{{ {open_to} «astray: slate.» }} }}", code)
+    assert said == f"Refused.AskedBy.{system.address}", said
+    assert open_to in "".join(code.row[4:]), "it is open"
+    code.send(system, f"Result.{{ {open_to} «astray no more: slate.» }}")
+    system.takes("astray no more:")
+    assert open_to not in "".join(code.row[4:]), "it is answered"
+    code.send(system, f"Result.{{ {task} «half: painted.» }}")
+    assert task in "".join(code.row[4:]), "a Result does not close a Task"
+    code.rests()
+
+    say("interrupted, with others writing, and asked no more")
     system.send(code, "Order.«WORK:90 dig.»")
     code.works()
     before = time.time()
-    system.send(code, "Order.«seventh: stop.»", "Interrupt")
+    sends = [threading.Thread(target=other.send, args=(code, f"Notice.«beside {at}: it.»")) for at in range(8)]
+    for at, send in enumerate(sends):
+        send.start()
+        if at == 3:
+            system.send(code, "Order.«seventh: stop.»", "Interrupt")
     code.takes("seventh:", 20)
     say("after", round(time.time() - before, 1), "s")
-    system.takes("Reminder." , 90)
+    for at in range(8):
+        code.takes(f"beside {at}:")
+    code.rests()
+
+    say("many at once, with others writing")
+    many = [f"many {at}:" for at in range(80)]
+    several = " ".join(f"ToOne.{{ {code.address} Notice.«{word} it.» }}" for word in many)
+    sends = [threading.Thread(target=other.send, args=(code, f"Notice.«between {at}: it.»")) for at in range(8)]
+    sends.insert(0, threading.Thread(target=place.flow, args=(f"SendSeveral.[ {several} ]", system)))
+    for send in sends:
+        send.start()
+        time.sleep(0.02)
+    for word in many:
+        code.takes(word)
+    assert code.together(many), "in one prompt"
+    system.takes("Reminder.", 90)
+    assert not other.given("Reminder.") and not other.given("astray"), "that is none of its"
     system.send(code, f"Withdrawal.{{ {task} «eighth: never mind.» }}")
     code.takes("eighth:")
     code.rests()
     assert task not in code.row[8].replace("eighth", ""), code.row[8]
 
-    say("at its size")
+    say("near its size")
     system.send(code, "Order.«SIZE:150000 WORK:3 read it all.»")
     code.follows(first)
     code.takes(f"kept by {first}")
@@ -65,7 +101,7 @@ def day(place, system, code):
     assert later in code.row[8], code.row[8]
     system.send(code, "Notice.«ninth: welcome.»")
     code.takes("ninth:")
-    assert len(place.panes()) == 2, place.panes()
+    assert len(place.panes()) == 3, place.panes()
 
 
 def ends(place, system, code):
@@ -100,13 +136,11 @@ def ends(place, system, code):
     system.send(code, "Order.«third: WORK:60 dig.»")
     code.works()
     time.sleep(3)
-    pane = place.ask_herdr("pane.process_info", pane_id=code.pane)["result"]["process_info"]
-    for process in pane["foreground_processes"]:
-        os.kill(process["pid"], 9)
-    time.sleep(3)
+    code.dies()
     system.send(code, "Notice.«fourth: after a kill.»")
     code.takes("fourth:", 60)
     assert code.id == first and code.given("third:"), code.given("third:")
+    code.rests()
 
     say("all of it ends, and starts again")
     time.sleep(3)
@@ -133,6 +167,17 @@ def ends(place, system, code):
     said = place.flow(f"Refresh.{code.address}")
     assert said == f"RefreshDue.{first}", said
     code.follows(first)
+
+    say("killed as it writes its handover")
+    second = code.id
+    system.send(code, "Order.«SIZE:150000 WRITES:12 read it all.»")
+    place.until(lambda: "HandoverRequest" in code.current[5], 30, "it is asked")
+    system.send(code, "Notice.«tenth: as it writes.»")
+    code.dies()
+    system.send(code, "Notice.«eleventh: after that.»")
+    code.follows(second)
+    code.takes("eleventh:")
+    code.takes("tenth:")
 
 
 def menu(place, system, code):
@@ -172,8 +217,11 @@ def typed(place, system, code):
     assert said == f"RefreshDue.{first}", said
     code.types("first: his line in the turn")
     system.send(code, "Notice.«second: for the one that follows.»")
+    said = place.flow(f"SendFlow.{{ {first} Notice.«alone: for this one.» }}", system)
+    assert said.startswith("SentToFlow."), said
     code.follows(first)
     code.takes("second:")
+    assert list(code.given("alone:")) == [first] and code.told("alone:"), code.given("alone:")
     assert list(code.given("first:")) == [first], code.given("first:")
     assert code.told("first:"), "his line, in the next flow"
     code.rests()

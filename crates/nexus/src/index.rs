@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Sender, channel};
 
 use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
@@ -15,8 +15,9 @@ use signal_flow::{
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
 
-use crate::matrix::{Due, Matrix, Remembering, Row};
+use crate::matrix::{Matrix, Remembering, Row};
 use crate::permaflow::{Continuing, Lettered};
+use crate::reminder::Reminding;
 
 /// The permaflows and their flows, held once and shared.
 #[derive(Clone)]
@@ -28,6 +29,8 @@ struct Held {
     /// Whoever holds a permaflow's reaches its flow, and nobody else does.
     hands: Mutex<HashMap<PermaflowId, Arc<Mutex<()>>>>,
     heard: Mutex<HashMap<FlowId, Heard>>,
+    /// Rung where a reminder may have been added.
+    bell: Sender<()>,
 }
 
 /// What is heard of a flow while this Nexus runs.
@@ -51,12 +54,16 @@ pub trait Placed: Sized {
 
 impl Placed for Flows {
     fn open() -> io::Result<Self> {
-        Ok(Self(Arc::new(Held {
+        let (bell, rung) = channel();
+        let flows = Self(Arc::new(Held {
             matrix: Mutex::new(Matrix::open()?),
             settings: Mutex::new(SETTINGS.read()?),
             hands: Mutex::default(),
             heard: Mutex::default(),
-        })))
+            bell,
+        }));
+        flows.remind(rung);
+        Ok(flows)
     }
 }
 
@@ -71,17 +78,16 @@ pub enum By<'name> {
 }
 
 pub trait Indexing {
-    fn matrix(&self) -> MutexGuard<'_, Matrix>;
-
     fn heard(&self) -> MutexGuard<'_, HashMap<FlowId, Heard>>;
+
+    fn bell(&self) -> &Sender<()>;
 
     /// Waits until nobody else reaches this permaflow's flow.
     fn hands(&self, id: &PermaflowId) -> OwnedMutexGuard<()>;
 
-    fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal>;
+    fn rows(&self) -> Vec<Row>;
 
-    /// An id that nothing has.
-    fn request_id(&self) -> Result<RequestId, Refusal>;
+    fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal>;
 
     fn settings(&self) -> Settings;
 
@@ -92,8 +98,14 @@ pub trait Indexing {
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal>;
 
-    /// Reads a row, changes it and writes it, as one step.
+    /// Changes the rows as one step: all of it is kept, or none.
     fn change<Answer>(
+        &self,
+        change: impl FnOnce(&mut Vec<Row>) -> Result<Answer, Refusal>,
+    ) -> Result<Answer, Refusal>;
+
+    /// Changes one permaflow.
+    fn alter<Answer>(
         &self,
         id: &PermaflowId,
         change: impl FnOnce(&mut Permaflow) -> Answer,
@@ -101,12 +113,12 @@ pub trait Indexing {
 }
 
 impl Indexing for Flows {
-    fn matrix(&self) -> MutexGuard<'_, Matrix> {
-        self.0.matrix.blocking_lock()
-    }
-
     fn heard(&self) -> MutexGuard<'_, HashMap<FlowId, Heard>> {
         self.0.heard.blocking_lock()
+    }
+
+    fn bell(&self) -> &Sender<()> {
+        &self.0.bell
     }
 
     fn hands(&self, id: &PermaflowId) -> OwnedMutexGuard<()> {
@@ -114,46 +126,14 @@ impl Indexing for Flows {
         hands.blocking_lock_owned()
     }
 
-    fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal> {
-        let rows = self.matrix().every::<Row>()?;
-        let runs = |row: &Permaflow, flow: &FlowId| {
-            let running = row.current_option.as_ref();
-            running.is_some_and(|running| running.flow_id == *flow)
-        };
-        let found = rows.into_iter().find(|Row(row)| match by {
-            By::Address(address) => row.address_option.as_ref() == Some(address),
-            By::Permaflow(id) => row.permaflow_id == *id,
-            By::Flow(flow) => runs(row, flow),
-            By::AnyFlow(flow) => {
-                let next = row.next_option.as_ref();
-                let mut previous = row.previous_flows.0.iter();
-                runs(row, flow)
-                    || next.is_some_and(|Next(next)| next.flow_id == *flow)
-                    || previous.any(|previous| previous.flow_id == *flow)
-            }
-        });
-        found.map(|Row(row)| row).ok_or_else(|| match by {
-            By::Address(address) => Refusal::UnknownAddress(address.clone()),
-            By::Permaflow(id) => Refusal::UnknownPermaflow(id.clone()),
-            By::Flow(flow) | By::AnyFlow(flow) => Refusal::UnknownFlow(flow.clone()),
-        })
+    fn rows(&self) -> Vec<Row> {
+        self.0.matrix.blocking_lock().rows().to_vec()
     }
 
-    fn request_id(&self) -> Result<RequestId, Refusal> {
-        let (rows, dues) = {
-            let matrix = self.matrix();
-            (matrix.every::<Row>()?, matrix.every::<Due>()?)
-        };
-        loop {
-            let id = RequestId(Id::drawn());
-            let letters = rows.iter().flat_map(|Row(row)| row.letters());
-            let mut had = letters
-                .map(Lettered::id)
-                .chain(dues.iter().map(|due| &due.request_id));
-            if !had.any(|had| *had == id) {
-                return Ok(id);
-            }
-        }
+    fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal> {
+        let matrix = self.0.matrix.blocking_lock();
+        let place = matrix.rows().place(by)?;
+        Ok(matrix.rows()[place].permaflow.clone())
     }
 
     fn settings(&self) -> Settings {
@@ -168,63 +148,135 @@ impl Indexing for Flows {
     }
 
     fn mint(&self) -> Result<PermaflowId, Refusal> {
-        let matrix = self.matrix();
-        let mut id = Id::drawn();
-        while matrix.one::<Row>(&id)?.is_some() {
-            id = Id::drawn();
-        }
-        let id = PermaflowId(id);
-        matrix.write(Row(Permaflow {
-            permaflow_id: id.clone(),
-            address_option: None,
-            configuration: Configuration {
-                model_option: None,
-                effort: Effort::Default,
-                purpose_option: None,
-                modules: Modules(Vec::new()),
-                features: Features(Vec::new()),
-                root_option: None,
-            },
-            handover_option: None,
-            current_option: None,
-            next_option: None,
-            previous_flows: PreviousFlows(Vec::new()),
-            waiting: Waiting(Vec::new()),
-            pending: Pending(Vec::new()),
-        }))?;
-        Ok(id)
+        self.change(|rows| {
+            let mut id = PermaflowId(Id::drawn());
+            while rows.place(By::Permaflow(&id)).is_ok() {
+                id = PermaflowId(Id::drawn());
+            }
+            let permaflow = Permaflow {
+                permaflow_id: id.clone(),
+                address_option: None,
+                configuration: Configuration {
+                    model_option: None,
+                    effort: Effort::Default,
+                    purpose_option: None,
+                    modules: Modules(Vec::new()),
+                    features: Features(Vec::new()),
+                    root_option: None,
+                },
+                handover_option: None,
+                current_option: None,
+                next_option: None,
+                previous_flows: PreviousFlows(Vec::new()),
+                waiting: Waiting(Vec::new()),
+                pending: Pending(Vec::new()),
+            };
+            let due_vector = Vec::new();
+            rows.push(Row {
+                permaflow,
+                due_vector,
+            });
+            Ok(id)
+        })
     }
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal> {
-        if let Edit::Address(address) = &edit
-            && let Ok(row) = self.row(By::Address(address))
-            && row.permaflow_id != *id
-        {
-            return Err(Refusal::AddressTaken(address.clone()));
-        }
-        self.change(id, |row| match edit {
-            Edit::Address(address) => row.address_option = Some(address),
-            Edit::Model(model) => row.configuration.model_option = Some(model),
-            Edit::Effort(effort) => row.configuration.effort = effort,
-            Edit::Purpose(purpose) => row.configuration.purpose_option = Some(purpose),
-            Edit::Modules(modules) => row.configuration.modules = modules,
-            Edit::Features(features) => row.configuration.features = features,
-            Edit::Root(root) => row.configuration.root_option = Some(root),
+        self.change(|rows| {
+            let place = rows.place(By::Permaflow(id))?;
+            if let Edit::Address(address) = &edit {
+                let taken = rows.place(By::Address(address));
+                if taken.is_ok_and(|taken| taken != place) {
+                    return Err(Refusal::AddressTaken(address.clone()));
+                }
+                let had = rows[place]
+                    .permaflow
+                    .address_option
+                    .replace(address.clone());
+                if let Some(had) = had {
+                    let named = rows.iter_mut().flat_map(|row| row.permaflow.lists());
+                    let named = named.flatten().filter_map(Lettered::address);
+                    let named = named.filter(|named| **named == had);
+                    named.for_each(|named| *named = address.clone());
+                }
+            }
+            let configuration = &mut rows[place].permaflow.configuration;
+            match edit {
+                Edit::Address(_) => {}
+                Edit::Model(model) => configuration.model_option = Some(model),
+                Edit::Effort(effort) => configuration.effort = effort,
+                Edit::Purpose(purpose) => configuration.purpose_option = Some(purpose),
+                Edit::Modules(modules) => configuration.modules = modules,
+                Edit::Features(features) => configuration.features = features,
+                Edit::Root(root) => configuration.root_option = Some(root),
+            }
+            Ok(())
         })
     }
 
     fn change<Answer>(
         &self,
+        change: impl FnOnce(&mut Vec<Row>) -> Result<Answer, Refusal>,
+    ) -> Result<Answer, Refusal> {
+        self.0.matrix.blocking_lock().change(change)
+    }
+
+    fn alter<Answer>(
+        &self,
         id: &PermaflowId,
         change: impl FnOnce(&mut Permaflow) -> Answer,
     ) -> Result<Answer, Refusal> {
-        let matrix = self.matrix();
-        let Some(Row(mut row)) = matrix.one::<Row>(&id.0)? else {
-            return Err(Refusal::UnknownPermaflow(id.clone()));
+        self.change(|rows| {
+            let place = rows.place(By::Permaflow(id))?;
+            Ok(change(&mut rows[place].permaflow))
+        })
+    }
+}
+
+pub trait Tabling {
+    /// Which row it is.
+    fn place(&self, by: By<'_>) -> Result<usize, Refusal>;
+
+    /// An id that nothing has.
+    fn request_id(&mut self) -> RequestId;
+}
+
+impl Tabling for [Row] {
+    fn place(&self, by: By<'_>) -> Result<usize, Refusal> {
+        let runs = |row: &Permaflow, flow: &FlowId| {
+            let running = row.current_option.as_ref();
+            running.is_some_and(|running| running.flow_id == *flow)
         };
-        let answer = change(&mut row);
-        matrix.write(Row(row))?;
-        Ok(answer)
+        let found = self.iter().position(|Row { permaflow: row, .. }| match by {
+            By::Address(address) => row.address_option.as_ref() == Some(address),
+            By::Permaflow(id) => row.permaflow_id == *id,
+            By::Flow(flow) => runs(row, flow),
+            By::AnyFlow(flow) => {
+                let next = row.next_option.as_ref();
+                let mut previous = row.previous_flows.0.iter();
+                runs(row, flow)
+                    || next.is_some_and(|Next(next)| next.flow_id == *flow)
+                    || previous.any(|previous| previous.flow_id == *flow)
+            }
+        });
+        found.ok_or_else(|| match by {
+            By::Address(address) => Refusal::UnknownAddress(address.clone()),
+            By::Permaflow(id) => Refusal::UnknownPermaflow(id.clone()),
+            By::Flow(flow) | By::AnyFlow(flow) => Refusal::UnknownFlow(flow.clone()),
+        })
+    }
+
+    fn request_id(&mut self) -> RequestId {
+        loop {
+            let id = RequestId(Id::drawn());
+            let had = self.iter_mut().any(|row| {
+                let mut letters = row.permaflow.lists().flatten();
+                letters.any(|letter| *letter.id() == id)
+                    || row.due_vector.iter().any(|due| due.request_id == id)
+            });
+            if !had {
+                return id;
+            }
+        }
     }
 }
 

@@ -5,7 +5,9 @@ use flow_emission::{
     AfterHandover, Close, Emission, Open, Opened, Outcome, Part, Put, Reaching, Undone,
 };
 use nexus::Unobserved;
-use signal_flow::{Current, Effort, FlowId, Next, Permaflow, Refreshing, Refusal, Turn, Using};
+use signal_flow::{
+    Alone, Current, Effort, FlowId, Next, Permaflow, Refreshing, Refusal, Turn, Urgent, Using,
+};
 
 use crate::curriculum::Composing;
 use crate::index::{Chosen, Flows, Indexing};
@@ -20,8 +22,8 @@ pub trait Launching {
     fn launch(&self, row: &Permaflow, using: &Using) -> Result<FlowId, Refusal>;
 
     /// Ends the running flow's harness and opens it again, on the same
-    /// conversation: gives the row as it is then.
-    fn reopen(&self, row: &Permaflow) -> Result<Permaflow, Refusal>;
+    /// conversation.
+    fn reopen(&self, row: &Permaflow) -> Result<FlowId, Refusal>;
 
     /// Closes the running flow, and records it as ended.
     fn end(&self, row: &Permaflow) -> Result<FlowId, Refusal>;
@@ -43,17 +45,20 @@ impl Launching for Flows {
             model: model.ok_or_else(|| Refusal::NoModel(id.clone()))?,
             refreshing: Refreshing::Unasked,
             turn: Turn(Vec::new()),
+            urgent: Urgent(Vec::new()),
+            alone: Alone(Vec::new()),
         };
         let begun = self
-            .change(id, |row| {
+            .alter(id, |row| {
                 row.next_option = Some(Next(next.clone()));
-                (row.handover(using), row.pending.0.clone())
+                (row.handover(using), row.told())
             })
             .and_then(|(handover, pending)| {
                 let after = Some(pending.clone()).filter(|pending| !pending.is_empty());
                 let before = handover?.map(Part::Handover).into_iter();
                 let before = before.chain(after.map(AfterHandover).map(Part::AfterHandover));
-                match self.give(&next, before.chain(told), Reaching::Sending)? {
+                let parts = before.chain(told).collect();
+                match self.give(&next, || Ok((parts, Reaching::Sending)))? {
                     Put::Submitted => Ok(pending),
                     Put::Blocked | Put::Gone => Err(Refusal::Unbegun),
                 }
@@ -61,11 +66,11 @@ impl Launching for Flows {
         let kept = self.settings().previous_flows_kept;
         let before = match &begun {
             Ok(told) => {
-                self.change(id, |row| row.follow(told, kept))?;
+                self.alter(id, |row| row.follow(told, kept))?;
                 row.current_option.as_ref()
             }
             Err(_) => {
-                self.change(id, |row| row.next_option = None)?;
+                self.alter(id, |row| row.next_option = None)?;
                 Some(&next)
             }
         };
@@ -76,18 +81,17 @@ impl Launching for Flows {
         begun.map(|_| next.flow_id)
     }
 
-    fn reopen(&self, row: &Permaflow) -> Result<Permaflow, Refusal> {
+    fn reopen(&self, row: &Permaflow) -> Result<FlowId, Refusal> {
         let (opened, _) = self.open(row, Some(row.running()?))?;
-        self.change(&row.permaflow_id, |row| {
-            row.again(opened);
-            row.clone()
-        })
+        let flow = opened.flow_id.clone();
+        self.alter(&row.permaflow_id, |row| row.again(opened))?;
+        Ok(flow)
     }
 
     fn end(&self, row: &Permaflow) -> Result<FlowId, Refusal> {
         let (flow, kept) = (row.running()?, self.settings().previous_flows_kept);
         self.shut(flow)?;
-        self.change(&row.permaflow_id, |row| row.end(kept))?;
+        self.alter(&row.permaflow_id, |row| row.end(kept))?;
         Ok(flow.flow_id.clone())
     }
 

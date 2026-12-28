@@ -107,6 +107,13 @@ pub struct ModelRecord {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Ahead(pub signal_flow::Tokens);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Investigator(pub signal_flow::Address);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -127,6 +134,7 @@ pub struct Settings {
     pub system_kinds: SystemKinds,
     pub previous_flows_kept: PreviousFlowsKept,
     pub model_record_vector: alloc::vec::Vec<ModelRecord>,
+    pub ahead: Ahead,
     pub investigator_option: core::option::Option<Investigator>,
     pub beginning: Beginning,
 }
@@ -212,7 +220,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-7907321689441691395i64),
+    ::signal::ContractDigest(-7254711737810655023i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

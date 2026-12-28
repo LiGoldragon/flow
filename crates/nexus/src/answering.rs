@@ -1,5 +1,6 @@
 //! The Flow Nexus's two contracts, answered.
 
+use std::collections::HashMap;
 use std::slice::from_ref;
 
 use flow_emission::Reaching;
@@ -11,12 +12,12 @@ use signal_flow::{
     State, Using,
 };
 
-use crate::index::{By, Flows, Indexing};
+use crate::index::{By, Flows, Indexing, Tabling};
 use crate::launch::Launching;
 use crate::mail::{Delivering, Tending};
-use crate::matrix::{Remembering, Row};
+use crate::matrix::{Due, Moment, Row};
 use crate::permaflow::Continuing;
-use crate::reminder::Reminding;
+use crate::reminder::{Reminding, Timing};
 
 /// What is asked on the public socket, by one flow or by none.
 pub struct Asked {
@@ -39,10 +40,7 @@ impl Calls for Asked {
 
     fn one(&self, to: By<'_>, message: &Message, reaching: Reaching) -> Result<RequestId, Refusal> {
         let caller = self.caller.as_ref();
-        let interrupts = reaching == Reaching::Interrupting;
-        let (to, id) = self.flows.send(caller, to, message, reaching)?;
-        self.flows.tended(to, interrupts.then(|| id.clone()));
-        Ok(id)
+        self.flows.send(caller, to, &[message], reaching)?.remove(0)
     }
 }
 
@@ -74,7 +72,7 @@ impl Turning for Flows {
             let _hands = self.hands(&id);
             turn(&self.row(By::Permaflow(&id))?)
         };
-        self.tended(id, None);
+        self.tended(id);
         answer
     }
 
@@ -92,7 +90,7 @@ impl Turning for Flows {
             if !self.in_turn(flow) {
                 return Ok(Ok(self.launch(row, &using)?));
             }
-            self.change(&row.permaflow_id, |row| {
+            self.alter(&row.permaflow_id, |row| {
                 if let Some(flow) = &mut row.current_option {
                     flow.refreshing = Refreshing::Due(using);
                 }
@@ -129,8 +127,7 @@ impl signal_flow::Answering for Asked {
         Ok(self.one(By::Flow(&send.flow_id), &send.message, Reaching::Sending)?)
     }
 
-    /// Each address named gets one prompt, with the sendings that name it: all
-    /// of them wait before any is given.
+    /// Each address named gets one prompt, with the sendings that name it.
     fn send_several(&self, sendings: &Vec<Sending>) -> Result<Vec<Reached>, Output> {
         let named = sendings.iter().flat_map(|sending| {
             let (addresses, message) = match sending {
@@ -139,19 +136,23 @@ impl signal_flow::Answering for Asked {
             };
             addresses.iter().map(move |address| (address, message))
         });
-        let caller = self.caller.as_ref();
-        let sent: Vec<_> = named
-            .map(|(address, message)| {
-                let to = By::Address(address);
-                self.flows.send(caller, to, message, Reaching::Sending)
-            })
-            .collect();
-        for (to, _) in sent.iter().flatten() {
-            self.flows.tended(to.clone(), None);
+        let mut each: HashMap<&Address, Vec<&Message>> = HashMap::new();
+        for (address, message) in named.clone() {
+            each.entry(address).or_default().push(message);
         }
-        let reached = sent.into_iter().map(|sent| match sent {
-            Ok((_, id)) => Reached::Sent(id),
-            Err(refusal) => refusal.into(),
+        let caller = self.caller.as_ref();
+        let sent = each.into_iter().map(|(address, messages)| {
+            let to = By::Address(address);
+            let sent = self.flows.send(caller, to, &messages, Reaching::Sending);
+            let sent = sent.unwrap_or_else(|refusal| vec![Err(refusal); messages.len()]);
+            (address, sent.into_iter())
+        });
+        let mut sent: HashMap<_, _> = sent.collect();
+        let reached = named.filter_map(|(address, _)| {
+            Some(match sent.get_mut(address)?.next()? {
+                Ok(id) => Reached::Sent(id),
+                Err(refusal) => refusal.into(),
+            })
         });
         Ok(reached.collect())
     }
@@ -165,14 +166,16 @@ impl signal_flow::Answering for Asked {
     }
 
     fn remind(&self, remind: &Remind_Data) -> Result<RequestId, Output> {
-        self.flows.row(By::Address(&remind.address))?;
-        let id = self.flows.request_id()?;
-        self.flows.remind(
-            id.clone(),
-            remind.address.clone(),
-            &remind.minutes,
-            remind.string.clone(),
-        )?;
+        let id = self.flows.change(|rows| {
+            let (id, place) = (rows.request_id(), rows.place(By::Address(&remind.address))?);
+            rows[place].due_vector.push(Due {
+                request_id: id.clone(),
+                moment: Moment::after(&remind.minutes),
+                string: remind.string.clone(),
+            });
+            Ok(id)
+        })?;
+        self.flows.reminding();
         Ok(id)
     }
 
@@ -199,9 +202,7 @@ impl signal_flow::Answering for Asked {
     }
 
     fn harness_reset(&self, address: &Address) -> Result<FlowId, Output> {
-        Ok(self.flows.turned(address, |row| {
-            Ok(self.flows.reopen(row)?.running()?.flow_id.clone())
-        })?)
+        Ok(self.flows.turned(address, |row| self.flows.reopen(row))?)
     }
 
     fn keep(&self, keep: &Keep_Data) -> Result<(), Output> {
@@ -213,7 +214,7 @@ impl signal_flow::Answering for Asked {
         let handover = keep.handover.clone();
         Ok(self
             .flows
-            .change(&row.permaflow_id, |row| row.keep(handover))?)
+            .alter(&row.permaflow_id, |row| row.keep(handover))?)
     }
 
     fn read(&self, address: &Address) -> Result<Permaflow, Output> {
@@ -221,27 +222,23 @@ impl signal_flow::Answering for Asked {
     }
 
     fn metaflows(&self) -> Result<Vec<Address>, Output> {
-        let rows = self.flows.matrix().every::<Row>()?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|Row(row)| row.address_option)
-            .collect())
+        let rows = self.flows.rows().into_iter();
+        let addresses = rows.filter_map(|row| row.permaflow.address_option);
+        Ok(addresses.collect())
     }
 
     fn metaflows_with_ids(&self) -> Result<Vec<Listing>, Output> {
-        let rows = self.flows.matrix().every::<Row>()?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|Row(row)| {
-                Some(Listing {
-                    address: row.address_option?,
-                    state: match row.current_option {
-                        Some(current) => State::Awake(current.flow_id),
-                        None => State::Asleep,
-                    },
-                })
+        let rows = self.flows.rows().into_iter();
+        let listed = rows.filter_map(|Row { permaflow: row, .. }| {
+            Some(Listing {
+                address: row.address_option?,
+                state: match row.current_option {
+                    Some(current) => State::Awake(current.flow_id),
+                    None => State::Asleep,
+                },
             })
-            .collect())
+        });
+        Ok(listed.collect())
     }
 
     /// It waits for nothing that a harness does: that harness waits for it.

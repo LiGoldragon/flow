@@ -3,8 +3,9 @@
   { Outside Flow }
   [ Spirit Intent ]
   3
-  [ { Haiku Claude claude-haiku-5-5 Native.medium 100000 }
-    { Luna Codex gpt-6-luna Native.medium 100000 } ]
+  [ { Haiku Claude claude-haiku-5-5 Native.medium 160000 }
+    { Luna Codex gpt-6-luna Native.medium 160000 } ]
+  20000
   Some.{ Direction System }
   5000
 }

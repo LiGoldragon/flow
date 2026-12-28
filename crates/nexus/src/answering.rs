@@ -1,12 +1,12 @@
 //! The Flow Nexus's two contracts, answered.
 
-use flow_emission::{Reaching, Undone};
+use flow_emission::{Presence, Reaching};
 use meta_signal_flow::Settings;
 use signal_flow::{
-    Activity, Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, MatrixFault,
-    Message, Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal,
-    Remind_Data, Report_Data, RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending,
-    StartWith_Data, State, Using,
+    Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, MatrixFault, Message,
+    Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal, Remind_Data,
+    Report_Data, RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending, StartWith_Data,
+    State, Using,
 };
 
 use crate::delivery::{Calling, Delivering, Mailing};
@@ -46,16 +46,18 @@ impl Calls for Asked {
     }
 
     fn fresh(&self, address: &Address, using: Using) -> Result<FlowId, Output> {
-        let taken = self.flows.taken(By::Address(address))?;
+        let mut taken = self.flows.taken(By::Address(address))?;
         let (id, current) = (&taken.row.permaflow_id, taken.row.running()?);
         if self.flows.turn(id).launch.try_lock().is_err() {
             return Err(Refusal::Starting(address.clone()).into());
         }
-        if current.activity == Activity::Working {
+        if !self.flows.ready(current) || self.flows.unread(&taken.row) {
             taken.row.handover(&using)?;
             self.flows
                 .change(id, |row| row.refreshing(Refreshing::Due(using)))?;
-            return Err(Output::RefreshDue(current.flow_id.clone()));
+            let flow = current.flow_id.clone();
+            self.flows.watch(&mut taken);
+            return Err(Output::RefreshDue(flow));
         }
         let flow = current.flow_id.clone();
         Ok(self.flows.launch(taken, Some(&flow), &using)?)
@@ -181,8 +183,19 @@ impl signal_flow::Answering for Asked {
         {
             return Err(Refusal::Starting(address.clone()).into());
         }
+        if self.flows.unread(&taken.row)
+            && !matches!(
+                self.flows.presence(taken.row.running()?),
+                Ok(Presence::Absent)
+            )
+        {
+            return Err(Refusal::Running(address.clone()).into());
+        }
         taken.row = self.flows.reopen(&taken)?;
         self.flows.flush(&mut taken);
+        if self.flows.waiting(&taken)? {
+            self.flows.watch(&mut taken);
+        }
         Ok(taken.row.running()?.flow_id.clone())
     }
 
@@ -199,7 +212,20 @@ impl signal_flow::Answering for Asked {
     }
 
     fn read(&self, address: &Address) -> Result<Permaflow, Output> {
-        Ok(self.flows.row(By::Address(address))?)
+        let taken = self.flows.taken(By::Address(address))?;
+        let mut row = taken.row;
+        let mailbox = self.flows.matrix().mailbox(&row.permaflow_id)?;
+        for value in mailbox
+            .letter_vector
+            .iter()
+            .flat_map(|letter| &letter.delivered_vector)
+            .chain(mailbox.offered_vector.iter().map(|offer| &offer.delivered))
+        {
+            if !row.pending.0.contains(value) {
+                row.pending.0.push(value.clone());
+            }
+        }
+        Ok(row)
     }
 
     fn metaflows(&self) -> Result<Vec<Address>, Output> {
@@ -226,17 +252,13 @@ impl signal_flow::Answering for Asked {
             .collect())
     }
 
-    /// The harness is answered at once: what follows from its report is done
-    /// meanwhile.
+    /// Record the native evidence before acknowledging it. Waiting on the
+    /// terminal must not block the hook that the terminal is waiting for.
     fn report(&self, report: &Report_Data) -> Result<FlowId, Output> {
         let caller = self.caller()?.clone();
-        let row = self.flows.row(By::Flow(&caller))?;
-        let address = row.address()?.clone();
-        let (flows, flow, report) = (self.flows.clone(), caller.clone(), report.clone());
-        std::thread::spawn(move || {
-            let done = flows.report(&row.permaflow_id, &flow, report);
-            flows.note(&address, Undone::Reporting(flow), done)
-        });
+        let row = self.flows.reporter(&caller)?;
+        self.flows
+            .report(&row.permaflow_id, &caller, report.clone())?;
         Ok(caller)
     }
 }
@@ -275,6 +297,9 @@ trait Renewing {
 impl Renewing for Flows {
     fn replacement(&self, address: &Address, using: &Using) -> Result<FlowId, Refusal> {
         let taken = self.taken(By::Address(address))?;
+        if self.unread(&taken.row) {
+            return Err(Refusal::Running(address.clone()));
+        }
         let after = taken.row.flow().cloned();
         self.launch(taken, after.as_ref(), using)
     }

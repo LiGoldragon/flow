@@ -1,4 +1,25 @@
-# Flow 1.6.1 — one recipient at refresh
+# Flow 1.7.0 — native readiness and receipt
+
+Use one build for the Nexus, translator and hooks. The store opens with
+one new mail family. Older rows and reminders retain their existing form.
+
+An ended turn need not have sent Stop. The translator checks whether the
+pane is ready, busy, blocked or gone; later sends do not rely on a stale
+Working row. Waiting mail stays behind an occupied terminal. A known
+unsubmitted attempt stays waiting and is tried when the terminal returns.
+Waiting and offered mail are distinct and survive restarting the Nexus.
+
+A native prompt report acknowledges the exact offered messages before a
+refresh can close their pane. It does not assert that the model acted on
+them. An unconfirmed submission is shown by Read, and not resubmitted on
+an uncertain outcome. A Withdrawal also reaches asks still waiting to be
+submitted.
+
+Words typed by the living are recorded by the hook before it answers.
+They remain in the Matrix until their continuation receives them. Words
+received from the predecessor during the switch travel to the successor.
+
+# Flow 1.6.1 — one recipient at refresh (not released)
 
 No store upgrade from 1.6.0; replace the matched Nexus and translator.
 
@@ -13,8 +34,6 @@ busy or being replaced, never retargeted to the successor.
 
 Previously submitted requests are not submitted again at Refresh or Renew.
 Unanswered questions and tasks are still in Read under their original IDs.
-A typed line already sent to the predecessor belongs to that conversation;
-information the successor needs from it belongs in the handover.
 
 Sent admits mail; it does not say the model read it. The waiting mailbox
 is in memory, not a crash-recovery log. A failed deferred terminal

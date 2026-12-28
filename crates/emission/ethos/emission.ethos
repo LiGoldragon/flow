@@ -12,12 +12,15 @@ Emission
 [ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Modules Features RequestId Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
-[ Open Prompt Close Note ]
+[ Open Prompt Close Note Listen ]
 [ Opening.Result<Opened Refusal>
   Prompting.Result<Ending Refusal>
   Closing.Result<Ending Refusal>
-  Noted ]
+  Noted
+  Listening.Result<Presence Refusal> ]
 [ Ending.[ Made Gone ]
+  Presence.[ Ready Busy Blocked Unknown Absent ]
+  Listen.PaneId
 
   Open.{ Address Option<Root> Target ModelId Effort Features Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }

@@ -16,7 +16,7 @@ use crate::harness::Starting;
 use crate::link::Linking;
 use crate::tuned::Declared;
 use crate::tuning::{Herdr, Key, Tuning};
-use crate::{Close, Ending, Open, Opened, Prompt, Reaching};
+use crate::{Close, Ending, Listen, Open, Opened, Presence, Prompt, Reaching};
 
 /// The pane's shell shows its prompt before the harness is started: a line
 /// typed before that is cut at 4,095 characters.
@@ -103,6 +103,16 @@ impl Making for Prompt {
     fn make(&self) -> Result<Ending, Refusal> {
         let tuning = Tuning::held()?;
         let (herdr, harness) = (&tuning.herdr, tuning.harness(&self.target)?);
+        if matches!(self.reaching, Reaching::Sending) {
+            match herdr
+                .presence(&self.pane_id)
+                .map_err(Refusal::before_prompt)?
+            {
+                Presence::Blocked => return Err(Refusal::Unobserved(Unobserved::Unsubmitted)),
+                Presence::Absent => return Ok(Ending::Gone),
+                _ => {}
+            }
+        }
         let interrupting = match self.reaching {
             Reaching::Sending => &[][..],
             Reaching::Interrupting => &harness.interrupting.0.0,
@@ -116,7 +126,11 @@ impl Making for Prompt {
             "wait": begun.map(|begun| json!({ "until": [begun.0] })),
         });
         let before = [interrupting, &harness.before.0.0].concat();
-        if herdr.press(&self.pane_id, &before)?.is_none() {
+        if herdr
+            .press(&self.pane_id, &before)
+            .map_err(Refusal::before_prompt)?
+            .is_none()
+        {
             return Ok(Ending::Gone);
         }
         let prompted = herdr.call("agent.prompt", prompt, 0);
@@ -124,6 +138,14 @@ impl Making for Prompt {
             eprintln!("{} {}", self.pane_id.0, refusal.word());
         }
         Ok(prompted?.map_or(Ending::Gone, |_| Ending::Made))
+    }
+}
+
+impl Making for Listen {
+    type Made = Presence;
+
+    fn make(&self) -> Result<Presence, Refusal> {
+        Tuning::held()?.herdr.presence(&self.0)
     }
 }
 
@@ -145,13 +167,41 @@ trait Calling {
     fn call(&self, method: &str, given: Value, further: i64) -> Result<Option<Value>, Refusal>;
 
     fn press(&self, pane: &PaneId, keys: &[Key]) -> Result<Option<Value>, Refusal>;
+
+    fn presence(&self, pane: &PaneId) -> Result<Presence, Refusal>;
+}
+
+trait Unsubmitted {
+    fn before_prompt(self) -> Self;
+}
+
+impl Unsubmitted for Refusal {
+    fn before_prompt(self) -> Self {
+        match self {
+            Self::Unobserved(_) => Self::Unobserved(Unobserved::Unsubmitted),
+            refusal => refusal,
+        }
+    }
 }
 
 impl Calling for Herdr {
+    fn presence(&self, pane: &PaneId) -> Result<Presence, Refusal> {
+        let Some(answer) = self.call("agent.get", json!({ "target": pane.0 }), 0)? else {
+            return Ok(Presence::Absent);
+        };
+        let agent = &answer["result"]["agent"];
+        Ok(match agent["agent_status"].as_str() {
+            Some("idle" | "done") => Presence::Ready,
+            Some("working") => Presence::Busy,
+            Some("blocked") => Presence::Blocked,
+            _ => Presence::Unknown,
+        })
+    }
+
     fn call(&self, method: &str, given: Value, further: i64) -> Result<Option<Value>, Refusal> {
         let unanswered = || Refusal::Unobserved(Unobserved::Unanswered);
         let mut stream = UnixStream::connect(&self.socket_path.0)
-            .map_err(|error| Refusal::Herdr(format!("{}: {error}", self.socket_path.0)))?;
+            .map_err(|_| Refusal::Unobserved(Unobserved::Unsubmitted))?;
         let request = json!({ "id": "flow", "method": method, "params": given });
         let wait = u64::try_from(self.call_timeout.0.saturating_add(further));
         let wait = Duration::from_millis(wait.unwrap_or_default());
@@ -169,6 +219,9 @@ impl Calling for Herdr {
         match error["code"].as_str().unwrap_or_default() {
             "agent_not_running" => Ok(None),
             "agent_prompt_stalled" => Err(Refusal::Unbegun),
+            "agent_blocked" if method == "agent.prompt" => {
+                Err(Refusal::Unobserved(Unobserved::Unsubmitted))
+            }
             code if code.ends_with("_not_found") => Ok(None),
             _ => Err(Refusal::Herdr(
                 error["message"].as_str().unwrap_or_default().to_owned(),

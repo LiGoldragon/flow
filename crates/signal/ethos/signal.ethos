@@ -168,7 +168,7 @@ Signal
   ; What a flow's harness reports of it: that it was prompted, with what was
   ; said where the living said it; that its turn is over, with its size.
   Tokens.Integer
-  Event.[ Prompted.Option<Verbatim> Rested.Tokens ]
+  Event.[ Prompted.Option<Verbatim> Rested.Tokens Arrived.{ Option<Verbatim> ⟦ Delivered ⟧ } ]
 
   ; Unmade is what a flow's harness is started with, where it could not be
   ; written.

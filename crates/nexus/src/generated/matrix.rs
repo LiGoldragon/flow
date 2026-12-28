@@ -32,6 +32,17 @@ pub struct Due {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Mailbox {
+    pub permaflow_id: signal_flow::PermaflowId,
+    pub letter_vector: alloc::vec::Vec<Letter>,
+    pub offered_vector: alloc::vec::Vec<Offered>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct OldRow(pub OldPermaflow);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -40,6 +51,26 @@ pub struct OldRow(pub OldPermaflow);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Moment(pub i64);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Letter {
+    pub delivered_vector: alloc::vec::Vec<signal_flow::Delivered>,
+    pub reaching: flow_emission::Reaching,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Offered {
+    pub flow_id: signal_flow::FlowId,
+    pub delivered: signal_flow::Delivered,
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(

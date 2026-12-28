@@ -1,13 +1,17 @@
 ; What the Flow Nexus remembers, and the stored form of the preceding release.
 Matrix
 [ :signal_flow:[ PermaflowId Address Configuration Handover FlowId SessionId PaneId PreviousFlows Pending
-                 Permaflow RequestId ] ]
+                 Permaflow RequestId Delivered ]
+  :flow_emission:[ Reaching ] ]
 [ Row.Permaflow
   Due.{ RequestId Address Moment String }
+  Mailbox.{ PermaflowId ⟦ Letter ⟧ ⟦ Offered ⟧ }
   OldRow.OldPermaflow ]
 []
 []
 [ Moment.Integer
+  Letter.{ ⟦ Delivered ⟧ Reaching }
+  Offered.{ FlowId Delivered }
   OldHandoverState.[ Unasked Asked Given AskAgain AskedAtSize GivenAtSize ReadyAtSize AskAgainAtSize ]
   OldActivity.[ Working Mended Resting Left Waiting ]
   OldInvestigation.[ Untold Told ]

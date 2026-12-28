@@ -21,7 +21,7 @@ use crate::index::Drawing;
 #[path = "generated/matrix.rs"]
 mod generated;
 
-pub use generated::{Due, Moment, Row};
+pub use generated::{Due, Letter, Mailbox, Moment, Offered, Row};
 
 #[path = "upgrade.rs"]
 mod upgrade;
@@ -32,6 +32,7 @@ pub struct Matrix {
     engine: Engine,
     rows: TableReference<Row>,
     due: TableReference<Due>,
+    mail: TableReference<Mailbox>,
 }
 
 /// Its file, in the Nexus's place.
@@ -103,6 +104,21 @@ impl Tabled for Due {
     }
 }
 
+impl EngineRecord for Mailbox {
+    fn record_key(&self) -> RecordKey {
+        self.permaflow_id.0.key()
+    }
+}
+
+impl Tabled for Mailbox {
+    const TABLE: &'static str = "mail";
+    const FORMAT: &'static str = "mail 1";
+
+    fn table(matrix: &Matrix) -> TableReference<Self> {
+        matrix.mail
+    }
+}
+
 /// What is done with a Matrix.
 pub trait Remembering: Sized {
     fn open() -> io::Result<Self>;
@@ -126,6 +142,14 @@ pub trait Remembering: Sized {
         id: &PermaflowId,
         change: impl FnOnce(&mut Permaflow) -> Answer,
     ) -> Result<Answer, Refusal>;
+
+    fn mailbox(&self, id: &PermaflowId) -> Result<Mailbox, Refusal>;
+
+    fn mail<Answer>(
+        &self,
+        id: &PermaflowId,
+        change: impl FnOnce(&mut Mailbox) -> Answer,
+    ) -> Result<Answer, Refusal>;
 }
 
 impl Remembering for Matrix {
@@ -134,13 +158,17 @@ impl Remembering for Matrix {
         let mut engine = Engine::open(
             EngineOpen::new(FILE, SchemaVersion::new(1))
                 .with_family(&rows)
-                .with_family(&Due::descriptor()),
+                .with_family(&Due::descriptor())
+                .with_family(&Mailbox::descriptor()),
         )
         .map_err(io::Error::other)?;
         Ok(Self {
             rows: engine.upgrade_table(rows).carried()?,
             due: engine
                 .register_table(Due::descriptor())
+                .map_err(io::Error::other)?,
+            mail: engine
+                .register_table(Mailbox::descriptor())
                 .map_err(io::Error::other)?,
             engine,
         })
@@ -195,6 +223,29 @@ impl Remembering for Matrix {
         };
         let answer = change(&mut row);
         self.write(Row(row))?;
+        Ok(answer)
+    }
+
+    fn mailbox(&self, id: &PermaflowId) -> Result<Mailbox, Refusal> {
+        Ok(self.one::<Mailbox>(&id.0)?.unwrap_or_else(|| Mailbox {
+            permaflow_id: id.clone(),
+            letter_vector: Vec::new(),
+            offered_vector: Vec::new(),
+        }))
+    }
+
+    fn mail<Answer>(
+        &self,
+        id: &PermaflowId,
+        change: impl FnOnce(&mut Mailbox) -> Answer,
+    ) -> Result<Answer, Refusal> {
+        let mut mailbox = self.mailbox(id)?;
+        let answer = change(&mut mailbox);
+        if mailbox.letter_vector.is_empty() && mailbox.offered_vector.is_empty() {
+            self.take::<Mailbox>(&id.0)?;
+        } else {
+            self.write(mailbox)?;
+        }
         Ok(answer)
     }
 }

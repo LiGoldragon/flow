@@ -4,12 +4,14 @@
 use flow_emission::{Emission, Open, Outcome, Part, Reaching, Undone};
 use nexus::Unobserved;
 use signal_flow::{
-    Activity, Current, Effort, FlowId, Permaflow, PermaflowId, Refreshing, Refusal, Using,
+    Activity, Current, Delivered, Effort, FlowId, Permaflow, PermaflowId, Refreshing, Refusal,
+    Using,
 };
 
 use crate::curriculum::Composing;
 use crate::delivery::{Calling, Mailing};
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Taken};
+use crate::matrix::Letter;
 
 pub trait Launching {
     /// Starts the flow that follows this one, or the first where none runs.
@@ -61,6 +63,9 @@ impl Launching for Flows {
         let mut taken = self.taken(By::Permaflow(&id))?;
         drop(launching);
         self.flush(&mut taken);
+        if self.waiting(&taken)? {
+            self.watch(&mut taken);
+        }
         launched
     }
 
@@ -173,14 +178,29 @@ impl Opening for Flows {
         // Open asks remain in Read, not as fresh work for a provisional
         // replacement. An explicit Start can recover a stopped flow's work.
         if after.is_none() {
-            parts.extend(before.pending.0.iter().cloned().map(Part::Delivered));
+            parts.extend(
+                before
+                    .pending
+                    .0
+                    .iter()
+                    .filter(|value| !matches!(value, Delivered::Typed(_)))
+                    .cloned()
+                    .map(Part::Delivered),
+            );
         }
-        let row = self.change(id, |row| {
+        let (row, typed) = self.change(id, |row| {
+            let typed: Vec<_> = row
+                .pending
+                .0
+                .iter()
+                .filter(|value| matches!(value, Delivered::Typed(_)))
+                .cloned()
+                .collect();
             row.end(&kept);
             let mut next = next.clone();
             next.activity = Activity::Working;
             row.current_option = Some(next);
-            row.clone()
+            (row.clone(), typed)
         })?;
         let prompted = self.prompt(&row, parts, Reaching::Sending);
         if !matches!(prompted, Ok(true)) {
@@ -195,6 +215,16 @@ impl Opening for Flows {
         if let Some(before) = &before.current_option {
             let undone = Undone::Closing(before.pane_id.clone());
             self.note(taken.row.address()?, undone, self.close(before));
+        }
+        if !typed.is_empty() {
+            self.enqueue(
+                &taken,
+                Letter {
+                    delivered_vector: typed,
+                    reaching: Reaching::Sending,
+                },
+                true,
+            )?;
         }
         Ok(())
     }

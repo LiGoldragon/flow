@@ -23,6 +23,26 @@ pub enum Ending {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub enum Presence {
+    Ready,
+    Busy,
+    Blocked,
+    Unknown,
+    Absent,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Listen(pub signal_flow::PaneId);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Open {
     pub address: signal_flow::Address,
     pub root_option: core::option::Option<signal_flow::Root>,
@@ -139,6 +159,7 @@ pub enum Emission {
     Prompt(Prompt),
     Close(Close),
     Note(Note),
+    Listen(Listen),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -151,6 +172,7 @@ pub enum Outcome {
     Prompting(core::result::Result<Ending, signal_flow::Refusal>),
     Closing(core::result::Result<Ending, signal_flow::Refusal>),
     Noted,
+    Listening(core::result::Result<Presence, signal_flow::Refusal>),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -171,4 +193,8 @@ impl Emitted for Close {
 #[rustfmt::skip]
 impl Emitted for Note {
     type Outcome = ();
+}
+#[rustfmt::skip]
+impl Emitted for Listen {
+    type Outcome = core::result::Result<Presence, signal_flow::Refusal>;
 }

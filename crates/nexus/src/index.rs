@@ -1,11 +1,10 @@
 //! The index: the permaflows, each found by its address, its ID or its flow,
 //! and what a row becomes as its flows go by.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 
-use flow_emission::Reaching;
 use meta_signal_flow::{ModelRecord, PreviousFlowsKept, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
@@ -48,17 +47,19 @@ impl Placed for Flows {
 pub struct Turn {
     delivery: Arc<Mutex<Mail>>,
     pub(crate) launch: Mutex<()>,
-}
-
-/// A batch is not submitted to any terminal until it has an owner.
-pub(crate) struct Letter {
-    pub(crate) delivered: Vec<Delivered>,
-    pub(crate) reaching: Reaching,
+    pub(crate) heard: Mutex<Heard>,
 }
 
 #[derive(Default)]
 pub(crate) struct Mail {
-    pub(crate) waiting: VecDeque<Letter>,
+    pub(crate) watching: bool,
+}
+
+/// Native receipts live apart from the terminal lock. A prompt may call its
+/// hook before the terminal submission returns.
+#[derive(Default)]
+pub(crate) struct Heard {
+    pub(crate) generation: u64,
 }
 
 /// A permaflow, while nothing else reaches its flow.
@@ -82,6 +83,9 @@ pub trait Indexing {
     fn turn(&self, id: &PermaflowId) -> Arc<Turn>;
 
     fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal>;
+
+    /// The author of a native report, including the predecessor closing.
+    fn reporter(&self, flow: &FlowId) -> Result<Permaflow, Refusal>;
 
     /// Waits until nothing else reaches the permaflow's flow.
     fn taken(&self, by: By<'_>) -> Result<Taken, Refusal>;
@@ -124,6 +128,22 @@ impl Indexing for Flows {
             By::Permaflow(id) => Refusal::UnknownPermaflow(id.clone()),
             By::Flow(flow) => Refusal::UnknownFlow(flow.clone()),
         })
+    }
+
+    fn reporter(&self, flow: &FlowId) -> Result<Permaflow, Refusal> {
+        self.matrix()
+            .every::<Row>()?
+            .into_iter()
+            .find(|Row(row)| {
+                row.flow() == Some(flow)
+                    || row
+                        .previous_flows
+                        .0
+                        .iter()
+                        .any(|old| old.flow_id_option.as_ref() == Some(flow))
+            })
+            .map(|Row(row)| row)
+            .ok_or_else(|| Refusal::UnknownFlow(flow.clone()))
     }
 
     fn taken(&self, by: By<'_>) -> Result<Taken, Refusal> {
@@ -268,9 +288,12 @@ impl Continuing for Permaflow {
     }
 
     fn settle(&mut self) {
-        self.pending
-            .0
-            .retain(|delivered| matches!(delivered, Delivered::Question(_) | Delivered::Task(_)));
+        self.pending.0.retain(|delivered| {
+            matches!(
+                delivered,
+                Delivered::Question(_) | Delivered::Task(_) | Delivered::Typed(_)
+            )
+        });
     }
 
     fn keep(&mut self, handover: Handover) {

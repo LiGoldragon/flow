@@ -1,10 +1,11 @@
 //! What a harness tells its hook, as what it is to the Nexus. The names here
 //! are the harness's own.
 
+use flow_emission::Part;
 use flow_emission::Shown;
 use flow_emission::tuning::{Beginning, Prompted_Data, Told};
 use serde_json::Value;
-use signal_flow::{Event, Report_Data, SessionId, Tokens, Verbatim};
+use signal_flow::{Arrived_Data, Event, Report_Data, SessionId, Tokens, Verbatim};
 use translator::Worded;
 
 pub trait Telling {
@@ -15,9 +16,7 @@ pub trait Telling {
 impl Telling for Value {
     fn report(&self, told: &Told) -> Option<Report_Data> {
         let event = match told {
-            Told::Prompted(harness) => {
-                Event::Prompted(harness.typed(self["prompt"].as_str().unwrap_or_default()))
-            }
+            Told::Prompted(harness) => harness.arrived(self["prompt"].as_str().unwrap_or_default()),
             Told::Rested => {
                 let transcript = self["transcript_path"]
                     .as_str()
@@ -40,19 +39,38 @@ trait Judging {
     /// What the living typed: the prompt without the lines the harness puts
     /// around it. Nothing, where it is the harness's own, or whole parts of
     /// what the Nexus prompts with and no more.
-    fn typed(&self, prompt: &str) -> Option<Verbatim>;
+    fn arrived(&self, prompt: &str) -> Event;
 }
 
 impl Judging for Prompted_Data {
-    fn typed(&self, prompt: &str) -> Option<Verbatim> {
+    fn arrived(&self, prompt: &str) -> Event {
         let begins = |text: &str, beginnings: &[Beginning]| {
             let mut beginnings = beginnings.iter();
             beginnings.any(|beginning| text.starts_with(&beginning.0))
         };
         let lines = prompt.lines().filter(|line| !begins(line, &self.around.0));
         let typed = lines.collect::<Vec<_>>().join("\n").trim().to_owned();
-        let sent = Vec::<Shown>::read(&format!("[ {typed} ]")).is_ok();
-        (!sent && !begins(&typed, &self.own.0)).then_some(Verbatim(typed))
+        if typed.is_empty() || begins(&typed, &self.own.0) {
+            return Event::Prompted(None);
+        }
+        let parts = Vec::<Shown>::read(&format!("[ {typed} ]"));
+        match parts {
+            Ok(parts) => Event::Arrived(Arrived_Data {
+                verbatim_option: (!parts.is_empty()
+                    && parts
+                        .iter()
+                        .all(|shown| matches!(shown.0, Part::Delivered(_))))
+                .then(|| Verbatim(typed.clone())),
+                delivered_vector: parts
+                    .into_iter()
+                    .filter_map(|shown| match shown.0 {
+                        Part::Delivered(letter) => Some(letter),
+                        _ => None,
+                    })
+                    .collect(),
+            }),
+            Err(_) => Event::Prompted(Some(Verbatim(typed))),
+        }
     }
 }
 

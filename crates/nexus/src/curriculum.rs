@@ -16,7 +16,7 @@ use signal_curriculum_nexus::{
 };
 use signal_flow::{Permaflow, Refusal};
 
-use crate::index::Continuing;
+use crate::permaflow::Continuing;
 
 pub trait Composing {
     /// The system prompt and the first prompt of this permaflow's next flow.

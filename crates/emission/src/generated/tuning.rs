@@ -40,6 +40,13 @@ pub struct CallTimeout(pub i64);
 )]
 pub struct StartTimeout(pub i64);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Stillness(pub i64);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -49,6 +56,7 @@ pub struct Herdr {
     pub socket_path: SocketPath,
     pub call_timeout: CallTimeout,
     pub start_timeout: StartTimeout,
+    pub stillness: Stillness,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -172,7 +180,7 @@ pub struct Prompted_Data {
 )]
 pub enum Told {
     Prompted(Prompted_Data),
-    Rested,
+    Stopped,
     Reopened(alloc::string::String),
 }
 #[rustfmt::skip]
@@ -557,24 +565,6 @@ pub struct Before(pub Keys);
 )]
 pub struct After(pub Keys);
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct AgentStatus(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for AgentStatus {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -590,7 +580,6 @@ pub struct Harness {
     pub interrupting: Interrupting,
     pub before: Before,
     pub after: After,
-    pub agent_status_option: core::option::Option<AgentStatus>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -608,6 +597,6 @@ pub struct Tuning {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-5752387331829476456i64),
+    ::signal::ContractDigest(3687857938302262296i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );

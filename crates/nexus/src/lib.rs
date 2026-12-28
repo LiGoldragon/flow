@@ -2,15 +2,20 @@
 //!
 //! It takes and gives Signal alone. What it wants done in the world is an
 //! emission, which its translator makes; what a person sets is in its Matrix.
+//!
+//! Two things are told it of a flow, each by one alone who knows: that a
+//! prompt has reached it, by its harness's hook; that it rests, or is gone, by
+//! Herdr.
 
 mod answering;
 mod curriculum;
-mod delivery;
 mod index;
 mod launch;
+mod mail;
 mod matrix;
+mod permaflow;
 mod reminder;
 
 pub use answering::Asked;
 pub use index::{Flows, Placed};
-pub use reminder::Reminding;
+pub use mail::Resuming;

@@ -1,0 +1,13 @@
+onboarding = false
+
+[ui.toast]
+delivery = "terminal"
+
+[ui.sound]
+enabled = false
+
+[session]
+resume_agents_on_restore = false
+
+[update]
+manifest_check = false

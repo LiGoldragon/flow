@@ -9,22 +9,19 @@ use rustix::net::sockopt::socket_peercred;
 use signal_flow::{Call, FlowId, Input, Output};
 use translator::{Translating, Worded};
 use translator_contract::{
-    Dialing, NEXUS, NEXUS_META, PROGRAMS, Resting, Serving, TRANSLATOR, TRANSLATOR_META, TUNING,
+    Dialing, NEXUS, NEXUS_META, Serving, TRANSLATOR, TRANSLATOR_META, TUNING,
 };
 
 fn main() -> io::Result<()> {
-    PROGRAMS.read::<Tuning>()?;
-    TUNING.serve(|stream| stream.tune::<Tuning>())?;
+    let served = TRANSLATOR.serve(|stream| match stream.brings_signal()? {
+        true => stream.emit::<Emission>(),
+        false => stream.call(),
+    })?;
     TRANSLATOR_META.serve(|stream| {
         stream.carry::<meta_signal_flow::Input, meta_signal_flow::Output>(&NEXUS_META)
     })?;
-    TRANSLATOR
-        .serve(|stream| match stream.brings_signal()? {
-            true => stream.emit::<Emission>(),
-            false => stream.call(),
-        })?
-        .join()
-        .map_err(|_| io::Error::other("translator"))
+    TUNING.serve(|stream| stream.tune::<Tuning>())?;
+    served.join().map_err(|_| io::Error::other("translator"))
 }
 
 trait Calling {

@@ -8,7 +8,7 @@ use translator_contract::{PROGRAMS, Resting};
 use crate::tuning::{Harness, Tuning};
 
 pub trait Declared: Sized {
-    /// The Tuning, as it is now.
+    /// The Tuning, as it is now, where there is one.
     fn held() -> Result<Self, Refusal>;
 
     fn harness(&self, target: &Target) -> Result<&Harness, Refusal>;
@@ -16,9 +16,7 @@ pub trait Declared: Sized {
 
 impl Declared for Tuning {
     fn held() -> Result<Self, Refusal> {
-        PROGRAMS
-            .read()
-            .map_err(|error| Refusal::Unmade(error.to_string()))
+        PROGRAMS.read().map_err(|_| Refusal::Untuned)
     }
 
     fn harness(&self, target: &Target) -> Result<&Harness, Refusal> {

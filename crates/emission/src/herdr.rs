@@ -7,7 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use nexus::Unobserved;
-use serde_json::{Value, json};
+use serde_json::{Value, from_str, json};
 use signal_flow::{FlowId, PaneId, Refusal, SessionId};
 use translator::Worded;
 
@@ -15,8 +15,12 @@ use crate::emit::Making;
 use crate::harness::Starting;
 use crate::link::Linking;
 use crate::tuned::Declared;
-use crate::tuning::{Herdr, Key, Tuning};
-use crate::{Close, Ending, Listen, Open, Opened, Presence, Prompt, Reaching};
+use crate::tuning::{Herdr, Key, Keys, Tuning};
+use crate::{Close, Open, Opened, Prompt, Put, Reaching, Rest, Still};
+
+/// What it says of a harness the living is asked something in, or has a menu
+/// open in.
+const BLOCKED: &str = "agent_blocked";
 
 /// The pane's shell shows its prompt before the harness is started: a line
 /// typed before that is cut at 4,095 characters.
@@ -35,11 +39,8 @@ impl Making for Open {
         };
         let start = self.start(&tuning, &flow, &session)?;
         if let Some(current) = &self.current_option {
-            Close {
-                pane_id: current.pane_id.clone(),
-                flow_id: current.flow_id.clone(),
-            }
-            .make()?;
+            herdr.close(&current.pane_id)?;
+            tuning.directory.clear(&flow);
         }
         tuning
             .directory
@@ -50,192 +51,246 @@ impl Making for Open {
             "label": self.address.word(),
             "env": start.variables,
         });
-        let created = herdr.call("workspace.create", workspace, 0);
-        let Ok(Some(answer)) = created else {
-            tuning.directory.clear(&flow);
-            return Err(created.err().unwrap_or(Refusal::Down(self.address.clone())));
+        let agent = json!({
+            "name": flow.agent(),
+            "kind": self.target.word().to_lowercase(),
+            "args": start.arguments,
+        });
+        let pane_id = herdr
+            .open(workspace, agent)
+            .inspect_err(|_| tuning.directory.clear(&flow))?;
+        Ok(Opened {
+            flow_id: flow,
+            session_id: session,
+            pane_id,
+        })
+    }
+}
+
+impl Making for Prompt {
+    type Made = Put;
+
+    fn make(&self) -> Result<Put, Refusal> {
+        let tuning = Tuning::held()?;
+        let (herdr, harness) = (&tuning.herdr, tuning.harness(&self.target)?);
+        let parts = self.part_vector.iter().map(|part| Ok(part.make()?.word()));
+        let parts: Vec<String> = parts.collect::<Result<_, Refusal>>()?;
+        let text = json!({ "target": self.flow_id.agent(), "text": parts.join("\n\n") });
+        let (free, press) = (
+            || herdr.free(&self.flow_id),
+            |keys: &Keys| herdr.press(&self.flow_id, &keys.0),
+        );
+        let [cut, before, after] = [&harness.interrupting.0, &harness.before.0, &harness.after.0];
+        let ready = match (&self.reaching, free()) {
+            (Reaching::Sending, free) => free.and_then(|()| press(before)),
+            (_, Err(said)) if !said.is(BLOCKED) => Err(said),
+            // Cut before its model has said a word, a harness gives back what
+            // it had been given, to be edited: it goes in again with this.
+            (_, menu) => menu
+                .or_else(|_| press(cut))
+                .and_then(|()| press(before))
+                .and_then(|()| press(cut))
+                .and_then(|()| free()),
         };
-        let pane = answer["result"]["root_pane"]["pane_id"].as_str();
-        let pane = pane.ok_or(Refusal::Unobserved(Unobserved::Unanswered))?;
-        let wait = herdr.start_timeout.0;
+        let prompted = ready
+            .and_then(|()| herdr.call("agent.prompt", text))
+            .and_then(|_| press(after));
+        match prompted {
+            Ok(()) => Ok(Put::Submitted),
+            Err(said) if said.gone() => Ok(Put::Gone),
+            Err(said) if said.is(BLOCKED) => Ok(Put::Blocked),
+            Err(said) => Err(said.into()),
+        }
+    }
+}
+
+/// It rests once it is idle and has been so for a while: Herdr sees the end of
+/// a turn some moments before that of a harness which was killed, and the
+/// beginning of one some moments after it.
+impl Making for Rest {
+    type Made = Still;
+
+    fn make(&self) -> Result<Still, Refusal> {
+        let herdr = Tuning::held()?.herdr;
+        let still = herdr.stillness.0;
+        loop {
+            let idle = json!({ "target": self.0.agent(), "until": ["idle", "done"] });
+            let stirs = json!({
+                "target": self.0.agent(),
+                "until": ["working", "blocked", "unknown"],
+                "timeout_ms": still,
+            });
+            let ended = herdr
+                .called("agent.wait", idle, None)
+                .and_then(|_| herdr.waited("agent.wait", stirs, still));
+            match ended {
+                Ok(_) => {}
+                Err(said) if said.is("timeout") => return Ok(Still::Resting),
+                Err(said) if said.gone() => return Ok(Still::Gone),
+                Err(said) => return Err(said.into()),
+            }
+        }
+    }
+}
+
+impl Making for Close {
+    type Made = FlowId;
+
+    fn make(&self) -> Result<FlowId, Refusal> {
+        let tuning = Tuning::held()?;
+        tuning.herdr.close(&self.pane_id)?;
+        tuning.directory.clear(&self.flow_id);
+        Ok(self.flow_id.clone())
+    }
+}
+
+/// The name Herdr has for a flow's harness, as long as that is there.
+trait Named {
+    fn agent(&self) -> String;
+}
+
+impl Named for FlowId {
+    fn agent(&self) -> String {
+        format!("flow-{}", self.0)
+    }
+}
+
+/// What Herdr says where it does not do what it is asked.
+enum Said {
+    No { code: String, message: String },
+    Unobserved(Unobserved),
+}
+
+trait Judged {
+    fn is(&self, code: &str) -> bool;
+
+    /// There is no such harness, or no such pane.
+    fn gone(&self) -> bool;
+}
+
+impl Judged for Said {
+    fn is(&self, code: &str) -> bool {
+        matches!(self, Self::No { code: said, .. } if said == code)
+    }
+
+    fn gone(&self) -> bool {
+        ["agent_not_running", "agent_not_found", "pane_not_found"]
+            .iter()
+            .any(|code| self.is(code))
+    }
+}
+
+impl From<Said> for Refusal {
+    fn from(said: Said) -> Self {
+        match said {
+            Said::No { message, .. } => Self::Herdr(message),
+            Said::Unobserved(unobserved) => Self::Unobserved(unobserved),
+        }
+    }
+}
+
+/// One request: a line of JSON, answered with a line.
+trait Calling {
+    fn call(&self, method: &str, given: Value) -> Result<Value, Said>;
+
+    /// It may take this many milliseconds past those of every call.
+    fn waited(&self, method: &str, given: Value, further: i64) -> Result<Value, Said>;
+
+    /// Within these milliseconds, or as long as it takes.
+    fn called(&self, method: &str, given: Value, within: Option<i64>) -> Result<Value, Said>;
+
+    /// Starts this agent in a pane of its own, and waits until it is up.
+    fn open(&self, workspace: Value, agent: Value) -> Result<PaneId, Said>;
+
+    fn press(&self, flow: &FlowId, keys: &[Key]) -> Result<(), Said>;
+
+    /// Whether a prompt can be typed there.
+    fn free(&self, flow: &FlowId) -> Result<(), Said>;
+
+    /// Closes a pane, where it is still there.
+    fn close(&self, pane: &PaneId) -> Result<(), Said>;
+}
+
+impl Calling for Herdr {
+    fn call(&self, method: &str, given: Value) -> Result<Value, Said> {
+        self.waited(method, given, 0)
+    }
+
+    fn waited(&self, method: &str, given: Value, further: i64) -> Result<Value, Said> {
+        let within = self.call_timeout.0.saturating_add(further);
+        self.called(method, given, Some(within))
+    }
+
+    fn called(&self, method: &str, given: Value, within: Option<i64>) -> Result<Value, Said> {
+        let mut stream = UnixStream::connect(&self.socket_path.0)
+            .map_err(|_| Said::Unobserved(Unobserved::Unsubmitted))?;
+        let request = json!({ "id": "flow", "method": method, "params": given });
+        let within = within.map(|wait| Duration::from_millis(wait.unsigned_abs()));
+        let mut said = String::new();
+        let answered = stream
+            .set_read_timeout(within)
+            .and_then(|()| stream.write_all(format!("{request}\n").as_bytes()))
+            .and_then(|()| BufReader::new(stream).read_line(&mut said));
+        let answer = answered.ok().and_then(|_| from_str::<Value>(&said).ok());
+        let mut answer = answer.ok_or(Said::Unobserved(Unobserved::Unanswered))?;
+        let Some(error) = answer.get("error") else {
+            return Ok(answer["result"].take());
+        };
+        let word = |name: &str| error[name].as_str().unwrap_or_default().to_owned();
+        Err(Said::No {
+            code: word("code"),
+            message: word("message"),
+        })
+    }
+
+    fn open(&self, workspace: Value, mut agent: Value) -> Result<PaneId, Said> {
+        let wait = self.start_timeout.0;
+        let made = self.call("workspace.create", workspace)?;
+        let pane = &made["root_pane"]["pane_id"];
         let shown = json!({
             "pane_id": pane,
             "source": "visible",
             "match": { "type": "regex", "value": r"\S" },
             "timeout_ms": wait,
         });
-        let agent = json!({
-            "name": format!("flow-{}", flow.0),
-            "kind": self.target.word().to_lowercase(),
-            "pane_id": pane,
-            "timeout_ms": wait,
-            "args": start.arguments,
-        });
+        agent["pane_id"] = pane.clone();
+        agent["timeout_ms"] = wait.into();
         let up = json!({ "target": pane, "timeout_ms": wait });
-        let opened = Opened {
-            flow_id: flow,
-            session_id: session,
-            pane_id: PaneId(pane.to_owned()),
-        };
-        for (method, parameters) in [
-            ("pane.wait_for_output", shown),
-            ("agent.start", agent),
-            ("agent.wait", up),
-        ] {
-            let called = herdr.call(method, parameters, wait);
-            if !matches!(called, Ok(Some(_))) {
-                let _ = Close {
-                    pane_id: opened.pane_id,
-                    flow_id: opened.flow_id,
-                }
-                .make();
-                let gone = Refusal::Herdr(format!("{method}: the harness is gone"));
-                return Err(called.err().unwrap_or(gone));
-            }
-        }
-        Ok(opened)
-    }
-}
-
-impl Making for Prompt {
-    type Made = Ending;
-
-    fn make(&self) -> Result<Ending, Refusal> {
-        let tuning = Tuning::held()?;
-        let (herdr, harness) = (&tuning.herdr, tuning.harness(&self.target)?);
-        if matches!(self.reaching, Reaching::Sending) {
-            match herdr
-                .presence(&self.pane_id)
-                .map_err(Refusal::before_prompt)?
-            {
-                Presence::Blocked => return Err(Refusal::Unobserved(Unobserved::Unsubmitted)),
-                Presence::Absent => return Ok(Ending::Gone),
-                _ => {}
-            }
-        }
-        let interrupting = match self.reaching {
-            Reaching::Sending => &[][..],
-            Reaching::Interrupting => &harness.interrupting.0.0,
-        };
-        let parts = self.part_vector.iter().map(|part| Ok(part.make()?.word()));
-        let parts: Vec<String> = parts.collect::<Result<_, Refusal>>()?;
-        let begun = harness.agent_status_option.as_ref();
-        let prompt = json!({
-            "target": self.pane_id.0,
-            "text": parts.join("\n\n"),
-            "wait": begun.map(|begun| json!({ "until": [begun.0] })),
-        });
-        let before = [interrupting, &harness.before.0.0].concat();
-        if herdr
-            .press(&self.pane_id, &before)
-            .map_err(Refusal::before_prompt)?
-            .is_none()
-        {
-            return Ok(Ending::Gone);
-        }
-        let prompted = herdr.call("agent.prompt", prompt, 0);
-        if let Err(refusal) = herdr.press(&self.pane_id, &harness.after.0.0) {
-            eprintln!("{} {}", self.pane_id.0, refusal.word());
-        }
-        Ok(prompted?.map_or(Ending::Gone, |_| Ending::Made))
-    }
-}
-
-impl Making for Listen {
-    type Made = Presence;
-
-    fn make(&self) -> Result<Presence, Refusal> {
-        Tuning::held()?.herdr.presence(&self.0)
-    }
-}
-
-impl Making for Close {
-    type Made = Ending;
-
-    fn make(&self) -> Result<Ending, Refusal> {
-        let tuning = Tuning::held()?;
-        let pane = json!({ "pane_id": self.pane_id.0 });
-        let closed = tuning.herdr.call("pane.close", pane, 0)?;
-        tuning.directory.clear(&self.flow_id);
-        Ok(closed.map_or(Ending::Gone, |_| Ending::Made))
-    }
-}
-
-/// One request: a line of JSON, answered with a line; none, where there is no
-/// such harness. It may take this many milliseconds past those of every call.
-trait Calling {
-    fn call(&self, method: &str, given: Value, further: i64) -> Result<Option<Value>, Refusal>;
-
-    fn press(&self, pane: &PaneId, keys: &[Key]) -> Result<Option<Value>, Refusal>;
-
-    fn presence(&self, pane: &PaneId) -> Result<Presence, Refusal>;
-}
-
-trait Unsubmitted {
-    fn before_prompt(self) -> Self;
-}
-
-impl Unsubmitted for Refusal {
-    fn before_prompt(self) -> Self {
-        match self {
-            Self::Unobserved(_) => Self::Unobserved(Unobserved::Unsubmitted),
-            refusal => refusal,
-        }
-    }
-}
-
-impl Calling for Herdr {
-    fn presence(&self, pane: &PaneId) -> Result<Presence, Refusal> {
-        let Some(answer) = self.call("agent.get", json!({ "target": pane.0 }), 0)? else {
-            return Ok(Presence::Absent);
-        };
-        let agent = &answer["result"]["agent"];
-        Ok(match agent["agent_status"].as_str() {
-            Some("idle" | "done") => Presence::Ready,
-            Some("working") => Presence::Busy,
-            Some("blocked") => Presence::Blocked,
-            _ => Presence::Unknown,
-        })
+        let pane = PaneId(pane.as_str().unwrap_or_default().to_owned());
+        self.waited("pane.wait_for_output", shown, wait)
+            .and_then(|_| self.waited("agent.start", agent, wait))
+            .and_then(|_| self.waited("agent.wait", up, wait))
+            .inspect_err(|_| {
+                let _ = self.close(&pane);
+            })?;
+        Ok(pane)
     }
 
-    fn call(&self, method: &str, given: Value, further: i64) -> Result<Option<Value>, Refusal> {
-        let unanswered = || Refusal::Unobserved(Unobserved::Unanswered);
-        let mut stream = UnixStream::connect(&self.socket_path.0)
-            .map_err(|_| Refusal::Unobserved(Unobserved::Unsubmitted))?;
-        let request = json!({ "id": "flow", "method": method, "params": given });
-        let wait = u64::try_from(self.call_timeout.0.saturating_add(further));
-        let wait = Duration::from_millis(wait.unwrap_or_default());
-        let mut said = String::new();
-        stream
-            .set_read_timeout(Some(wait))
-            .and_then(|()| stream.set_write_timeout(Some(wait)))
-            .and_then(|()| stream.write_all(format!("{request}\n").as_bytes()))
-            .and_then(|()| BufReader::new(stream).read_line(&mut said))
-            .map_err(|_| unanswered())?;
-        let answer: Value = serde_json::from_str(&said).map_err(|_| unanswered())?;
-        let Some(error) = answer.get("error") else {
-            return Ok(Some(answer));
-        };
-        match error["code"].as_str().unwrap_or_default() {
-            "agent_not_running" => Ok(None),
-            "agent_prompt_stalled" => Err(Refusal::Unbegun),
-            "agent_blocked" if method == "agent.prompt" => {
-                Err(Refusal::Unobserved(Unobserved::Unsubmitted))
-            }
-            code if code.ends_with("_not_found") => Ok(None),
-            _ => Err(Refusal::Herdr(
-                error["message"].as_str().unwrap_or_default().to_owned(),
-            )),
-        }
-    }
-
-    fn press(&self, pane: &PaneId, keys: &[Key]) -> Result<Option<Value>, Refusal> {
+    fn press(&self, flow: &FlowId, keys: &[Key]) -> Result<(), Said> {
         if keys.is_empty() {
-            return Ok(Some(Value::Null));
+            return Ok(());
         }
         let keys: Vec<&str> = keys.iter().map(|key| &*key.0).collect();
-        let keys = json!({ "target": pane.0, "keys": keys });
-        self.call("agent.send_keys", keys, 0)
+        let keys = json!({ "target": flow.agent(), "keys": keys });
+        self.call("agent.send_keys", keys).map(drop)
+    }
+
+    fn free(&self, flow: &FlowId) -> Result<(), Said> {
+        let there = self.call("agent.get", json!({ "target": flow.agent() }))?;
+        match there["agent"]["agent_status"].as_str() {
+            Some("blocked") => Err(Said::No {
+                code: BLOCKED.to_owned(),
+                message: "the harness is blocked".to_owned(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    fn close(&self, pane: &PaneId) -> Result<(), Said> {
+        match self.call("pane.close", json!({ "pane_id": pane.0 })) {
+            Err(said) if !said.gone() => Err(said),
+            _ => Ok(()),
+        }
     }
 }
 

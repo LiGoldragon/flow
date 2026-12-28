@@ -40,8 +40,8 @@ Signal
 
   Investigator.Address
 
-  ; The milliseconds until a reminder that could not be given is given again.
-  ReminderWait.Integer
+  ; The milliseconds a harness may take to say that it has what it was given.
+  Beginning.Integer
 
   Settings.{
     Curriculum
@@ -50,4 +50,4 @@ Signal
     PreviousFlowsKept
     ⟦ ModelRecord ⟧
     Option<Investigator>
-    ReminderWait } ]
+    Beginning } ]

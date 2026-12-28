@@ -1,30 +1,47 @@
 //! The index: the permaflows, each found by its address, its ID or its flow,
-//! and what a row becomes as its flows go by.
+//! and what is held of each while this Nexus runs.
 
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 
-use meta_signal_flow::{ModelRecord, PreviousFlowsKept, SETTINGS, Settings};
+use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Handover, Message,
-    Model, Modules, Pending, Permaflow, PermaflowId, PreviousFlow, PreviousFlows, Refreshing,
-    Refusal, RequestId, Said, Using,
+    Address, Configuration, Edit, Effort, Features, FlowId, Model, Modules, Next, Pending,
+    Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
 
-use crate::matrix::{Matrix, Remembering, Row};
+use crate::matrix::{Due, Matrix, Remembering, Row};
+use crate::permaflow::{Continuing, Lettered};
 
 /// The permaflows and their flows, held once and shared.
 #[derive(Clone)]
-pub struct Flows(pub(crate) Arc<Held>);
+pub struct Flows(Arc<Held>);
 
-pub struct Held {
+struct Held {
     matrix: Mutex<Matrix>,
     settings: Mutex<Settings>,
-    turns: Mutex<HashMap<PermaflowId, Arc<Turn>>>,
+    /// Whoever holds a permaflow's reaches its flow, and nobody else does.
+    hands: Mutex<HashMap<PermaflowId, Arc<Mutex<()>>>>,
+    heard: Mutex<HashMap<FlowId, Heard>>,
+}
+
+/// What is heard of a flow while this Nexus runs.
+#[derive(Default)]
+pub struct Heard {
+    /// How many prompts it has had.
+    pub prompts: u64,
+    /// What it had been given when it last stopped. Some of that may have
+    /// waited in its harness for the turn after: at the next stop it is over.
+    pub stopped: Vec<RequestId>,
+    /// It is in a turn, and somebody waits for its end.
+    pub watched: bool,
+    /// Who is giving it a prompt, and waits to hear that it has it.
+    pub giver: Option<Sender<Vec<RequestId>>>,
 }
 
 pub trait Placed: Sized {
@@ -37,58 +54,34 @@ impl Placed for Flows {
         Ok(Self(Arc::new(Held {
             matrix: Mutex::new(Matrix::open()?),
             settings: Mutex::new(SETTINGS.read()?),
-            turns: Mutex::default(),
+            hands: Mutex::default(),
+            heard: Mutex::default(),
         })))
     }
 }
 
-/// One recipient's terminal submissions and turnover.
-#[derive(Default)]
-pub struct Turn {
-    delivery: Arc<Mutex<Mail>>,
-    pub(crate) launch: Mutex<()>,
-    pub(crate) heard: Mutex<Heard>,
-}
-
-#[derive(Default)]
-pub(crate) struct Mail {
-    pub(crate) watching: bool,
-}
-
-/// Native receipts live apart from the terminal lock. A prompt may call its
-/// hook before the terminal submission returns.
-#[derive(Default)]
-pub(crate) struct Heard {
-    pub(crate) generation: u64,
-}
-
-/// A permaflow, while nothing else reaches its flow.
-pub struct Taken {
-    pub row: Permaflow,
-    pub(crate) mail: OwnedMutexGuard<Mail>,
-}
-
-/// A permaflow, by one of its three names: the last is that of the flow that
-/// runs.
+/// A permaflow, by one of its names: the last two are that of the flow that
+/// runs, and that of any flow it has or had.
 #[derive(Clone, Copy)]
 pub enum By<'name> {
     Address(&'name Address),
     Permaflow(&'name PermaflowId),
     Flow(&'name FlowId),
+    AnyFlow(&'name FlowId),
 }
 
 pub trait Indexing {
     fn matrix(&self) -> MutexGuard<'_, Matrix>;
 
-    fn turn(&self, id: &PermaflowId) -> Arc<Turn>;
+    fn heard(&self) -> MutexGuard<'_, HashMap<FlowId, Heard>>;
+
+    /// Waits until nobody else reaches this permaflow's flow.
+    fn hands(&self, id: &PermaflowId) -> OwnedMutexGuard<()>;
 
     fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal>;
 
-    /// The author of a native report, including the predecessor closing.
-    fn reporter(&self, flow: &FlowId) -> Result<Permaflow, Refusal>;
-
-    /// Waits until nothing else reaches the permaflow's flow.
-    fn taken(&self, by: By<'_>) -> Result<Taken, Refusal>;
+    /// An id that nothing has.
+    fn request_id(&self) -> Result<RequestId, Refusal>;
 
     fn settings(&self) -> Settings;
 
@@ -112,45 +105,55 @@ impl Indexing for Flows {
         self.0.matrix.blocking_lock()
     }
 
-    fn turn(&self, id: &PermaflowId) -> Arc<Turn> {
-        Arc::clone(self.0.turns.blocking_lock().entry(id.clone()).or_default())
+    fn heard(&self) -> MutexGuard<'_, HashMap<FlowId, Heard>> {
+        self.0.heard.blocking_lock()
+    }
+
+    fn hands(&self, id: &PermaflowId) -> OwnedMutexGuard<()> {
+        let hands = Arc::clone(self.0.hands.blocking_lock().entry(id.clone()).or_default());
+        hands.blocking_lock_owned()
     }
 
     fn row(&self, by: By<'_>) -> Result<Permaflow, Refusal> {
         let rows = self.matrix().every::<Row>()?;
+        let runs = |row: &Permaflow, flow: &FlowId| {
+            let running = row.current_option.as_ref();
+            running.is_some_and(|running| running.flow_id == *flow)
+        };
         let found = rows.into_iter().find(|Row(row)| match by {
             By::Address(address) => row.address_option.as_ref() == Some(address),
             By::Permaflow(id) => row.permaflow_id == *id,
-            By::Flow(flow) => row.flow() == Some(flow),
+            By::Flow(flow) => runs(row, flow),
+            By::AnyFlow(flow) => {
+                let next = row.next_option.as_ref();
+                let mut previous = row.previous_flows.0.iter();
+                runs(row, flow)
+                    || next.is_some_and(|Next(next)| next.flow_id == *flow)
+                    || previous.any(|previous| previous.flow_id == *flow)
+            }
         });
         found.map(|Row(row)| row).ok_or_else(|| match by {
             By::Address(address) => Refusal::UnknownAddress(address.clone()),
             By::Permaflow(id) => Refusal::UnknownPermaflow(id.clone()),
-            By::Flow(flow) => Refusal::UnknownFlow(flow.clone()),
+            By::Flow(flow) | By::AnyFlow(flow) => Refusal::UnknownFlow(flow.clone()),
         })
     }
 
-    fn reporter(&self, flow: &FlowId) -> Result<Permaflow, Refusal> {
-        self.matrix()
-            .every::<Row>()?
-            .into_iter()
-            .find(|Row(row)| {
-                row.flow() == Some(flow)
-                    || row
-                        .previous_flows
-                        .0
-                        .iter()
-                        .any(|old| old.flow_id_option.as_ref() == Some(flow))
-            })
-            .map(|Row(row)| row)
-            .ok_or_else(|| Refusal::UnknownFlow(flow.clone()))
-    }
-
-    fn taken(&self, by: By<'_>) -> Result<Taken, Refusal> {
-        let id = self.row(by)?.permaflow_id;
-        let held = Arc::clone(&self.turn(&id).delivery).blocking_lock_owned();
-        let row = self.row(by)?;
-        Ok(Taken { row, mail: held })
+    fn request_id(&self) -> Result<RequestId, Refusal> {
+        let (rows, dues) = {
+            let matrix = self.matrix();
+            (matrix.every::<Row>()?, matrix.every::<Due>()?)
+        };
+        loop {
+            let id = RequestId(Id::drawn());
+            let letters = rows.iter().flat_map(|Row(row)| row.letters());
+            let mut had = letters
+                .map(Lettered::id)
+                .chain(dues.iter().map(|due| &due.request_id));
+            if !had.any(|had| *had == id) {
+                return Ok(id);
+            }
+        }
     }
 
     fn settings(&self) -> Settings {
@@ -166,7 +169,11 @@ impl Indexing for Flows {
 
     fn mint(&self) -> Result<PermaflowId, Refusal> {
         let matrix = self.matrix();
-        let id = PermaflowId(matrix.unused::<Row>()?);
+        let mut id = Id::drawn();
+        while matrix.one::<Row>(&id)?.is_some() {
+            id = Id::drawn();
+        }
+        let id = PermaflowId(id);
         matrix.write(Row(Permaflow {
             permaflow_id: id.clone(),
             address_option: None,
@@ -180,22 +187,22 @@ impl Indexing for Flows {
             },
             handover_option: None,
             current_option: None,
+            next_option: None,
             previous_flows: PreviousFlows(Vec::new()),
+            waiting: Waiting(Vec::new()),
             pending: Pending(Vec::new()),
         }))?;
         Ok(id)
     }
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal> {
-        let matrix = self.matrix();
         if let Edit::Address(address) = &edit
-            && matrix.every::<Row>()?.iter().any(|Row(row)| {
-                row.address_option.as_ref() == Some(address) && row.permaflow_id != *id
-            })
+            && let Ok(row) = self.row(By::Address(address))
+            && row.permaflow_id != *id
         {
             return Err(Refusal::AddressTaken(address.clone()));
         }
-        matrix.change(id, |row| match edit {
+        self.change(id, |row| match edit {
             Edit::Address(address) => row.address_option = Some(address),
             Edit::Model(model) => row.configuration.model_option = Some(model),
             Edit::Effort(effort) => row.configuration.effort = effort,
@@ -211,162 +218,13 @@ impl Indexing for Flows {
         id: &PermaflowId,
         change: impl FnOnce(&mut Permaflow) -> Answer,
     ) -> Result<Answer, Refusal> {
-        self.matrix().change(id, change)
-    }
-}
-
-/// A permaflow, through its flows.
-pub trait Continuing {
-    fn address(&self) -> Result<&Address, Refusal>;
-
-    /// The running flow.
-    fn running(&self) -> Result<&Current, Refusal>;
-
-    fn flow(&self) -> Option<&FlowId>;
-
-    /// The handover the next flow is given, where it is to have one.
-    fn handover(&self, using: &Using) -> Result<Option<Handover>, Refusal>;
-
-    /// The running flow becomes the newest of the previous ones.
-    fn end(&mut self, kept: &PreviousFlowsKept);
-
-    /// What has been read is pending no more: the open requests are.
-    fn settle(&mut self);
-
-    /// The running flow gives its handover, in the place of the one before. It
-    /// covers what was read until now, or until it was asked for: the refresh
-    /// is then due.
-    fn keep(&mut self, handover: Handover);
-
-    fn refreshing(&mut self, refreshing: Refreshing);
-
-    /// The request of this id is open no more: false, where it was not.
-    fn answer(&mut self, id: &RequestId) -> bool;
-}
-
-impl Continuing for Permaflow {
-    fn address(&self) -> Result<&Address, Refusal> {
-        self.address_option
-            .as_ref()
-            .ok_or_else(|| Refusal::NoAddress(self.permaflow_id.clone()))
-    }
-
-    fn running(&self) -> Result<&Current, Refusal> {
-        let down = Refusal::Down(self.address()?.clone());
-        self.current_option.as_ref().ok_or(down)
-    }
-
-    fn flow(&self) -> Option<&FlowId> {
-        self.current_option.as_ref().map(|current| &current.flow_id)
-    }
-
-    fn handover(&self, using: &Using) -> Result<Option<Handover>, Refusal> {
-        if let Using::Once(handover) = using {
-            return Ok(handover.clone());
-        }
-        let previous = self.previous_flows.0.first();
-        let kept = match &self.current_option {
-            Some(_) => self.handover_option.clone(),
-            None => previous.and_then(|previous| previous.handover_option.clone()),
+        let matrix = self.matrix();
+        let Some(Row(mut row)) = matrix.one::<Row>(&id.0)? else {
+            return Err(Refusal::UnknownPermaflow(id.clone()));
         };
-        kept.ok_or(Refusal::NoHandover).map(Some)
-    }
-
-    fn end(&mut self, kept: &PreviousFlowsKept) {
-        if let Some(current) = self.current_option.take() {
-            self.previous_flows.0.insert(
-                0,
-                PreviousFlow {
-                    flow_id_option: Some(current.flow_id),
-                    handover_option: self.handover_option.take(),
-                },
-            );
-            self.previous_flows
-                .0
-                .truncate(usize::try_from(kept.0).unwrap_or_default());
-        }
-    }
-
-    fn settle(&mut self) {
-        self.pending.0.retain(|delivered| {
-            matches!(
-                delivered,
-                Delivered::Question(_) | Delivered::Task(_) | Delivered::Typed(_)
-            )
-        });
-    }
-
-    fn keep(&mut self, handover: Handover) {
-        let current = self.current_option.as_ref();
-        if current.is_none_or(|current| current.refreshing == Refreshing::Unasked) {
-            self.settle();
-        }
-        self.handover_option = Some(handover);
-        if let Some(current) = &mut self.current_option
-            && let Refreshing::Asked | Refreshing::Missed = current.refreshing
-        {
-            current.refreshing = Refreshing::Due(Using::Kept);
-        }
-    }
-
-    fn refreshing(&mut self, refreshing: Refreshing) {
-        if let Some(current) = &mut self.current_option {
-            current.refreshing = refreshing;
-        }
-    }
-
-    fn answer(&mut self, id: &RequestId) -> bool {
-        let open = self.pending.0.len();
-        self.pending.0.retain(|delivered| match delivered {
-            Delivered::Question(question) => question.request_id != *id,
-            Delivered::Task(task) => task.request_id != *id,
-            _ => true,
-        });
-        self.pending.0.len() < open
-    }
-}
-
-/// A message, once it has a sender and an id: this one, or that of what it is
-/// to.
-pub trait Sent {
-    fn delivered(&self, address: &Address, id: RequestId) -> (RequestId, Delivered);
-}
-
-impl Sent for Message {
-    fn delivered(&self, address: &Address, id: RequestId) -> (RequestId, Delivered) {
-        let address = address.clone();
-        let id = match self {
-            Self::Result(reply) | Self::Done(reply) | Self::Withdrawal(reply) => {
-                reply.request_id.clone()
-            }
-            _ => id,
-        };
-        let said = |string: &String| Said {
-            address: address.clone(),
-            request_id: id.clone(),
-            string: string.clone(),
-        };
-        let delivered = match self {
-            Self::Order(string) => Delivered::Order(said(string)),
-            Self::Question(string) => Delivered::Question(said(string)),
-            Self::Notice(string) => Delivered::Notice(said(string)),
-            Self::Result(reply) => Delivered::Result(said(&reply.string)),
-            Self::Done(reply) => Delivered::Done(said(&reply.string)),
-            Self::Withdrawal(reply) => Delivered::Withdrawal(said(&reply.string)),
-            Self::Living(living) => Delivered::Living(signal_flow::Delivered_Living_Data {
-                address: address.clone(),
-                request_id: id.clone(),
-                context: living.context.clone(),
-                verbatim: living.verbatim.clone(),
-            }),
-            Self::Task(task) => Delivered::Task(signal_flow::Delivered_Task_Data {
-                address: address.clone(),
-                request_id: id.clone(),
-                minutes: task.minutes,
-                string: task.string.clone(),
-            }),
-        };
-        (id, delivered)
+        let answer = change(&mut row);
+        matrix.write(Row(row))?;
+        Ok(answer)
     }
 }
 
@@ -384,7 +242,7 @@ impl Chosen for Settings {
     }
 }
 
-pub trait Drawing {
+trait Drawing {
     fn drawn() -> Self;
 }
 

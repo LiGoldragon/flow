@@ -1,33 +1,33 @@
 ; What the Flow Nexus wants done in the world: a flow's harness opened in a
-; pane of its own and prompted, and the pane closed; and what was not done
-; noted in the journal, where nobody waits for it. Each emission is made by
-; the translator and has one outcome, in the same order.
+; pane of its own, prompted, waited for until it rests, and closed; and what
+; was not done noted in the journal, where nobody waits for it. Each emission
+; is made by the translator and has one outcome, in the same order.
 ;
 ; Open names the flow: the translator draws its session's identifier, and the
 ; FlowId is that identifier's beginning. Given one to open again, it closes
 ; that one's pane once it has all that opens the next. Opened is up and ready
-; to be prompted; one that does not come up is closed, and Down. A harness
-; that is not there any more is Gone.
+; to be prompted; one that does not come up is closed. A harness that is not
+; there any more is Gone; one with a question to the living, or a menu of his,
+; is Blocked, and is not prompted.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Modules Features RequestId Refusal ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Features Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
-[ Open Prompt Close Note Listen ]
+[ Open Prompt Rest Close Note ]
 [ Opening.Result<Opened Refusal>
-  Prompting.Result<Ending Refusal>
-  Closing.Result<Ending Refusal>
-  Noted
-  Listening.Result<Presence Refusal> ]
-[ Ending.[ Made Gone ]
-  Presence.[ Ready Busy Blocked Unknown Absent ]
-  Listen.PaneId
-
-  Open.{ Address Option<Root> Target ModelId Effort Features Option<Current> SystemText }
+  Prompting.Result<Put Refusal>
+  Resting.Result<Still Refusal>
+  Closing.Result<FlowId Refusal>
+  Noted ]
+[ Open.{ Address Option<Root> Target ModelId Effort Features Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }
 
   ; What a prompt is made of: datoms, and nothing between them. What is
-  ; delivered goes by its own name, every other part by that of its type. A handover
-  ; of a Path is given as the Text of its file, read whole by then.
+  ; delivered goes by its own name, every other part by that of its type. A
+  ; handover of a Path is given as the Text of its file, read whole by then.
+  ; AfterHandover is what the flow before was given in the turn in which it kept
+  ; that handover, and after, and what it was asked and has not answered.
+  AfterHandover.⟦ Delivered ⟧
   Part.[
     UserText
     Address
@@ -37,16 +37,19 @@ Emission
     Effort
     Purpose
     Handover
-    HandoverRequest
-    RefreshFailed
+    AfterHandover
     Delivered ]
-  RefreshFailed.{ Address Refusal }
   ; As if typed, or after what interrupts the harness.
   Reaching.[ Sending Interrupting ]
-  Prompt.{ PaneId Target Reaching ⟦ Part ⟧ }
+  Prompt.{ FlowId Target Reaching ⟦ Part ⟧ }
+  Put.[ Submitted Blocked Gone ]
+
+  ; Answered once the harness rests, and stays at rest for a while.
+  Rest.FlowId
+  Still.[ Resting Gone ]
 
   Close.{ PaneId FlowId }
 
   ; Whose, and what was not done.
-  Undone.[ Closing.PaneId Reminding.RequestId Reporting.FlowId Delivering.RequestId ]
+  Undone.[ Closing.PaneId Delivering.FlowId Refreshing.FlowId Watching.FlowId ]
   Note.{ Address Undone Refusal } ]

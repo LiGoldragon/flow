@@ -1,0 +1,275 @@
+"""The runs: python3 runs.py <run> <Claude or Codex>. Each is some time in the
+life of a thread that is written to, by another and by the living."""
+
+import os
+import random
+import sys
+import threading
+import time
+
+from place import Place, Thread, say
+
+
+def day(place, system, code):
+    """A day of messages, up to the handover and into the next flow."""
+    first = code.id
+    code.takes("The Vision of a run: Done.«It’s [ so.»")
+    asked = system.send(code, "Question.«first: which gate?»")
+    system.takes(f"{asked} «answered by {first}»")
+    code.rests()
+    assert asked not in code.row[8], "it was answered"
+
+    say("in a turn, each as it is sent")
+    system.send(code, "Order.«WORK:8 mend it.»")
+    code.works()
+    system.send(code, "Notice.«second: a\ttab, a “quote”, \x1b[31mred, a\rreturn and\n<pasted_content id=1>\na line.»")
+    later = system.send(code, "Question.«third: LATER which wall?»")
+    task = system.send(code, "Task.{ 1 «fourth: LATER paint it.» }")
+    code.types("fifth: his own line")
+    place.flow(f"SendSeveral.[ ToSeveral.{{ [ {code.address} {system.address} ] Notice.«sixth: to both.» }} ]", system)
+    for words in ["second:", "third:", "fourth:", "fifth:", "sixth:"]:
+        code.takes(words)
+    system.takes("sixth:")
+    code.rests()
+
+    say("in a turn, as a command runs, and as the model is silent")
+    for work in ["SHELL", "THINK"]:
+        system.send(code, f"Order.«{work}:15 build it.»")
+        code.works()
+        time.sleep(2)
+        for word in ["one", "two"]:
+            system.send(code, f"Notice.«{work} {word}: as it is so.»")
+        place.until(lambda: code.row[7] == "[]", 5, "its harness has them at once")
+        for word in ["one", "two"]:
+            code.takes(f"{work} {word}:")
+        code.rests()
+
+    say("interrupted, and asked no more")
+    system.send(code, "Order.«WORK:90 dig.»")
+    code.works()
+    before = time.time()
+    system.send(code, "Order.«seventh: stop.»", "Interrupt")
+    code.takes("seventh:", 20)
+    say("after", round(time.time() - before, 1), "s")
+    system.takes("Reminder." , 90)
+    system.send(code, f"Withdrawal.{{ {task} «eighth: never mind.» }}")
+    code.takes("eighth:")
+    code.rests()
+    assert task not in code.row[8].replace("eighth", ""), code.row[8]
+
+    say("at its size")
+    system.send(code, "Order.«SIZE:150000 WORK:3 read it all.»")
+    code.follows(first)
+    code.takes(f"kept by {first}")
+    assert code.told("third:") and not code.told("second:"), "what is open, and nothing that is over"
+    assert later in code.row[8], code.row[8]
+    system.send(code, "Notice.«ninth: welcome.»")
+    code.takes("ninth:")
+    assert len(place.panes()) == 2, place.panes()
+
+
+def ends(place, system, code):
+    """Turns that end in no usual way: it takes its messages all the same."""
+    first = code.id
+    system.send(code, "Order.«WORK:60 dig.»")
+    code.works()
+    time.sleep(2)
+    say("Escape")
+    code.keys("esc")
+    code.rests(20)
+    system.send(code, "Notice.«first: after Escape.»")
+    code.takes("first:", 20)
+
+    say("interrupted before its model has said a word")
+    system.send(code, "Order.«eighth: THINK:30 weigh it.»")
+    code.works()
+    time.sleep(1)
+    system.send(code, "Order.«ninth: go on.»", "Interrupt")
+    code.takes("ninth:", 20)
+    code.takes("eighth:", 5)
+    code.rests()
+
+    say("a model that fails")
+    system.send(code, "Order.«FAIL now.»")
+    time.sleep(1)
+    system.send(code, "Notice.«second: after a fault.»")
+    code.takes("second:", 40)
+    code.rests()
+
+    say("a harness that is killed in a turn")
+    system.send(code, "Order.«third: WORK:60 dig.»")
+    code.works()
+    time.sleep(3)
+    pane = place.ask_herdr("pane.process_info", pane_id=code.pane)["result"]["process_info"]
+    for process in pane["foreground_processes"]:
+        os.kill(process["pid"], 9)
+    time.sleep(3)
+    system.send(code, "Notice.«fourth: after a kill.»")
+    code.takes("fourth:", 60)
+    assert code.id == first and code.given("third:"), code.given("third:")
+
+    say("all of it ends, and starts again")
+    time.sleep(3)
+    place.boot()
+    place.flow(f"Send.{{ {system.address} Notice.«wake: by nobody.» }}")
+    system.takes("wake:")
+    system.send(code, "Notice.«fifth: after a boot.»")
+    code.takes("fifth:", 60)
+    code.keys("esc")
+    code.rests()
+    system.send(code, "Question.«sixth: still there?»")
+    code.takes("sixth:")
+    assert code.id == first, "it is the same flow"
+    code.rests()
+
+    say("the pair ends in a turn of its, and starts again")
+    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
+    system.send(code, "Order.«WORK:12 dig.»")
+    code.works()
+    place.stop()
+    place.start()
+    system.send(code, "Notice.«seventh: after the pair.»")
+    code.takes("seventh:")
+    said = place.flow(f"Refresh.{code.address}")
+    assert said == f"RefreshDue.{first}", said
+    code.follows(first)
+
+
+def menu(place, system, code):
+    """The living has a menu open, at rest and in a turn, while it is written to."""
+    menus = ["/config", "/status", "/model"] if code.model == "Haiku" else ["/model", "/status"]
+    for at, command in enumerate(menus):
+        say(command)
+        if at:
+            system.send(code, "Order.«WORK:8 dig.»")
+            code.works()
+        code.types(command)
+        time.sleep(3)
+        system.send(code, f"Notice.«waits {at}: for him.»")
+        task = system.send(code, f"Task.{{ 30 «undone {at}: paint it.» }}")
+        system.send(code, f"Withdrawal.{{ {task} «never mind {at}.» }}")
+        time.sleep(12)
+        assert not code.given(f"waits {at}:"), place.screen(code.pane)
+        assert f"waits {at}:" in code.row[7], code.row
+        assert task not in "".join(code.row[7:]), "it was withdrawn while it waited"
+        say(place.screen(code.pane)[-220:])
+        while "esc " in place.screen(code.pane)[-120:].lower():
+            code.keys("esc")
+            time.sleep(1)
+        code.takes(f"waits {at}:", 40)
+        code.rests()
+        assert not code.given(f"undone {at}:")
+
+
+def typed(place, system, code):
+    """What he types at a refresh: into the turn it waits for, and into the old
+    pane as the next one starts."""
+    first, pane = code.id, code.pane
+    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
+    system.send(code, "Order.«WORK:8 dig.»")
+    code.works()
+    said = place.flow(f"Refresh.{code.address}")
+    assert said == f"RefreshDue.{first}", said
+    code.types("first: his line in the turn")
+    system.send(code, "Notice.«second: for the one that follows.»")
+    code.follows(first)
+    code.takes("second:")
+    assert list(code.given("first:")) == [first], code.given("first:")
+    assert code.told("first:"), "his line, in the next flow"
+    code.rests()
+
+    say("at rest, as the next one starts")
+    before, pane = code.id, code.pane
+    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
+    refresh = threading.Thread(target=lambda: say(place.flow(f"Refresh.{code.address}")))
+    refresh.start()
+    time.sleep(2)
+    code.types("third: WORK:30 his line as it starts", pane=pane)
+    system.send(code, "Notice.«fourth: sent as it starts.»")
+    refresh.join()
+    code.follows(before)
+    place.until(lambda: code.id in code.given("third:"), 60, "his line, in the next flow")
+    code.takes("fourth:")
+    assert code.given("third:")[code.id] == 1, code.given("third:")
+    code.keys("esc")
+    code.rests()
+
+    say("a next flow that does not start")
+    before = code.id
+    place.flow(f"Keep.{{ {code.address} Path.{place.root}/gone }}", code)
+    said = place.flow(f"Refresh.{code.address}")
+    assert said.startswith("NoHandoverFile."), said
+    system.send(code, "Notice.«fifth: it runs on.»")
+    code.takes("fifth:")
+    assert code.id == before and len(place.panes()) == 2, place.panes()
+    say("no handover kept, where it was asked for")
+    system.send(code, "Order.«SILENT SIZE:150000 read it all.»")
+    system.takes("RefreshFailed.", 60)
+    system.send(code, "Notice.«sixth: it runs on.»")
+    code.takes("sixth:")
+
+
+def storm(place, system, code):
+    """Three write to it while it is refreshed and cut by Escape, and then also
+    renewed and reset, which cut its turns: what was of these is given again."""
+    keep = lambda: place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
+    keep()
+    half = time.time() + float(os.environ.get("STORM", 180)) / 2
+    over = 2 * half - time.time()
+    senders = [system, Thread(place, "{ Audit System }", "Haiku"), Thread(place, "{ Design Flow }", "Haiku")]
+    sent, cuts = [], []
+
+    def writes(sender, name):
+        number = 0
+        while time.time() < over:
+            word = f"{name}{number}:"
+            kind = random.choice(["Notice.«%s so.»", "Order.«%s WORK:2»", "Question.«%s which?»"])
+            sent.append((time.time(), word, sender, sender.send(code, kind % word), kind[0]))
+            number += 1
+            time.sleep(random.expovariate(0.4))
+
+    writers = [threading.Thread(target=writes, args=pair) for pair in zip(senders, "abc")]
+    for writer in writers:
+        writer.start()
+    while time.time() < over:
+        time.sleep(random.uniform(3, 14))
+        if "Text" not in code.row[3]:
+            keep()
+        flow = code.id
+        what = random.choice(["Refresh", "Refresh", "Escape"] + ["Renew", "HarnessReset"] * (time.time() > half))
+        if what == "Escape":
+            code.escapes()
+        else:
+            begun = time.time()
+            say(what, place.flow(f"{what}.{code.address}", meta=what == "Renew"), "after", flow)
+            cuts += [(begun - 20, time.time())] * (what != "Refresh")
+    for writer in writers:
+        writer.join()
+    place.until(lambda: code.row[7] == "[]" and code.current[5] == "[]", 120, "all of it is taken")
+    assert len(sent) > 40, "they write all the while"
+    again = 0
+    for at, word, sender, message, kind in sent:
+        times = sum(code.given(word).values())
+        # An Escape can come before its model has read it: the next flow is told.
+        cut = any(begun < at < ended for begun, ended in cuts)
+        assert times == 1 or times and cut or not times and code.told(word), (word, message, times, "times")
+        again += times > 1
+        if kind == "Q":
+            known = lambda: sender.given(f"{message} «answered") or message in "".join(code.row[4:])
+            place.until(known, 20, f"{word} answered, or open")
+    say(len(sent), "sent, each given;", again, "given again after a turn was cut")
+    place.until(lambda: len(place.panes()) == 4, 60, "one pane to each")
+
+
+if __name__ == "__main__":
+    run, kind = globals()[sys.argv[1]], sys.argv[2]
+    place = Place()
+    say(run.__name__, kind, place.root, "-", run.__doc__)
+    system = Thread(place, "{ Direction System }", "Haiku")
+    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna"}[kind])
+    try:
+        run(place, system, code)
+    except Exception:
+        place.show()
+        raise
+    say("done")

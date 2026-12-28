@@ -2,16 +2,19 @@
 ; and with which words. The Nexus knows none of it.
 ;
 ; The tuning socket sets the Tuning whole. The translator keeps it as one
-; signal archive, and reads it at each call.
+; signal archive, and reads it at each call: where there is none, the call is
+; Untuned.
 Library
 [ :signal_flow:[ FeatureName Root ]
   :signal_curriculum_nexus:[ Target ] ]
 [ ; Herdr, which holds the panes: the socket of the session the flows are in,
-  ; the milliseconds a call may take, and those an agent may take to be up.
+  ; the milliseconds a call may take, those an agent may take to be up, and
+  ; those it has to stay at rest to be so.
   SocketPath.String
   CallTimeout.Integer
   StartTimeout.Integer
-  Herdr.{ SocketPath CallTimeout StartTimeout }
+  Stillness.Integer
+  Herdr.{ SocketPath CallTimeout StartTimeout Stillness }
 
   ; Where each flow's socket link and system prompt are.
   Directory.String
@@ -29,7 +32,7 @@ Library
   Beginning.String
   Own.⟦ Beginning ⟧
   Around.⟦ Beginning ⟧
-  Told.[ Prompted.{ Own Around } Rested Reopened.String ]
+  Told.[ Prompted.{ Own Around } Stopped Reopened.String ]
   Hook.{ EventName Option< Matcher > Told }
   ToolProgram.String
   ToolName.String
@@ -42,8 +45,7 @@ Library
   ; every launch has, and what each feature a permaflow may name adds to it.
   ; Then its keys: those that interrupt it, those before every message, which
   ; set aside what the living has half typed, and those after it, which bring
-  ; that back. Where Herdr can see it, the AgentStatus a harness has once a
-  ; message has begun: one that does not come to it is Unbegun.
+  ; that back.
   ;
   ; A Word is a flag, then a prefix and the value as one argument; one whose
   ; effort is the harness's own is left out. Lists of one flag are given it
@@ -75,8 +77,7 @@ Library
   Interrupting.Keys
   Before.Keys
   After.Keys
-  AgentStatus.String
-  Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Interrupting Before After Option< AgentStatus > }
+  Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Interrupting Before After }
 
   ; The Root is where a flow works, where its permaflow names none.
   Tuning.{

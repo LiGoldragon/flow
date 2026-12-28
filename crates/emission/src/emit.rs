@@ -26,7 +26,7 @@ impl Emittable for Emission {
                 eprintln!("{}", note.word());
                 Outcome::Noted
             }
-            Self::Listen(listen) => Outcome::Listening(listen.make()),
+            Self::Rest(rest) => Outcome::Resting(rest.make()),
         })
     }
 }

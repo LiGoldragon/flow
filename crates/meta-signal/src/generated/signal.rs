@@ -114,7 +114,7 @@ pub struct Investigator(pub signal_flow::Address);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct ReminderWait(pub i64);
+pub struct Beginning(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -128,7 +128,7 @@ pub struct Settings {
     pub previous_flows_kept: PreviousFlowsKept,
     pub model_record_vector: alloc::vec::Vec<ModelRecord>,
     pub investigator_option: core::option::Option<Investigator>,
-    pub reminder_wait: ReminderWait,
+    pub beginning: Beginning,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -212,7 +212,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-6357162954368034307i64),
+    ::signal::ContractDigest(-7907321689441691395i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

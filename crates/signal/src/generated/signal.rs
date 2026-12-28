@@ -447,6 +447,27 @@ pub struct Reminder_Data {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct RefreshFailed_Data {
+    pub request_id: RequestId,
+    pub address: Address,
+    pub refusal: Refusal,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Typed_Data {
+    pub request_id: RequestId,
+    pub verbatim: Verbatim,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Delivered {
     Order(Said),
     Question(Said),
@@ -457,8 +478,31 @@ pub enum Delivered {
     Done(Said),
     Withdrawal(Said),
     Reminder(Reminder_Data),
-    Typed(Verbatim),
+    HandoverRequest(RequestId),
+    RefreshFailed(RefreshFailed_Data),
+    Typed(Typed_Data),
 }
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Waiting(pub alloc::vec::Vec<Delivered>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Turn(pub alloc::vec::Vec<Delivered>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Pending(pub alloc::vec::Vec<Delivered>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
@@ -547,16 +591,6 @@ impl datom_codec::Keying for PaneId {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum Activity {
-    Working,
-    Resting,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Using {
     Kept,
     Once(core::option::Option<Handover>),
@@ -584,8 +618,8 @@ pub struct Current {
     pub session_id: SessionId,
     pub pane_id: PaneId,
     pub model: Model,
-    pub activity: Activity,
     pub refreshing: Refreshing,
+    pub turn: Turn,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -593,8 +627,15 @@ pub struct Current {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Next(pub Current);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct PreviousFlow {
-    pub flow_id_option: core::option::Option<FlowId>,
+    pub flow_id: FlowId,
     pub handover_option: core::option::Option<Handover>,
 }
 #[rustfmt::skip]
@@ -610,20 +651,15 @@ pub struct PreviousFlows(pub alloc::vec::Vec<PreviousFlow>);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Pending(pub alloc::vec::Vec<Delivered>);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub struct Permaflow {
     pub permaflow_id: PermaflowId,
     pub address_option: core::option::Option<Address>,
     pub configuration: Configuration,
     pub handover_option: core::option::Option<Handover>,
     pub current_option: core::option::Option<Current>,
+    pub next_option: core::option::Option<Next>,
     pub previous_flows: PreviousFlows,
+    pub waiting: Waiting,
     pub pending: Pending,
 }
 #[rustfmt::skip]
@@ -659,9 +695,10 @@ pub struct Tokens(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Arrived_Data {
-    pub verbatim_option: core::option::Option<Verbatim>,
-    pub delivered_vector: alloc::vec::Vec<Delivered>,
+pub enum Whose {
+    Own,
+    Typed(Verbatim),
+    Given(alloc::vec::Vec<Delivered>),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -670,9 +707,8 @@ pub struct Arrived_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Event {
-    Prompted(core::option::Option<Verbatim>),
-    Rested(Tokens),
-    Arrived(Arrived_Data),
+    Prompted(Whose),
+    Stopped(Tokens),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -704,8 +740,8 @@ pub enum Refusal {
     NoHandover,
     NoHandoverFile(Path),
     Running(Address),
-    Starting(Address),
     Unbegun,
+    Untuned,
     UnknownHarness(signal_curriculum_nexus::Target),
     Unobserved(nexus::Unobserved),
     Unmade(alloc::string::String),
@@ -1012,7 +1048,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-7518258387834699135i64),
+    ::signal::ContractDigest(-7247221986200039420i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

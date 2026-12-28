@@ -1,80 +1,106 @@
 //! A flow's harness, opened: a permaflow's next flow, given its first prompt
-//! and put in the running one's place, or the running one again.
+//! and put in the running one's place, or the running one again. And closed.
 
-use flow_emission::{Emission, Open, Outcome, Part, Reaching, Undone};
-use nexus::Unobserved;
-use signal_flow::{
-    Activity, Current, Delivered, Effort, FlowId, Permaflow, PermaflowId, Refreshing, Refusal,
-    Using,
+use flow_emission::{
+    AfterHandover, Close, Emission, Open, Opened, Outcome, Part, Put, Reaching, Undone,
 };
+use nexus::Unobserved;
+use signal_flow::{Current, Effort, FlowId, Next, Permaflow, Refreshing, Refusal, Turn, Using};
 
 use crate::curriculum::Composing;
-use crate::delivery::{Calling, Mailing};
-use crate::index::{By, Chosen, Continuing, Flows, Indexing, Taken};
-use crate::matrix::Letter;
+use crate::index::{Chosen, Flows, Indexing};
+use crate::mail::Tending;
+use crate::permaflow::Continuing;
 
+/// Each is done by whoever has the permaflow in hand.
 pub trait Launching {
-    /// Starts the flow that follows this one, or the first where none runs.
-    /// New mail waits for the result of the first prompt. Only then can
-    /// the successor or the surviving predecessor own it.
-    fn launch(
-        &self,
-        taken: Taken,
-        after: Option<&FlowId>,
-        using: &Using,
-    ) -> Result<FlowId, Refusal>;
+    /// Starts the flow that follows. Once it has its first prompt it runs in
+    /// the place of the running one, which is closed; where it does not come
+    /// to that it is closed itself, and nothing has changed.
+    fn launch(&self, row: &Permaflow, using: &Using) -> Result<FlowId, Refusal>;
 
     /// Ends the running flow's harness and opens it again, on the same
-    /// conversation.
-    fn reopen(&self, of: &Taken) -> Result<Permaflow, Refusal>;
+    /// conversation: gives the row as it is then.
+    fn reopen(&self, row: &Permaflow) -> Result<Permaflow, Refusal>;
+
+    /// Closes the running flow, and records it as ended.
+    fn end(&self, row: &Permaflow) -> Result<FlowId, Refusal>;
+
+    /// Closes a flow's pane.
+    fn shut(&self, flow: &Current) -> Result<(), Refusal>;
 }
 
 impl Launching for Flows {
-    fn launch(
-        &self,
-        taken: Taken,
-        after: Option<&FlowId>,
-        using: &Using,
-    ) -> Result<FlowId, Refusal> {
-        let row = &taken.row;
-        let id = row.permaflow_id.clone();
-        let turn = self.turn(&id);
-        let address = row.address()?.clone();
-        let launching = turn
-            .launch
-            .try_lock()
-            .map_err(|_| Refusal::Starting(address.clone()))?;
-        if row.flow() != after {
-            return Err(Refusal::Running(address));
-        }
+    fn launch(&self, row: &Permaflow, using: &Using) -> Result<FlowId, Refusal> {
         row.handover(using)?;
-        let row = row.clone();
-        drop(taken);
-
-        let launched = self.open(&row, None).and_then(|(next, told)| {
-            let replaced = self.replace(&id, after, using, &next, told);
-            if replaced.is_err() {
-                let undone = Undone::Closing(next.pane_id.clone());
-                self.note(&address, undone, self.close(&next));
+        let id = &row.permaflow_id;
+        let (opened, told) = self.open(row, None)?;
+        let model = row.configuration.model_option.clone();
+        let next = Current {
+            flow_id: opened.flow_id,
+            session_id: opened.session_id,
+            pane_id: opened.pane_id,
+            model: model.ok_or_else(|| Refusal::NoModel(id.clone()))?,
+            refreshing: Refreshing::Unasked,
+            turn: Turn(Vec::new()),
+        };
+        let begun = self
+            .change(id, |row| {
+                row.next_option = Some(Next(next.clone()));
+                (row.handover(using), row.pending.0.clone())
+            })
+            .and_then(|(handover, pending)| {
+                let after = Some(pending.clone()).filter(|pending| !pending.is_empty());
+                let before = handover?.map(Part::Handover).into_iter();
+                let before = before.chain(after.map(AfterHandover).map(Part::AfterHandover));
+                match self.give(&next, before.chain(told), Reaching::Sending)? {
+                    Put::Submitted => Ok(pending),
+                    Put::Blocked | Put::Gone => Err(Refusal::Unbegun),
+                }
+            });
+        let kept = self.settings().previous_flows_kept;
+        let before = match &begun {
+            Ok(told) => {
+                self.change(id, |row| row.follow(told, kept))?;
+                row.current_option.as_ref()
             }
-            replaced.map(|()| next.flow_id)
-        });
-
-        let mut taken = self.taken(By::Permaflow(&id))?;
-        drop(launching);
-        self.flush(&mut taken);
-        if self.waiting(&taken)? {
-            self.watch(&mut taken);
+            Err(_) => {
+                self.change(id, |row| row.next_option = None)?;
+                Some(&next)
+            }
+        };
+        if let Some(before) = before {
+            let undone = Undone::Closing(before.pane_id.clone());
+            self.note(row, undone, self.shut(before));
         }
-        launched
+        begun.map(|_| next.flow_id)
     }
 
-    fn reopen(&self, of: &Taken) -> Result<Permaflow, Refusal> {
-        let (again, _) = self.open(&of.row, Some(of.row.running()?))?;
-        self.change(&of.row.permaflow_id, |row| {
-            row.current_option = Some(again);
+    fn reopen(&self, row: &Permaflow) -> Result<Permaflow, Refusal> {
+        let (opened, _) = self.open(row, Some(row.running()?))?;
+        self.change(&row.permaflow_id, |row| {
+            row.again(opened);
             row.clone()
         })
+    }
+
+    fn end(&self, row: &Permaflow) -> Result<FlowId, Refusal> {
+        let (flow, kept) = (row.running()?, self.settings().previous_flows_kept);
+        self.shut(flow)?;
+        self.change(&row.permaflow_id, |row| row.end(kept))?;
+        Ok(flow.flow_id.clone())
+    }
+
+    fn shut(&self, flow: &Current) -> Result<(), Refusal> {
+        let closed = self.emit(Emission::Close(Close {
+            pane_id: flow.pane_id.clone(),
+            flow_id: flow.flow_id.clone(),
+        }))?;
+        self.heard().remove(&flow.flow_id);
+        match closed {
+            Outcome::Closing(closed) => closed.map(drop),
+            _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
+        }
     }
 }
 
@@ -86,17 +112,7 @@ trait Opening {
         &self,
         row: &Permaflow,
         again: Option<&Current>,
-    ) -> Result<(Current, Vec<Part>), Refusal>;
-
-    /// Gives the next flow its first prompt, without a letter it does not own.
-    fn replace(
-        &self,
-        id: &PermaflowId,
-        after: Option<&FlowId>,
-        using: &Using,
-        next: &Current,
-        told: Vec<Part>,
-    ) -> Result<(), Refusal>;
+    ) -> Result<(Opened, Vec<Part>), Refusal>;
 }
 
 impl Opening for Flows {
@@ -104,7 +120,7 @@ impl Opening for Flows {
         &self,
         row: &Permaflow,
         again: Option<&Current>,
-    ) -> Result<(Current, Vec<Part>), Refusal> {
+    ) -> Result<(Opened, Vec<Part>), Refusal> {
         let settings = self.settings();
         let address = row.address()?;
         let model = again.map(|flow| &flow.model);
@@ -116,7 +132,7 @@ impl Opening for Flows {
             effort => effort,
         };
         let texts = settings.compose(row, &record.target)?;
-        let opened = Emission::Open(Open {
+        let opened = self.emit(Emission::Open(Open {
             address: address.clone(),
             root_option: row.configuration.root_option.clone(),
             target: record.target.clone(),
@@ -125,107 +141,21 @@ impl Opening for Flows {
             features: row.configuration.features.clone(),
             current_option: again.cloned(),
             system_text: texts.system_text,
-        });
-        let Outcome::Opening(opened) = self.emit(opened)? else {
+        }))?;
+        let Outcome::Opening(opened) = opened else {
             return Err(Refusal::Unobserved(Unobserved::Unanswered));
         };
         let opened = opened?;
-        let flow = Current {
-            flow_id: opened.flow_id,
-            session_id: opened.session_id,
-            pane_id: opened.pane_id,
-            model: model.clone(),
-            activity: Activity::Resting,
-            refreshing: again.map_or(Refreshing::Unasked, |flow| flow.refreshing.clone()),
-        };
-        let told = [
+        let modules = Some(texts.user_text).filter(|text| !text.0.is_empty());
+        let mut told: Vec<Part> = modules.map(Part::UserText).into_iter().collect();
+        told.extend([
             Part::Address(address.clone()),
             Part::PermaflowId(row.permaflow_id.clone()),
-            Part::FlowId(flow.flow_id.clone()),
+            Part::FlowId(opened.flow_id.clone()),
             Part::ModelId(record.model_id.clone()),
             Part::Effort(effort.clone()),
-        ];
-        let modules = Some(texts.user_text).filter(|text| !text.0.is_empty());
-        Ok((
-            flow,
-            modules
-                .map(Part::UserText)
-                .into_iter()
-                .chain(told)
-                .collect(),
-        ))
-    }
-
-    fn replace(
-        &self,
-        id: &PermaflowId,
-        after: Option<&FlowId>,
-        using: &Using,
-        next: &Current,
-        told: Vec<Part>,
-    ) -> Result<(), Refusal> {
-        let taken = self.taken(By::Permaflow(id))?;
-        let before = &taken.row;
-        let kept = self.settings().previous_flows_kept;
-        let down = Err(Refusal::Down(before.address()?.clone()));
-        if before.flow() != after {
-            return down;
-        }
-        let handover = before.handover(using)?.map(Part::Handover);
-        let mut parts: Vec<Part> = handover.into_iter().chain(told).collect();
-        let purpose = before.configuration.purpose_option.clone();
-        parts.extend(purpose.map(Part::Purpose));
-        // Open asks remain in Read, not as fresh work for a provisional
-        // replacement. An explicit Start can recover a stopped flow's work.
-        if after.is_none() {
-            parts.extend(
-                before
-                    .pending
-                    .0
-                    .iter()
-                    .filter(|value| !matches!(value, Delivered::Typed(_)))
-                    .cloned()
-                    .map(Part::Delivered),
-            );
-        }
-        let (row, typed) = self.change(id, |row| {
-            let typed: Vec<_> = row
-                .pending
-                .0
-                .iter()
-                .filter(|value| matches!(value, Delivered::Typed(_)))
-                .cloned()
-                .collect();
-            row.end(&kept);
-            let mut next = next.clone();
-            next.activity = Activity::Working;
-            row.current_option = Some(next);
-            (row.clone(), typed)
-        })?;
-        let prompted = self.prompt(&row, parts, Reaching::Sending);
-        if !matches!(prompted, Ok(true)) {
-            self.change(id, |row| {
-                row.current_option = before.current_option.clone();
-                row.previous_flows = before.previous_flows.clone();
-                row.handover_option = before.handover_option.clone();
-            })?;
-            return prompted.and(down);
-        }
-        self.change(id, Continuing::settle)?;
-        if let Some(before) = &before.current_option {
-            let undone = Undone::Closing(before.pane_id.clone());
-            self.note(taken.row.address()?, undone, self.close(before));
-        }
-        if !typed.is_empty() {
-            self.enqueue(
-                &taken,
-                Letter {
-                    delivered_vector: typed,
-                    reaching: Reaching::Sending,
-                },
-                true,
-            )?;
-        }
-        Ok(())
+        ]);
+        told.extend(row.configuration.purpose_option.clone().map(Part::Purpose));
+        Ok((opened, told))
     }
 }

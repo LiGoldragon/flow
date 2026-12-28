@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "1.7.1"
+version = "1.8.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -25,7 +25,7 @@ signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curricu
 translator = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
 translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
-rustix = { version = "1", features = ["net", "rand"] }
+rustix = { version = "1", features = ["fs", "net", "rand"] }
 serde_json = "1"
 tokio = { version = "1.53", default-features = false, features = ["sync"] }
 

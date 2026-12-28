@@ -1,6 +1,8 @@
 //! The Flow Nexus's two contracts, answered.
 
-use flow_emission::{Presence, Reaching};
+use std::slice::from_ref;
+
+use flow_emission::Reaching;
 use meta_signal_flow::Settings;
 use signal_flow::{
     Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, MatrixFault, Message,
@@ -9,10 +11,11 @@ use signal_flow::{
     State, Using,
 };
 
-use crate::delivery::{Calling, Delivering, Mailing};
-use crate::index::{By, Continuing, Flows, Indexing};
+use crate::index::{By, Flows, Indexing};
 use crate::launch::Launching;
-use crate::matrix::{Due, Remembering, Row};
+use crate::mail::{Delivering, Tending};
+use crate::matrix::{Remembering, Row};
+use crate::permaflow::Continuing;
 use crate::reminder::Reminding;
 
 /// What is asked on the public socket, by one flow or by none.
@@ -27,10 +30,6 @@ trait Calls {
 
     /// Sends one message, and gives its id.
     fn one(&self, to: By<'_>, message: &Message, reaching: Reaching) -> Result<RequestId, Refusal>;
-
-    /// Starts the next flow where the running one rests. One in a turn comes
-    /// to its end first: the refresh is due.
-    fn fresh(&self, address: &Address, using: Using) -> Result<FlowId, Output>;
 }
 
 impl Calls for Asked {
@@ -39,28 +38,68 @@ impl Calls for Asked {
     }
 
     fn one(&self, to: By<'_>, message: &Message, reaching: Reaching) -> Result<RequestId, Refusal> {
-        let mut ids = self
-            .flows
-            .send(self.caller.as_ref(), to, &[message], reaching)?;
-        Ok(ids.remove(0))
+        let caller = self.caller.as_ref();
+        let interrupts = reaching == Reaching::Interrupting;
+        let (to, id) = self.flows.send(caller, to, message, reaching)?;
+        self.flows.tended(to, interrupts.then(|| id.clone()));
+        Ok(id)
+    }
+}
+
+/// What is done with a permaflow's flow by whoever asks for it, with the
+/// permaflow in hand; it is tended then.
+trait Turning {
+    fn turned<Answer>(
+        &self,
+        address: &Address,
+        turn: impl FnOnce(&Permaflow) -> Result<Answer, Refusal>,
+    ) -> Result<Answer, Refusal>;
+
+    /// The first flow, where none runs.
+    fn started(&self, address: &Address, using: &Using) -> Result<FlowId, Refusal>;
+
+    /// The next flow, where the running one rests. One in a turn comes to its
+    /// end first: the refresh is due.
+    fn refreshed(&self, address: &Address, using: Using) -> Result<FlowId, Output>;
+}
+
+impl Turning for Flows {
+    fn turned<Answer>(
+        &self,
+        address: &Address,
+        turn: impl FnOnce(&Permaflow) -> Result<Answer, Refusal>,
+    ) -> Result<Answer, Refusal> {
+        let id = self.row(By::Address(address))?.permaflow_id;
+        let answer = {
+            let _hands = self.hands(&id);
+            turn(&self.row(By::Permaflow(&id))?)
+        };
+        self.tended(id, None);
+        answer
     }
 
-    fn fresh(&self, address: &Address, using: Using) -> Result<FlowId, Output> {
-        let mut taken = self.flows.taken(By::Address(address))?;
-        let (id, current) = (&taken.row.permaflow_id, taken.row.running()?);
-        if self.flows.turn(id).launch.try_lock().is_err() {
-            return Err(Refusal::Starting(address.clone()).into());
-        }
-        if !self.flows.ready(current) || self.flows.unread(&taken.row) {
-            taken.row.handover(&using)?;
-            self.flows
-                .change(id, |row| row.refreshing(Refreshing::Due(using)))?;
-            let flow = current.flow_id.clone();
-            self.flows.watch(&mut taken);
-            return Err(Output::RefreshDue(flow));
-        }
-        let flow = current.flow_id.clone();
-        Ok(self.flows.launch(taken, Some(&flow), &using)?)
+    fn started(&self, address: &Address, using: &Using) -> Result<FlowId, Refusal> {
+        self.turned(address, |row| match row.current_option {
+            Some(_) => Err(Refusal::Running(address.clone())),
+            None => self.launch(row, using),
+        })
+    }
+
+    fn refreshed(&self, address: &Address, using: Using) -> Result<FlowId, Output> {
+        let refreshed = self.turned(address, |row| {
+            let flow = &row.running()?.flow_id;
+            row.handover(&using)?;
+            if !self.in_turn(flow) {
+                return Ok(Ok(self.launch(row, &using)?));
+            }
+            self.change(&row.permaflow_id, |row| {
+                if let Some(flow) = &mut row.current_option {
+                    flow.refreshing = Refreshing::Due(using);
+                }
+            })?;
+            Ok(Err(flow.clone()))
+        })?;
+        refreshed.map_err(Output::RefreshDue)
     }
 }
 
@@ -90,40 +129,31 @@ impl signal_flow::Answering for Asked {
         Ok(self.one(By::Flow(&send.flow_id), &send.message, Reaching::Sending)?)
     }
 
-    /// Each address named gets one prompt, with the sendings that name it.
+    /// Each address named gets one prompt, with the sendings that name it: all
+    /// of them wait before any is given.
     fn send_several(&self, sendings: &Vec<Sending>) -> Result<Vec<Reached>, Output> {
-        let named: Vec<(&Address, &Message)> = sendings
-            .iter()
-            .flat_map(|sending| match sending {
-                Sending::ToOne(one) => vec![(&one.address, &one.message)],
-                Sending::ToSeveral(several) => several
-                    .address_vector
-                    .iter()
-                    .map(|address| (address, &several.message))
-                    .collect(),
+        let named = sendings.iter().flat_map(|sending| {
+            let (addresses, message) = match sending {
+                Sending::ToOne(one) => (from_ref(&one.address), &one.message),
+                Sending::ToSeveral(several) => (&several.address_vector[..], &several.message),
+            };
+            addresses.iter().map(move |address| (address, message))
+        });
+        let caller = self.caller.as_ref();
+        let sent: Vec<_> = named
+            .map(|(address, message)| {
+                let to = By::Address(address);
+                self.flows.send(caller, to, message, Reaching::Sending)
             })
             .collect();
-        let mut reached: Vec<Option<Reached>> = vec![None; named.len()];
-        while let Some(first) = reached.iter().position(Option::is_none) {
-            let address = named[first].0;
-            let places: Vec<usize> = (first..named.len())
-                .filter(|place| named[*place].0 == address)
-                .collect();
-            let messages: Vec<&Message> = places.iter().map(|place| named[*place].1).collect();
-            let sent = self.flows.send(
-                self.caller.as_ref(),
-                By::Address(address),
-                &messages,
-                Reaching::Sending,
-            );
-            for (turn, place) in places.into_iter().enumerate() {
-                reached[place] = Some(match &sent {
-                    Ok(ids) => Reached::Sent(ids[turn].clone()),
-                    Err(refusal) => refusal.clone().into(),
-                });
-            }
+        for (to, _) in sent.iter().flatten() {
+            self.flows.tended(to.clone(), None);
         }
-        Ok(reached.into_iter().flatten().collect())
+        let reached = sent.into_iter().map(|sent| match sent {
+            Ok((_, id)) => Reached::Sent(id),
+            Err(refusal) => refusal.into(),
+        });
+        Ok(reached.collect())
     }
 
     fn interrupt(&self, interrupt: &Interrupt_Data) -> Result<RequestId, Output> {
@@ -136,7 +166,7 @@ impl signal_flow::Answering for Asked {
 
     fn remind(&self, remind: &Remind_Data) -> Result<RequestId, Output> {
         self.flows.row(By::Address(&remind.address))?;
-        let id = RequestId(self.flows.matrix().unused::<Due>()?);
+        let id = self.flows.request_id()?;
         self.flows.remind(
             id.clone(),
             remind.address.clone(),
@@ -147,85 +177,47 @@ impl signal_flow::Answering for Asked {
     }
 
     fn start(&self, address: &Address) -> Result<FlowId, Output> {
-        let taken = self.flows.taken(By::Address(address))?;
-        Ok(self.flows.launch(taken, None, &Using::Kept)?)
+        Ok(self.flows.started(address, &Using::Kept)?)
     }
 
     fn start_with(&self, start: &StartWith_Data) -> Result<FlowId, Output> {
-        let taken = self.flows.taken(By::Address(&start.address))?;
         let using = Using::Once(start.handover_option.clone());
-        Ok(self.flows.launch(taken, None, &using)?)
+        Ok(self.flows.started(&start.address, &using)?)
     }
 
     fn take_down(&self, address: &Address) -> Result<FlowId, Output> {
-        Ok(self.flows.end(&self.flows.taken(By::Address(address))?)?)
+        Ok(self.flows.turned(address, |row| self.flows.end(row))?)
     }
 
     fn refresh(&self, address: &Address) -> Result<FlowId, Output> {
-        self.fresh(address, Using::Kept)
+        self.flows.refreshed(address, Using::Kept)
     }
 
     fn refresh_with(&self, refresh: &RefreshWith_Data) -> Result<FlowId, Output> {
-        self.fresh(
-            &refresh.address,
-            Using::Once(refresh.handover_option.clone()),
-        )
+        let using = Using::Once(refresh.handover_option.clone());
+        self.flows.refreshed(&refresh.address, using)
     }
 
     fn harness_reset(&self, address: &Address) -> Result<FlowId, Output> {
-        let mut taken = self.flows.taken(By::Address(address))?;
-        if self
-            .flows
-            .turn(&taken.row.permaflow_id)
-            .launch
-            .try_lock()
-            .is_err()
-        {
-            return Err(Refusal::Starting(address.clone()).into());
-        }
-        if self.flows.unread(&taken.row)
-            && !matches!(
-                self.flows.presence(taken.row.running()?),
-                Ok(Presence::Absent)
-            )
-        {
-            return Err(Refusal::Running(address.clone()).into());
-        }
-        taken.row = self.flows.reopen(&taken)?;
-        self.flows.flush(&mut taken);
-        if self.flows.waiting(&taken)? {
-            self.flows.watch(&mut taken);
-        }
-        Ok(taken.row.running()?.flow_id.clone())
+        Ok(self.flows.turned(address, |row| {
+            Ok(self.flows.reopen(row)?.running()?.flow_id.clone())
+        })?)
     }
 
     fn keep(&self, keep: &Keep_Data) -> Result<(), Output> {
-        let caller = self.caller()?;
-        let taken = self.flows.taken(By::Address(&keep.address))?;
-        if taken.row.running()?.flow_id != *caller {
+        let (caller, address) = (self.caller()?, By::Address(&keep.address));
+        let row = self.flows.row(address)?;
+        if row.running()?.flow_id != *caller {
             return Err(Refusal::UnknownFlow(caller.clone()).into());
         }
-        self.flows.change(&taken.row.permaflow_id, |row| {
-            row.keep(keep.handover.clone())
-        })?;
-        Ok(())
+        let handover = keep.handover.clone();
+        Ok(self
+            .flows
+            .change(&row.permaflow_id, |row| row.keep(handover))?)
     }
 
     fn read(&self, address: &Address) -> Result<Permaflow, Output> {
-        let taken = self.flows.taken(By::Address(address))?;
-        let mut row = taken.row;
-        let mailbox = self.flows.matrix().mailbox(&row.permaflow_id)?;
-        for value in mailbox
-            .letter_vector
-            .iter()
-            .flat_map(|letter| &letter.delivered_vector)
-            .chain(mailbox.offered_vector.iter().map(|offer| &offer.delivered))
-        {
-            if !row.pending.0.contains(value) {
-                row.pending.0.push(value.clone());
-            }
-        }
-        Ok(row)
+        Ok(self.flows.row(By::Address(address))?)
     }
 
     fn metaflows(&self) -> Result<Vec<Address>, Output> {
@@ -252,14 +244,11 @@ impl signal_flow::Answering for Asked {
             .collect())
     }
 
-    /// Record the native evidence before acknowledging it. Waiting on the
-    /// terminal must not block the hook that the terminal is waiting for.
+    /// It waits for nothing that a harness does: that harness waits for it.
     fn report(&self, report: &Report_Data) -> Result<FlowId, Output> {
-        let caller = self.caller()?.clone();
-        let row = self.flows.reporter(&caller)?;
-        self.flows
-            .report(&row.permaflow_id, &caller, report.clone())?;
-        Ok(caller)
+        let caller = self.caller()?;
+        self.flows.report(caller, report.clone())?;
+        Ok(caller.clone())
     }
 }
 
@@ -267,16 +256,16 @@ impl signal_flow::Answering for Asked {
 impl meta_signal_flow::Answering for Flows {
     fn configure(&self, settings: &Settings) -> Result<(), meta_signal_flow::Output> {
         self.set(settings)
-            .map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten).refused())
+            .map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten).into())
     }
 
     fn read_settings(&self) -> Result<Settings, meta_signal_flow::Output> {
         Ok(self.settings())
     }
 
+    /// The next flow at once, also where the running one is in a turn.
     fn renew(&self, address: &Address) -> Result<FlowId, meta_signal_flow::Output> {
-        self.replacement(address, &Using::Kept)
-            .map_err(Refused::refused)
+        Ok(self.turned(address, |row| self.launch(row, &Using::Kept))?)
     }
 
     fn renew_with(
@@ -284,38 +273,6 @@ impl meta_signal_flow::Answering for Flows {
         renew: &meta_signal_flow::RenewWith_Data,
     ) -> Result<FlowId, meta_signal_flow::Output> {
         let using = Using::Once(renew.handover_option.clone());
-        self.replacement(&renew.address, &using)
-            .map_err(Refused::refused)
-    }
-}
-
-trait Renewing {
-    /// Starts the next flow at once, also where the running one is in a turn.
-    fn replacement(&self, address: &Address, using: &Using) -> Result<FlowId, Refusal>;
-}
-
-impl Renewing for Flows {
-    fn replacement(&self, address: &Address, using: &Using) -> Result<FlowId, Refusal> {
-        let taken = self.taken(By::Address(address))?;
-        if self.unread(&taken.row) {
-            return Err(Refusal::Running(address.clone()));
-        }
-        let after = taken.row.flow().cloned();
-        self.launch(taken, after.as_ref(), using)
-    }
-}
-
-/// A refusal, as the meta contract answers it.
-trait Refused {
-    fn refused(self) -> meta_signal_flow::Output;
-}
-
-impl Refused for Refusal {
-    fn refused(self) -> meta_signal_flow::Output {
-        match self {
-            Self::NoHandover => meta_signal_flow::Output::NoHandover,
-            Self::NoHandoverFile(path) => meta_signal_flow::Output::NoHandoverFile(path),
-            refusal => meta_signal_flow::Output::Refused(refusal),
-        }
+        Ok(self.turned(&renew.address, |row| self.launch(row, &using))?)
     }
 }

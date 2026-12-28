@@ -3,9 +3,9 @@
 use std::io;
 
 use matrix_engine::{
-    Assertion, Engine, EngineOpen, EngineRecord, EngineStoredRecord, FamilyName, MatrixUpgrades,
-    Mutation, QueryPlan, RecordIdentifier, RecordKey, Retraction, SchemaHash, SchemaVersion,
-    TableDescriptor, TableName, TableReference,
+    Assertion, Engine, EngineOpen, EngineRecord, EngineStoredRecord, FamilyName, Mutation,
+    QueryPlan, RecordIdentifier, RecordKey, Retraction, SchemaHash, SchemaVersion, TableDescriptor,
+    TableName, TableReference,
 };
 use rkyv::Archive;
 use rkyv::Deserialize;
@@ -13,26 +13,19 @@ use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
 use rkyv::rancor;
 use signal_flow::id::Id;
-use signal_flow::{MatrixFault, Permaflow, PermaflowId, Refusal};
-
-use crate::index::Drawing;
+use signal_flow::{MatrixFault, Refusal};
 
 #[rustfmt::skip]
 #[path = "generated/matrix.rs"]
 mod generated;
 
-pub use generated::{Due, Letter, Mailbox, Moment, Offered, Row};
-
-#[path = "upgrade.rs"]
-mod upgrade;
-use upgrade::Carried;
+pub use generated::{Due, Moment, Row};
 
 /// The Matrix, open.
 pub struct Matrix {
     engine: Engine,
     rows: TableReference<Row>,
     due: TableReference<Due>,
-    mail: TableReference<Mailbox>,
 }
 
 /// Its file, in the Nexus's place.
@@ -48,8 +41,6 @@ pub trait Tabled:
     + Sync
     + 'static
 {
-    const TABLE: &'static str;
-
     /// What its records are written as: another name for each other form.
     const FORMAT: &'static str;
 
@@ -57,8 +48,8 @@ pub trait Tabled:
 
     fn descriptor() -> TableDescriptor<Self> {
         TableDescriptor::new(
-            TableName::new(Self::TABLE),
-            FamilyName::new(Self::TABLE),
+            TableName::new(Self::FORMAT),
+            FamilyName::new(Self::FORMAT),
             SchemaHash::for_label(Self::FORMAT),
         )
     }
@@ -81,8 +72,7 @@ impl EngineRecord for Row {
 }
 
 impl Tabled for Row {
-    const TABLE: &'static str = "permaflows";
-    const FORMAT: &'static str = "permaflows 6";
+    const FORMAT: &'static str = "permaflows";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.rows
@@ -96,26 +86,10 @@ impl EngineRecord for Due {
 }
 
 impl Tabled for Due {
-    const TABLE: &'static str = "reminders";
-    const FORMAT: &'static str = "reminders 2";
+    const FORMAT: &'static str = "reminders";
 
     fn table(matrix: &Matrix) -> TableReference<Self> {
         matrix.due
-    }
-}
-
-impl EngineRecord for Mailbox {
-    fn record_key(&self) -> RecordKey {
-        self.permaflow_id.0.key()
-    }
-}
-
-impl Tabled for Mailbox {
-    const TABLE: &'static str = "mail";
-    const FORMAT: &'static str = "mail 1";
-
-    fn table(matrix: &Matrix) -> TableReference<Self> {
-        matrix.mail
     }
 }
 
@@ -130,45 +104,24 @@ pub trait Remembering: Sized {
     /// Writes the record, in the place of the one under its key.
     fn write<Record: Tabled>(&self, record: Record) -> Result<(), Refusal>;
 
-    /// Takes the record under this id away.
-    fn take<Record: Tabled>(&self, id: &Id) -> Result<(), Refusal>;
-
-    /// An id that no record of the table has.
-    fn unused<Record: Tabled>(&self) -> Result<Id, Refusal>;
-
-    /// Reads a permaflow, changes it and writes it.
-    fn change<Answer>(
-        &self,
-        id: &PermaflowId,
-        change: impl FnOnce(&mut Permaflow) -> Answer,
-    ) -> Result<Answer, Refusal>;
-
-    fn mailbox(&self, id: &PermaflowId) -> Result<Mailbox, Refusal>;
-
-    fn mail<Answer>(
-        &self,
-        id: &PermaflowId,
-        change: impl FnOnce(&mut Mailbox) -> Answer,
-    ) -> Result<Answer, Refusal>;
+    /// Takes the record under this id away: false, where there is none.
+    fn take<Record: Tabled>(&self, id: &Id) -> Result<bool, Refusal>;
 }
 
 impl Remembering for Matrix {
     fn open() -> io::Result<Self> {
-        let rows = Row::descriptor().with_predecessor::<generated::OldRow>();
         let mut engine = Engine::open(
             EngineOpen::new(FILE, SchemaVersion::new(1))
-                .with_family(&rows)
-                .with_family(&Due::descriptor())
-                .with_family(&Mailbox::descriptor()),
+                .with_family(&Row::descriptor())
+                .with_family(&Due::descriptor()),
         )
         .map_err(io::Error::other)?;
         Ok(Self {
-            rows: engine.upgrade_table(rows).carried()?,
+            rows: engine
+                .register_table(Row::descriptor())
+                .map_err(io::Error::other)?,
             due: engine
                 .register_table(Due::descriptor())
-                .map_err(io::Error::other)?,
-            mail: engine
-                .register_table(Mailbox::descriptor())
                 .map_err(io::Error::other)?,
             engine,
         })
@@ -196,57 +149,14 @@ impl Remembering for Matrix {
         written.map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten))
     }
 
-    fn take<Record: Tabled>(&self, id: &Id) -> Result<(), Refusal> {
-        if self.one::<Record>(id)?.is_some() {
+    fn take<Record: Tabled>(&self, id: &Id) -> Result<bool, Refusal> {
+        let there = self.one::<Record>(id)?.is_some();
+        if there {
             self.engine
                 .retract(Retraction::new(Record::table(self), id.key()))
                 .map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten))?;
         }
-        Ok(())
-    }
-
-    fn unused<Record: Tabled>(&self) -> Result<Id, Refusal> {
-        let mut id = Id::drawn();
-        while self.one::<Record>(&id)?.is_some() {
-            id = Id::drawn();
-        }
-        Ok(id)
-    }
-
-    fn change<Answer>(
-        &self,
-        id: &PermaflowId,
-        change: impl FnOnce(&mut Permaflow) -> Answer,
-    ) -> Result<Answer, Refusal> {
-        let Some(Row(mut row)) = self.one::<Row>(&id.0)? else {
-            return Err(Refusal::UnknownPermaflow(id.clone()));
-        };
-        let answer = change(&mut row);
-        self.write(Row(row))?;
-        Ok(answer)
-    }
-
-    fn mailbox(&self, id: &PermaflowId) -> Result<Mailbox, Refusal> {
-        Ok(self.one::<Mailbox>(&id.0)?.unwrap_or_else(|| Mailbox {
-            permaflow_id: id.clone(),
-            letter_vector: Vec::new(),
-            offered_vector: Vec::new(),
-        }))
-    }
-
-    fn mail<Answer>(
-        &self,
-        id: &PermaflowId,
-        change: impl FnOnce(&mut Mailbox) -> Answer,
-    ) -> Result<Answer, Refusal> {
-        let mut mailbox = self.mailbox(id)?;
-        let answer = change(&mut mailbox);
-        if mailbox.letter_vector.is_empty() && mailbox.offered_vector.is_empty() {
-            self.take::<Mailbox>(&id.0)?;
-        } else {
-            self.write(mailbox)?;
-        }
-        Ok(answer)
+        Ok(there)
     }
 }
 

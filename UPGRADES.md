@@ -1,4 +1,4 @@
-# Flow 1.10.1 — made again
+# Flow 1.10.2 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -63,6 +63,10 @@ What is otherwise than before, to who uses it:
   Refused, under its id.
 - What one SendSeveral sends to one address is in one prompt.
 - A translator with no tuning answers Untuned.
+- What the tool cannot read is a fault of the call, to the harness too: before,
+  a model took it for done.
+- A flow whose modules give no system prompt has the harness's own. Codex did
+  not start with an empty one.
 
 What he has half typed in a pane is lost where that pane is closed.
 

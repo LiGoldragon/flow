@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -128,7 +129,8 @@ trust_level = "trusted"
         with open(place / "state/curriculum.deployment", "wb") as deployment:
             subprocess.run(["curriculum-compile-deployment"], input=settings.encode(), stdout=deployment, check=True)
         pair = ["curriculum-pair", f"{{ run {place} {place}/state }}", "curriculum-nexus", "curriculum-translator"]
-        self.serve(pair + "10000 8388608 25 1048576 64".split())
+        served = self.serve(pair + "10000 8388608 25 1048576 64".split(), process_group=0)
+        atexit.register(os.killpg, served.pid, signal.SIGKILL)  # it ends, and leaves its two
         self.until((place / "curriculum.sock").exists)
 
     def herdr(self):

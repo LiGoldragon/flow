@@ -6,6 +6,8 @@ use std::io::{self, BufRead, Write};
 
 use flow_emission::tuning::Tool;
 use serde_json::{Value, json};
+use signal_flow::Output;
+use translator::Worded;
 
 use crate::own::{OwnSocket, Reaching};
 
@@ -66,8 +68,9 @@ impl Answering for ToolServer {
             "tools/call" => {
                 let request = parameters["arguments"]["request"].as_str();
                 let answer = self.own.answered(request.unwrap_or_default());
-                let failed = answer.is_err();
                 let text = answer.unwrap_or_else(|error| error.to_string());
+                // Else a model takes what could not be read for done.
+                let failed = Output::read(&text).is_err();
                 json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
             }
             method => {

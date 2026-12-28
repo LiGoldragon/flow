@@ -101,6 +101,7 @@ impl Declaring for Open {
         for word in opening.iter().chain(&harness.word_vector) {
             let value = match (&word.value, &self.effort) {
                 (Carried::Title, _) => self.address.word(),
+                (Carried::SystemPromptFile, _) if self.system_text.0.is_empty() => continue,
                 (Carried::SystemPromptFile, _) => prompt.clone(),
                 (Carried::Session, _) => session.0.clone(),
                 (Carried::ModelName, _) => self.model_id.0.clone(),

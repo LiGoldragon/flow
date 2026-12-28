@@ -47,10 +47,11 @@ Library
   ; set aside what the living has half typed, and those after it, which bring
   ; that back.
   ;
-  ; A Word is a flag, then a prefix and the value as one argument; one whose
-  ; effort is the harness's own is left out. Lists of one flag are given it
-  ; once, with their values together, and so are Json properties, as one
-  ; object. A Toml property is given its flag alone, as name=value.
+  ; A Word is a flag, then a prefix and the value as one argument. Left out are
+  ; an effort that is the harness's own, and a system prompt with nothing in it:
+  ; the flow has the harness's own then. Lists of one flag are given it once,
+  ; with their values together, and so are Json properties, as one object. A
+  ; Toml property is given its flag alone, as name=value.
   FlagName.String
   Prefix.String
   Value.[ Title SystemPromptFile Session ModelName EffortLevel ]

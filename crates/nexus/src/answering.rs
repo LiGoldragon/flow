@@ -9,7 +9,7 @@ use signal_flow::{
     StartWith_Data, State, Using,
 };
 
-use crate::delivery::{Calling, Delivering};
+use crate::delivery::{Calling, Delivering, Mailing};
 use crate::index::{By, Continuing, Flows, Indexing};
 use crate::launch::Launching;
 use crate::matrix::{Due, Remembering, Row};
@@ -48,15 +48,17 @@ impl Calls for Asked {
     fn fresh(&self, address: &Address, using: Using) -> Result<FlowId, Output> {
         let taken = self.flows.taken(By::Address(address))?;
         let (id, current) = (&taken.row.permaflow_id, taken.row.running()?);
+        if self.flows.turn(id).launch.try_lock().is_err() {
+            return Err(Refusal::Starting(address.clone()).into());
+        }
         if current.activity == Activity::Working {
             taken.row.handover(&using)?;
             self.flows
                 .change(id, |row| row.refreshing(Refreshing::Due(using)))?;
             return Err(Output::RefreshDue(current.flow_id.clone()));
         }
-        let (id, flow) = (id.clone(), current.flow_id.clone());
-        drop(taken);
-        Ok(self.flows.launch(&id, Some(&flow), &using)?)
+        let flow = current.flow_id.clone();
+        Ok(self.flows.launch(taken, Some(&flow), &using)?)
     }
 }
 
@@ -143,14 +145,14 @@ impl signal_flow::Answering for Asked {
     }
 
     fn start(&self, address: &Address) -> Result<FlowId, Output> {
-        let id = self.flows.row(By::Address(address))?.permaflow_id;
-        Ok(self.flows.launch(&id, None, &Using::Kept)?)
+        let taken = self.flows.taken(By::Address(address))?;
+        Ok(self.flows.launch(taken, None, &Using::Kept)?)
     }
 
     fn start_with(&self, start: &StartWith_Data) -> Result<FlowId, Output> {
-        let id = self.flows.row(By::Address(&start.address))?.permaflow_id;
+        let taken = self.flows.taken(By::Address(&start.address))?;
         let using = Using::Once(start.handover_option.clone());
-        Ok(self.flows.launch(&id, None, &using)?)
+        Ok(self.flows.launch(taken, None, &using)?)
     }
 
     fn take_down(&self, address: &Address) -> Result<FlowId, Output> {
@@ -169,8 +171,19 @@ impl signal_flow::Answering for Asked {
     }
 
     fn harness_reset(&self, address: &Address) -> Result<FlowId, Output> {
-        let taken = self.flows.taken(By::Address(address))?;
-        Ok(self.flows.reopen(&taken)?.running()?.flow_id.clone())
+        let mut taken = self.flows.taken(By::Address(address))?;
+        if self
+            .flows
+            .turn(&taken.row.permaflow_id)
+            .launch
+            .try_lock()
+            .is_err()
+        {
+            return Err(Refusal::Starting(address.clone()).into());
+        }
+        taken.row = self.flows.reopen(&taken)?;
+        self.flows.flush(&mut taken);
+        Ok(taken.row.running()?.flow_id.clone())
     }
 
     fn keep(&self, keep: &Keep_Data) -> Result<(), Output> {
@@ -261,8 +274,9 @@ trait Renewing {
 
 impl Renewing for Flows {
     fn replacement(&self, address: &Address, using: &Using) -> Result<FlowId, Refusal> {
-        let row = self.row(By::Address(address))?;
-        self.launch(&row.permaflow_id, row.flow(), using)
+        let taken = self.taken(By::Address(address))?;
+        let after = taken.row.flow().cloned();
+        self.launch(taken, after.as_ref(), using)
     }
 }
 

@@ -115,6 +115,7 @@ pub enum Undone {
     Closing(signal_flow::PaneId),
     Reminding(signal_flow::RequestId),
     Reporting(signal_flow::FlowId),
+    Delivering(signal_flow::RequestId),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

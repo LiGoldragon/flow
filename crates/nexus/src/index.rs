@@ -1,10 +1,11 @@
 //! The index: the permaflows, each found by its address, its ID or its flow,
 //! and what a row becomes as its flows go by.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::Arc;
 
+use flow_emission::Reaching;
 use meta_signal_flow::{ModelRecord, PreviousFlowsKept, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
@@ -42,19 +43,28 @@ impl Placed for Flows {
     }
 }
 
-/// What is done to one permaflow one at a time: its running flow prompted or
-/// replaced, and its next flow started. The two are apart, so that while the
-/// next flow starts the running one still gets every message.
+/// One recipient's terminal submissions and turnover.
 #[derive(Default)]
 pub struct Turn {
-    delivery: Arc<Mutex<()>>,
+    delivery: Arc<Mutex<Mail>>,
     pub(crate) launch: Mutex<()>,
+}
+
+/// A batch is not submitted to any terminal until it has an owner.
+pub(crate) struct Letter {
+    pub(crate) delivered: Vec<Delivered>,
+    pub(crate) reaching: Reaching,
+}
+
+#[derive(Default)]
+pub(crate) struct Mail {
+    pub(crate) waiting: VecDeque<Letter>,
 }
 
 /// A permaflow, while nothing else reaches its flow.
 pub struct Taken {
     pub row: Permaflow,
-    _held: OwnedMutexGuard<()>,
+    pub(crate) mail: OwnedMutexGuard<Mail>,
 }
 
 /// A permaflow, by one of its three names: the last is that of the flow that
@@ -120,7 +130,7 @@ impl Indexing for Flows {
         let id = self.row(by)?.permaflow_id;
         let held = Arc::clone(&self.turn(&id).delivery).blocking_lock_owned();
         let row = self.row(by)?;
-        Ok(Taken { row, _held: held })
+        Ok(Taken { row, mail: held })
     }
 
     fn settings(&self) -> Settings {

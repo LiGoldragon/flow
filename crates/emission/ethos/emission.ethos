@@ -45,5 +45,5 @@ Emission
   Close.{ PaneId FlowId }
 
   ; Whose, and what was not done.
-  Undone.[ Closing.PaneId Reminding.RequestId Reporting.FlowId ]
+  Undone.[ Closing.PaneId Reminding.RequestId Reporting.FlowId Delivering.RequestId ]
   Note.{ Address Undone Refusal } ]

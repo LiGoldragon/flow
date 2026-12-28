@@ -1,3 +1,25 @@
+# Flow 1.6.1 — one recipient at refresh
+
+No store upgrade from 1.6.0; replace the matched Nexus and translator.
+
+A plain send to a flow in a turn waits in the Nexus, not in its terminal.
+During a replacement, new mail waits for the first prompt's outcome. The
+first prompt carries the handover and startup information, never that mail.
+If the successor starts, it takes the mail after its first turn; if start
+fails, the predecessor keeps the address and its next turn takes the mail.
+Different recipients are independent. The next terminal submission batches
+waiting sends in order. A raw SendFlow is refused while that exact flow is
+busy or being replaced, never retargeted to the successor.
+
+Previously submitted requests are not submitted again at Refresh or Renew.
+Unanswered questions and tasks are still in Read under their original IDs.
+A typed line already sent to the predecessor belongs to that conversation;
+information the successor needs from it belongs in the handover.
+
+Sent admits mail; it does not say the model read it. The waiting mailbox
+is in memory, not a crash-recovery log. A failed deferred terminal
+submission is journaled under Delivering and not blindly retried.
+
 # Flow 1.6.0 — what could be taken out
 
 This opens the Matrix of Flow 1.5.0. Permaflows go from 5 to 6 as they are:

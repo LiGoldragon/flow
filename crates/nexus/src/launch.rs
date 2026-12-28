@@ -8,17 +8,16 @@ use signal_flow::{
 };
 
 use crate::curriculum::Composing;
-use crate::delivery::Calling;
+use crate::delivery::{Calling, Mailing};
 use crate::index::{By, Chosen, Continuing, Flows, Indexing, Taken};
 
 pub trait Launching {
     /// Starts the flow that follows this one, or the first where none runs.
-    /// The running flow is prompted as before until the next one is up, and is
-    /// closed then. A next one that does not come up is closed, and the
-    /// running one stays.
+    /// New mail waits for the result of the first prompt. Only then can
+    /// the successor or the surviving predecessor own it.
     fn launch(
         &self,
-        id: &PermaflowId,
+        taken: Taken,
         after: Option<&FlowId>,
         using: &Using,
     ) -> Result<FlowId, Refusal>;
@@ -31,28 +30,38 @@ pub trait Launching {
 impl Launching for Flows {
     fn launch(
         &self,
-        id: &PermaflowId,
+        taken: Taken,
         after: Option<&FlowId>,
         using: &Using,
     ) -> Result<FlowId, Refusal> {
-        let turn = self.turn(id);
-        let launching = turn.launch.try_lock();
-        let row = self.row(By::Permaflow(id))?;
-        let address = row.address()?;
-        if launching.is_err() {
-            return Err(Refusal::Starting(address.clone()));
-        }
+        let row = &taken.row;
+        let id = row.permaflow_id.clone();
+        let turn = self.turn(&id);
+        let address = row.address()?.clone();
+        let launching = turn
+            .launch
+            .try_lock()
+            .map_err(|_| Refusal::Starting(address.clone()))?;
         if row.flow() != after {
-            return Err(Refusal::Running(address.clone()));
+            return Err(Refusal::Running(address));
         }
         row.handover(using)?;
-        let (next, told) = self.open(&row, None)?;
-        let replaced = self.replace(id, after, using, &next, told);
-        if replaced.is_err() {
-            let undone = Undone::Closing(next.pane_id.clone());
-            self.note(address, undone, self.close(&next));
-        }
-        replaced.map(|()| next.flow_id)
+        let row = row.clone();
+        drop(taken);
+
+        let launched = self.open(&row, None).and_then(|(next, told)| {
+            let replaced = self.replace(&id, after, using, &next, told);
+            if replaced.is_err() {
+                let undone = Undone::Closing(next.pane_id.clone());
+                self.note(&address, undone, self.close(&next));
+            }
+            replaced.map(|()| next.flow_id)
+        });
+
+        let mut taken = self.taken(By::Permaflow(&id))?;
+        drop(launching);
+        self.flush(&mut taken);
+        launched
     }
 
     fn reopen(&self, of: &Taken) -> Result<Permaflow, Refusal> {
@@ -74,9 +83,7 @@ trait Opening {
         again: Option<&Current>,
     ) -> Result<(Current, Vec<Part>), Refusal>;
 
-    /// Gives the next flow its first prompt: the handover as it is by now,
-    /// what it is told of itself, its purpose and all that is pending. Only
-    /// after this succeeds is the preceding flow closed.
+    /// Gives the next flow its first prompt, without a letter it does not own.
     fn replace(
         &self,
         id: &PermaflowId,
@@ -163,10 +170,16 @@ impl Opening for Flows {
         let mut parts: Vec<Part> = handover.into_iter().chain(told).collect();
         let purpose = before.configuration.purpose_option.clone();
         parts.extend(purpose.map(Part::Purpose));
-        parts.extend(before.pending.0.iter().cloned().map(Part::Delivered));
+        // Open asks remain in Read, not as fresh work for a provisional
+        // replacement. An explicit Start can recover a stopped flow's work.
+        if after.is_none() {
+            parts.extend(before.pending.0.iter().cloned().map(Part::Delivered));
+        }
         let row = self.change(id, |row| {
             row.end(&kept);
-            row.current_option = Some(next.clone());
+            let mut next = next.clone();
+            next.activity = Activity::Working;
+            row.current_option = Some(next);
             row.clone()
         })?;
         let prompted = self.prompt(&row, parts, Reaching::Sending);

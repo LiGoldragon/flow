@@ -1,9 +1,26 @@
 
-# A menu of OpenCode's is open: the line of its title says how it is left.
+# How the flow's session is, as Flow's part in the window writes it into the
+# title of the pane.
 [[rules]]
 id = "flow_menu"
 state = "blocked"
-priority = 1200
-region = "whole_recent"
+priority = 1202
+region = "osc_title"
 visible_blocker = true
-any = [{ line_regex = ['\s{2}[A-Z].*\s{3}esc(?:/enter)?\s*$'] }]
+regex = [' open$']
+
+[[rules]]
+id = "flow_work"
+state = "working"
+priority = 1201
+region = "osc_title"
+visible_working = true
+regex = [' at work$']
+
+[[rules]]
+id = "flow_rest"
+state = "idle"
+priority = 1200
+region = "osc_title"
+visible_idle = true
+regex = [' at rest$']

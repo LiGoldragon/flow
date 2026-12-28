@@ -1,4 +1,4 @@
-# Flow 1.11.0 — made again
+# Flow 1.11.1 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -48,7 +48,9 @@ take to say it has what it was given, 5000.
 Herdr needs the rules of `runs/claude.toml`, `runs/codex.toml` and
 `runs/opencode.toml` after its own, in `agent-detection/`: without them it calls most open menus idle. A
 message sent into such a menu is not lost, but waits until something else
-happens there.
+happens there. Of OpenCode it would see only what the window shows, which may
+be another session: those rules read in the title of its pane how the thread's
+own is, as `opencode/window` writes it.
 
 What is otherwise than before, to who uses it:
 
@@ -78,6 +80,10 @@ What is otherwise than before, to who uses it:
   the next flow is not told it. A smaller model did such an order again.
 - A flow whose modules give no system prompt has the harness's own. Codex did
   not start with an empty one.
+
+In OpenCode a thread has its own session alone, whatever its window shows. One
+he begins there with `/new`, or opens from the list, is his: Flow puts nothing
+into it, and is not told what he types there.
 
 What he has half typed in a pane is lost where that pane is closed.
 

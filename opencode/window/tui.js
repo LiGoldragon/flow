@@ -2,6 +2,7 @@
 // of the flow in it. Then it has two keys for Flow: after the first, what is
 // pasted and entered goes to the session past the line the living is typing,
 // and the second stops a turn.
+import { writeSync } from "node:fs"
 import { agent, keys, tell } from "../hooks.js"
 
 const { FLOW_SESSION, FLOW_TITLE: title, FLOW_MODEL, FLOW_EFFORT = "" } = process.env
@@ -19,10 +20,21 @@ const open = async ({ session }, sessionID) => {
 
 export default {
   id: "flow.window",
-  async setup({ client, keymap, renderer, ui }) {
+  async setup({ client, data, keymap, renderer, ui }) {
     await open(client, FLOW_SESSION)
     ui.router.navigate({ type: "session", sessionID: FLOW_SESSION })
-    const shown = () => ui.router.current().sessionID ?? FLOW_SESSION
+    // Herdr reads in the title of the pane how the flow's session is, whatever
+    // the window shows.
+    const isOpen = () => !["base", "autocomplete"].includes(keymap.mode.current())
+    const isAtWork = () => data.session.status(FLOW_SESSION) === "running"
+    const how = () => (isOpen() ? "open" : isAtWork() ? "at work" : "at rest")
+    setInterval(() => renderer.setTerminalTitle(`${title} ${how()}`), 100)
+    // His own editor takes the pane, and OpenCode writes no title until it is closed.
+    const { suspend } = renderer
+    renderer.suspend = async () => {
+      await suspend.call(renderer)
+      writeSync(1, `\x1b]2;${title} open\x07`)
+    }
 
     let given
     renderer.keyInput.on("paste", (pasted) => {
@@ -34,12 +46,12 @@ export default {
       const text = given
       given = undefined
       if (!text) return false
-      void client.session.prompt({ sessionID: shown(), text })
+      void client.session.prompt({ sessionID: FLOW_SESSION, text })
     }
     const commands = [
-      { id: "flow.give", title: "What Flow gives follows", bind: keys.give, run: () => void (given = "") },
+      { id: "flow.give", title: "What Flow gives follows", bind: keys.give, run: () => void (given = isOpen() ? undefined : "") },
       { id: "flow.enter", title: "Give it", bind: keys.enter, run: enter },
-      { id: "flow.stop", title: "Stop the turn", bind: keys.stop, run: () => void client.session.interrupt({ sessionID: shown(), resume: true }) },
+      { id: "flow.stop", title: "Stop the turn", bind: keys.stop, run: () => void client.session.interrupt({ sessionID: FLOW_SESSION, resume: true }) },
     ]
     keymap.layer(() => ({ mode: "global", priority: 1000, commands }))
   },

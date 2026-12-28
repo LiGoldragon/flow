@@ -47,16 +47,19 @@ class Place:
         self.model = root / "model.log"
         for name in ["place", "curriculum/state", "flows", "work", "claude", "codex", "opencode", "herdr/agent-detection"]:
             (root / name).mkdir(parents=True)
-        outside = {name: value for name, value in os.environ.items() if not re.match("CLAUDE|FLOW_|HERDR|CODEX|OPENCODE|XDG_", name)}
+        outside = {name: value for name, value in os.environ.items() if not re.match("CLAUDE|FLOW_|HERDR|CODEX|OPENCODE|XDG_|VISUAL", name)}
         self.environment = outside | {
             "HOME": str(root),
             "XDG_CONFIG_HOME": str(root),
             "HERDR_CONFIG_PATH": str(HERE / "herdr.toml"),
             "SHELL": "/run/current-system/sw/bin/bash",
+            "EDITOR": str(root / "editor"),
             "TERM": "xterm-256color",
             "LANG": "C.UTF-8",
             "__NIXOS_SET_ENVIRONMENT_DONE": "1",
         }
+        (root / "editor").write_text("#!/bin/sh\nsleep 10\n")
+        (root / "editor").chmod(0o755)
         self.serve([sys.executable, HERE / "model.py", str(self.port), str(self.model)])
         self.harnesses()
         self.curriculum()

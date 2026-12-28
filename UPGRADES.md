@@ -1,4 +1,4 @@
-# Flow 1.7.0 — native readiness and receipt
+# Flow 1.7.1 — native readiness and receipt
 
 Use one build for the Nexus, translator and hooks. The store opens with
 one new mail family. Older rows and reminders retain their existing form.

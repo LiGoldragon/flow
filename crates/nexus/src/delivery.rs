@@ -218,15 +218,14 @@ impl Delivering for Flows {
         if current {
             heard.generation += 1;
         }
-        if let Event::Arrived(arrived) = &report.event {
-            if !arrived.delivered_vector.is_empty() {
-                self.matrix().mail(id, |mail| {
-                    mail.offered_vector.retain(|offer| {
-                        &offer.flow_id != flow
-                            || !arrived.delivered_vector.contains(&offer.delivered)
-                    });
-                })?;
-            }
+        if let Event::Arrived(arrived) = &report.event
+            && !arrived.delivered_vector.is_empty()
+        {
+            self.matrix().mail(id, |mail| {
+                mail.offered_vector.retain(|offer| {
+                    &offer.flow_id != flow || !arrived.delivered_vector.contains(&offer.delivered)
+                });
+            })?;
         }
         let generation = heard.generation;
         drop(heard);

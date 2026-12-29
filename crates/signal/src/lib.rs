@@ -1,5 +1,5 @@
-//! The Flow Nexus's ordinary contract, generated from `ethos/signal.ethos`,
-//! and what its public socket is given, [`Call`], from `ethos/call.ethos`.
+//! The Flow Nexus's ordinary contract, generated from `logos/signal.logos`,
+//! and what its public socket is given, [`Call`], from `logos/call.logos`.
 
 extern crate self as signal_flow;
 

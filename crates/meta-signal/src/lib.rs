@@ -1,4 +1,4 @@
-//! The Flow Nexus's meta contract, generated from `ethos/signal.ethos`.
+//! The Flow Nexus's meta contract, generated from `logos/signal.logos`.
 
 #[rustfmt::skip]
 #[path = "generated/signal.rs"]

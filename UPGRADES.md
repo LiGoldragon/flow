@@ -1,8 +1,10 @@
-# Flow 1.12.1 — made again
+# Flow 1.12.2 — made again
 
-The store starts empty, with no `flow.memory` there: this opens none of a Flow
-before it. The permaflows are minted and edited again by the signals that made
-them, and each thread is given its handover once, by StartWith.
+The store of 1.10.4, and of each release since, is kept: see below what is
+otherwise since each. After any Flow before that, the store starts empty, with
+no `flow.memory` there. The permaflows are minted and edited again by the
+signals that made them, and each thread is given its handover once, by
+StartWith.
 
 Both programs run in one directory, their place, and take no argument:
 
@@ -20,7 +22,7 @@ its own sockets before each start. The two may start in any order, after
 Herdr: the Nexus waits for its translator. The two, and every Nexus that calls
 this one, are of one release.
 
-From 1.10.4 the store is kept: only the tuning is another. A word, and a Json
+From 1.10.4 only the tuning is another. A word, and a Json
 property, says by what the harness is told it, a flag or a variable of its
 pane: what was `{ --model «» ModelName }` is `{ Flag.--model «» ModelName }`,
 and `Json.{ --settings …` is `Json.{ Flag.--settings …`. And there is a third
@@ -41,12 +43,27 @@ are the same. What shares a Nexus with this is pinned to the same one.
 
 From 1.11.5 the domains have 28 names more, those of the threads of 29
 December. The store, `settings.signal` and `programs.signal` are kept, and what
-is there under Ethos or any other former name is read as before. The digest of
-the ordinary signal is another: what calls the Nexus is of this release too.
+is there under Ethos or any other former name is read as before. The digests of
+the ordinary signal and of the meta signal are others: what calls the Nexus on
+either is of this release too.
+
+A thread that runs on over the switch keeps the hook its harness was started
+with, and a former hook cannot read an address with one of the new names: it
+takes the prompt for something he typed. The Nexus never hears that the message
+is there, and gives it again and again, each time a turn of the model. So the
+tuning names `flow-hook` and `flow-mcp` by a link to the release, which goes
+over with the switch, and not by the path of one release, nor by PATH. A
+thread that was started without that link is given a HarnessReset after the
+switch, before anyone with a new name writes to it. This holds for each later
+release with new names.
+
 The store knows an added word by its place too, which is another now:
-`{ Assistance openCode }` comes up as `{ Assistance Avatar }`. `Read`, before the
-switch, says which permaflow has such an address; after it, EditPermaflow gives
-it to that ID again.
+`{ Assistance openCode }` would come up as `{ Assistance Avatar }`, and so
+would `{ Assistance haiku }`: the two would be one, also in what they asked. So
+before the switch each address with an added word is given, by EditPermaflow, a
+former name that nothing has; after it, its own again. An added word in the
+settings, of the Outsider or the Investigator, is another in the same way:
+ReadSettings shows it, and Configure sets it again.
 
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:

@@ -1,6 +1,6 @@
 //! What the Flow Nexus wants done in the world, generated from
-//! `ethos/emission.ethos`, and, under `emit`, the call that does each, and
-//! what the translator is tuned with, from `ethos/tuning.ethos`.
+//! `logos/emission.logos`, and, under `emit`, the call that does each, and
+//! what the translator is tuned with, from `logos/tuning.logos`.
 
 #[rustfmt::skip]
 #[path = "generated/emission.rs"]

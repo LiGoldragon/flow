@@ -1,3 +1,8 @@
+# Flow 1.10.6 — Logos declarations
+
+The declarations and their generation check now use Logos Zero 55.0.0.
+Generated Rust, Signal digests, faculty addresses and the Matrix format are unchanged.
+
 # Flow 1.10.5 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow

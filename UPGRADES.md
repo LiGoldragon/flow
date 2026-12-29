@@ -1,4 +1,4 @@
-# Flow 1.11.5 — made again
+# Flow 1.12.0 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -32,6 +32,15 @@ declaration. Its models are named with their provider in the settings, as
 From 1.10.6 the declarations are in Logos, generated with Logos Zero 55.0.0.
 The generated Rust, the digests of the signals, the addresses and the Matrix
 are the same.
+
+From 1.11.5 the domains have 28 names more, those of the threads of 29
+December. The store, `settings.signal` and `programs.signal` are kept, and what
+is there under Ethos or any other former name is read as before. The digest of
+the ordinary signal is another: what calls the Nexus is of this release too.
+The store knows an added word by its place too, which is another now:
+`{ Assistance openCode }` comes up as `{ Assistance Avatar }`. `Read`, before the
+switch, says which permaflow has such an address; after it, EditPermaflow gives
+it to that ID again.
 
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:

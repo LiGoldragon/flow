@@ -74,6 +74,8 @@ Signal
   RequestId.Id
 
   ; Who is spoken to. A word added while it runs begins with a small letter.
+  ; The Matrix knows one of these by its place: a new one comes last, and none
+  ; is taken away, so that what was kept under a former name is still read.
   Role.( Direction Design Code Audit Operation Assistance Exchange SimpleDesign Outside )
   Domain.(
     Accounting Auxiliary Book Buzz Caller Canary Capsule Claude ClaudeDesktop
@@ -84,7 +86,13 @@ Signal
     Listener Lojix Loom Mail Mapping MediaCenter Messenger ModuleCode
     ModuleLanding Nexus NexusCore Ontology Opus Orchestrate PageBuilder Relay
     Research SecondEthos SecondLabor Sema Sol Sonnet System ThirdLabor
-    VideoEditing Vision Visualization Weaving Workspace ZeusScreen )
+    VideoEditing Vision Visualization Weaving Workspace ZeusScreen
+    Avatar CommunicationAstra ContextModulesAstra CurriculumReview FirstRedraw
+    FirstSpiritual FlowNexusAstra FlowNexusReview ListenerAstra ListenerSol
+    Logos LogosAdoption LogosRenaming LogosZero LogosZeroAstra LojixAstra
+    Network NexusCoreAstra Protos SecondRedraw SecondSpiritual ShellProbe
+    Simple ThirdRedraw ThirdSpiritual TranslatorAstra TranslatorFable
+    WorkTrees )
   Address.{ Role Domain }
 
   ; What a permaflow is started with. The modules' own kinds say which of the

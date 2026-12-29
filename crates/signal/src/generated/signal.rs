@@ -131,6 +131,34 @@ pub enum Domain {
     Weaving,
     Workspace,
     ZeusScreen,
+    Avatar,
+    CommunicationAstra,
+    ContextModulesAstra,
+    CurriculumReview,
+    FirstRedraw,
+    FirstSpiritual,
+    FlowNexusAstra,
+    FlowNexusReview,
+    ListenerAstra,
+    ListenerSol,
+    Logos,
+    LogosAdoption,
+    LogosRenaming,
+    LogosZero,
+    LogosZeroAstra,
+    LojixAstra,
+    Network,
+    NexusCoreAstra,
+    Protos,
+    SecondRedraw,
+    SecondSpiritual,
+    ShellProbe,
+    Simple,
+    ThirdRedraw,
+    ThirdSpiritual,
+    TranslatorAstra,
+    TranslatorFable,
+    WorkTrees,
     Added(datom_codec::OpenEnumAdded<Domain, ()>),
 }
 #[rustfmt::skip]
@@ -1077,7 +1105,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-7433518284254502734i64),
+    ::signal::ContractDigest(-5197293675080463732i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

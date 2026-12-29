@@ -517,62 +517,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "std" ];
       };
-      "ethos-zero" = rec {
-        crateName = "ethos-zero";
-        version = "54.0.0";
-        edition = "2024";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "75fa8a10689914efbead641e12c85e787e719a79";
-          sha256 = "0cb64m03zm87hr1gnkhpdrhsssv0pi4xgdvk6mymf60bncvvmi8n";
-        };
-        libName = "ethos_zero";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "fnv";
-            packageId = "fnv";
-          }
-          {
-            name = "prettyplease";
-            packageId = "prettyplease";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "protos";
-            packageId = "protos";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.10";
-            features = [ "full" ];
-          }
-        ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
       "find-msvc-tools" = rec {
         crateName = "find-msvc-tools";
         version = "0.1.18";
@@ -583,7 +527,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.12.0";
+        version = "1.12.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -642,12 +586,12 @@ rec {
           }
           {
             name = "translator";
-            packageId = "translator 0.1.1";
+            packageId = "translator 0.1.2";
             optional = true;
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.1";
+            packageId = "translator-contract 0.1.2";
             optional = true;
           }
         ];
@@ -659,7 +603,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.12.0";
+        version = "1.12.1";
         edition = "2024";
         crateBin = [
           {
@@ -730,14 +674,14 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.1";
+            packageId = "translator-contract 0.1.2";
           }
         ];
 
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.12.0";
+        version = "1.12.1";
         edition = "2024";
         crateBin = [
           {
@@ -801,11 +745,11 @@ rec {
           }
           {
             name = "translator";
-            packageId = "translator 0.1.1";
+            packageId = "translator 0.1.2";
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.1";
+            packageId = "translator-contract 0.1.2";
           }
         ];
 
@@ -1033,6 +977,62 @@ rec {
         };
         resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "if_ether" "ioctl" "net" "netlink" "no_std" "prctl" "xdp" ];
       };
+      "logos-zero" = rec {
+        crateName = "logos-zero";
+        version = "55.0.0";
+        edition = "2024";
+        crateBin = [];
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/logos-zero";
+          rev = "750804a0b434367d558c5fd5ab0a198effc6ccd2";
+          sha256 = "1h228m6vh4sawki0lli1421z092h9hyfcbgr6wy1yd6pihmy64jf";
+        };
+        libName = "logos_zero";
+        dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec";
+            features = [ "rkyv" ];
+          }
+          {
+            name = "fnv";
+            packageId = "fnv";
+          }
+          {
+            name = "prettyplease";
+            packageId = "prettyplease";
+          }
+          {
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+          }
+          {
+            name = "protos";
+            packageId = "protos";
+            features = [ "rkyv" ];
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "syn";
+            packageId = "syn 3.0.10";
+            features = [ "full" ];
+          }
+        ];
+        features = {
+          "default" = [ "datom" ];
+        };
+        resolvedDefaultFeatures = [ "datom" "default" ];
+      };
       "matrix" = rec {
         crateName = "matrix";
         version = "0.2.0";
@@ -1138,7 +1138,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.12.0";
+        version = "1.12.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -1176,7 +1176,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.1";
+            packageId = "translator-contract 0.1.2";
           }
         ];
         features = {
@@ -1232,13 +1232,13 @@ rec {
       };
       "nexus" = rec {
         crateName = "nexus";
-        version = "0.21.0";
+        version = "0.21.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "ee666a19cf9897391101625e2974cb51cc4938f5";
-          sha256 = "1nihvwna006v0n5camrz6pfw21lqhjmjn53hxg9k9kbsybdr7v89";
+          rev = "268ca5fff1772e24c367be65074f848d4f9c5206";
+          sha256 = "0gnrans7r49s2l4k218q0abisqj0mkhyx1d7i5fmqljxhanl334n";
         };
         dependencies = [
           {
@@ -1279,8 +1279,8 @@ rec {
         ];
         buildDependencies = [
           {
-            name = "ethos-zero";
-            packageId = "ethos-zero";
+            name = "logos-zero";
+            packageId = "logos-zero";
           }
         ];
         devDependencies = [
@@ -1298,13 +1298,13 @@ rec {
       };
       "nexus-exchange" = rec {
         crateName = "nexus-exchange";
-        version = "0.15.0";
+        version = "0.15.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "ee666a19cf9897391101625e2974cb51cc4938f5";
-          sha256 = "1nihvwna006v0n5camrz6pfw21lqhjmjn53hxg9k9kbsybdr7v89";
+          rev = "268ca5fff1772e24c367be65074f848d4f9c5206";
+          sha256 = "0gnrans7r49s2l4k218q0abisqj0mkhyx1d7i5fmqljxhanl334n";
         };
         libName = "nexus_exchange";
         dependencies = [
@@ -1334,13 +1334,13 @@ rec {
       };
       "nexus-querying" = rec {
         crateName = "nexus-querying";
-        version = "0.14.0";
+        version = "0.14.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "ee666a19cf9897391101625e2974cb51cc4938f5";
-          sha256 = "1nihvwna006v0n5camrz6pfw21lqhjmjn53hxg9k9kbsybdr7v89";
+          rev = "268ca5fff1772e24c367be65074f848d4f9c5206";
+          sha256 = "0gnrans7r49s2l4k218q0abisqj0mkhyx1d7i5fmqljxhanl334n";
         };
         libName = "nexus_querying";
         dependencies = [
@@ -2095,13 +2095,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.22.0";
+        version = "0.23.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "9b08fb6c0f2539988a5cd83507d1cbc8a1c5d506";
-          sha256 = "1lqk7gqkgmxxb73xv9yx00g49sl0n2yn3xxy61lk5ysrs0brh8vy";
+          rev = "032a06e8bb1b294773e1115fd9a088092db3d750";
+          sha256 = "0sf0cnbyqf8c3a6jqpl8yhdjx72g9mqz4zv3231gvsn5wkf3gdh2";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -2134,14 +2134,14 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.9.0";
+            packageId = "translator-contract 0.9.2";
             usesDefaultFeatures = false;
           }
         ];
         buildDependencies = [
           {
-            name = "ethos-zero";
-            packageId = "ethos-zero";
+            name = "logos-zero";
+            packageId = "logos-zero";
           }
         ];
         features = {
@@ -2152,7 +2152,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.12.0";
+        version = "1.12.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";
@@ -2417,16 +2417,16 @@ rec {
         };
         resolvedDefaultFeatures = [ "rt" "sync" "time" ];
       };
-      "translator 0.1.1" = rec {
+      "translator 0.1.2" = rec {
         crateName = "translator";
-        version = "0.1.1";
+        version = "0.1.2";
         edition = "2024";
         crateBin = [];
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722";
-          sha256 = "06srk52lnjy4jvwm0b55cxdqnm5h9q2ldcs3z41dwpk19y8qizy2";
+          rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd";
+          sha256 = "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f";
         };
         dependencies = [
           {
@@ -2454,7 +2454,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.1";
+            packageId = "translator-contract 0.1.2";
             features = [ "datom" ];
           }
         ];
@@ -2508,15 +2508,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "unix" ];
       };
-      "translator-contract 0.1.1" = rec {
+      "translator-contract 0.1.2" = rec {
         crateName = "translator-contract";
-        version = "0.1.1";
+        version = "0.1.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722";
-          sha256 = "06srk52lnjy4jvwm0b55cxdqnm5h9q2ldcs3z41dwpk19y8qizy2";
+          rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd";
+          sha256 = "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f";
         };
         libName = "translator_contract";
         dependencies = [
@@ -2547,15 +2547,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
-      "translator-contract 0.9.0" = rec {
+      "translator-contract 0.9.2" = rec {
         crateName = "translator-contract";
-        version = "0.9.0";
+        version = "0.9.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d";
-          sha256 = "108nmih9z1vly7n11mqnqz907a28084zayxypgpzncc463gp0b8b";
+          rev = "62dc649ef128e337daa9808d0ef33bba148018ad";
+          sha256 = "1z6wwl3v9hs7dja7pk2v4ka87fphh5896724m7mpky42y9fij1xx";
         };
         libName = "translator_contract";
         dependencies = [

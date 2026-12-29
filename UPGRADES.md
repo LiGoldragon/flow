@@ -1,4 +1,4 @@
-# Flow 1.12.0 — made again
+# Flow 1.12.1 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -32,6 +32,12 @@ declaration. Its models are named with their provider in the settings, as
 From 1.10.6 the declarations are in Logos, generated with Logos Zero 55.0.0.
 The generated Rust, the digests of the signals, the addresses and the Matrix
 are the same.
+
+From 1.10.7, and from 1.12.0 here, Nexus is 0.21.1 (`268ca5f`),
+signal-curriculum-nexus 0.23.2 (`032a06e`) and the Translator 0.1.2
+(`9c95fb4`), all generated with Logos Zero: no build fetches, compiles or runs
+Ethos Zero any more. The generated Rust, the digests, the Matrix and the tuning
+are the same. What shares a Nexus with this is pinned to the same one.
 
 From 1.11.5 the domains have 28 names more, those of the threads of 29
 December. The store, `settings.signal` and `programs.signal` are kept, and what

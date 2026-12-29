@@ -1,9 +1,4 @@
-# Flow 1.11.4 — Logos declarations
-
-The declarations and their generation check now use Logos Zero 55.0.0.
-Generated Rust, Signal digests, faculty addresses and the Matrix format are unchanged.
-
-# Flow 1.11.3 — made again
+# Flow 1.11.5 — made again
 
 The store starts empty, with no `flow.memory` there: this opens none of a Flow
 before it. The permaflows are minted and edited again by the signals that made
@@ -33,6 +28,10 @@ harness, OpenCode, which is told by variables. It has no shell hooks: the two
 plugins in `opencode/` stand in for them, and their folders are named in its
 declaration. Its models are named with their provider in the settings, as
 `openai/gpt-6-luna`.
+
+From 1.10.6 the declarations are in Logos, generated with Logos Zero 55.0.0.
+The generated Rust, the digests of the signals, the addresses and the Matrix
+are the same.
 
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:

@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "1.10.6"
+version = "1.10.7"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -18,12 +18,12 @@ flow-emission = { path = "crates/emission" }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"] }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "ad0264ba8929758e43fd0be1cf2d79a893326d4a", features = ["rkyv"] }
-nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
-nexus-querying = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
+nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "268ca5fff1772e24c367be65074f848d4f9c5206", default-features = false }
+nexus-querying = { git = "https://github.com/LiGoldragon/nexus", rev = "268ca5fff1772e24c367be65074f848d4f9c5206", default-features = false }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "0a5146fd3dc91a9c1be0b929cb9a06240babcbb6" }
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "9b08fb6c0f2539988a5cd83507d1cbc8a1c5d506" }
-translator = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
-translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "032a06e8bb1b294773e1115fd9a088092db3d750" }
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd" }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd" }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 rustix = { version = "1", features = ["fs", "net", "rand"] }
 serde_json = "1"

@@ -1,3 +1,11 @@
+# Flow 1.10.7 — Nexus of the Logos release
+
+Nexus is 0.21.1 (`268ca5f`), signal-curriculum-nexus 0.23.2 (`032a06e`) and the
+Translator 0.1.2 (`9c95fb4`), all generated with Logos Zero: no build fetches,
+compiles or runs Ethos Zero any more. The generated Rust, the digests, the
+Matrix and the tuning are the same. What shares a Nexus with this is pinned to
+the same one.
+
 # Flow 1.10.6 — Logos declarations
 
 The declarations and their generation check now use Logos Zero 55.0.0.

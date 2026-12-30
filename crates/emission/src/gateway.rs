@@ -12,15 +12,15 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, from_slice, from_str, json};
-use signal_flow::{Delivered, Effort, FlowId, PaneId, Refusal, SessionId, Tokens};
+use signal_flow::{Delivered, Effort, PaneId, Refusal, SessionId, Tokens};
 use translator::Worded;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket, client};
 
 use crate::emit::Harnessing;
 use crate::harness::Declaring;
-use crate::herdr::Drawing;
 use crate::link::Linking;
+use crate::session::{Beginning, Drawing};
 use crate::shown::Reading;
 use crate::tuning::{Effect, Gateway_Data, Harness, Tuning};
 use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Sized_Data, Still, Untaken};
@@ -28,9 +28,6 @@ use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Sized_Data, Still, Untake
 /// The name Flow has there: its plugin's, and that of who made a session of a
 /// flow, or gave it a message.
 const FLOW: &str = "flow";
-
-/// What a session's identifier begins with.
-const LOCAL: &str = "local-";
 
 /// A harness reached by this gateway of its own.
 pub struct Gated<'tuning> {
@@ -115,7 +112,12 @@ impl Harnessing for Gated<'_> {
     /// What he typed there and it has not begun with yet, and what he types
     /// there still, fails for want of its prompt. The hook tells the Nexus of
     /// it before, by the flow's link: so that stays.
+    ///
+    /// One whose opening was not answered has no place here that is known.
     fn close(&self, seat: &Seat) -> Result<(), Refusal> {
+        if seat.pane_id.0.is_empty() {
+            return Ok(());
+        }
         let mut line = self.gateway.attached()?;
         self.tuning.directory.unprompt(&seat.flow_id);
         line.free(&seat.session_id)?;
@@ -131,7 +133,7 @@ trait Creating {
 impl Creating for Gated<'_> {
     fn session(&self, open: &Open) -> Result<Value, Refusal> {
         let mut session = json!({
-            "request_id": SessionId::drawn().0,
+            "request_id": open.session_id.0,
             "client": { "name": FLOW },
             "cwd": open.root_option.as_ref().unwrap_or(&self.tuning.root).0,
             "model": open.model_id.0,
@@ -149,18 +151,6 @@ impl Creating for Gated<'_> {
             }
         }
         Ok(session)
-    }
-}
-
-pub trait Beginning {
-    /// The FlowId: what the identifier begins with, past the word before it.
-    fn flow(&self) -> FlowId;
-}
-
-impl Beginning for SessionId {
-    fn flow(&self) -> FlowId {
-        let digits = self.0.strip_prefix(LOCAL).unwrap_or(&self.0);
-        FlowId(digits.chars().take(6).collect())
     }
 }
 

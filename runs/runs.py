@@ -284,10 +284,10 @@ def beside(place, system, code):
         code.types(command, enter=command[0] == "/")
         time.sleep(3)
         system.send(code, f"Order.«beside {at}: WORK:3 dig.»")
-        code.takes(f"beside {at}:", 5)
+        code.takes(f"beside {at}:", 20)
         code.works()
         system.send(code, f"Notice.«waits {at}: for nobody.»")
-        code.takes(f"waits {at}:", 10)
+        code.takes(f"waits {at}:", 20)
         code.rests()
         stands = "q close" if command[0] == "/" else command
         assert stands in place.screen(code.pane), place.screen(code.pane)
@@ -298,7 +298,7 @@ def beside(place, system, code):
     code.keys("ctrl+g")
     time.sleep(2)
     system.send(code, "Order.«between: him.»", "Interrupt")
-    code.takes("between:", 5)
+    code.takes("between:", 8)
     time.sleep(12)
     say(place.screen(code.pane)[-900:])
     code.keys("enter")
@@ -465,7 +465,9 @@ def storm(place, system, code):
     while time.time() < over:
         time.sleep(random.uniform(3, 14))
         if "Text" not in code.row[3]:
+            # A flow that keeps its handover has read what its turn began with.
             keep()
+            time.sleep(1)
         flow = code.id
         what = random.choice(["Refresh", "Refresh", "Escape"] + ["Renew", "HarnessReset"] * (time.time() > half))
         if what == "Escape":

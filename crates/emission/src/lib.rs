@@ -15,6 +15,7 @@ mod harness;
 mod herdr;
 #[cfg(feature = "emit")]
 mod link;
+mod session;
 #[cfg(feature = "emit")]
 mod tuned;
 #[cfg(feature = "emit")]
@@ -24,10 +25,9 @@ pub mod tuning;
 #[cfg(feature = "emit")]
 mod shown;
 
-#[cfg(feature = "emit")]
-pub use gateway::Beginning;
 pub use generated::*;
 #[cfg(feature = "emit")]
 pub use link::{FLOW_DIRECTORY, FLOW_ID, FLOW_SOCKET, Linking};
+pub use session::{Beginning, Drawing};
 #[cfg(feature = "emit")]
 pub use shown::Reading;

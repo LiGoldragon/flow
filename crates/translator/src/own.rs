@@ -21,7 +21,8 @@ pub trait Reaching: Sized {
     fn of_session(session: &SessionId) -> io::Result<Self>;
 
     /// What a request is answered: Unsubmitted, where nobody was there to be
-    /// asked, or whoever was closed without having read it.
+    /// asked, or whoever was closed without having read it; and Unanswered, where
+    /// it ended after that.
     fn answered(&self, request: &str) -> io::Result<String>;
 }
 
@@ -51,6 +52,7 @@ impl Reaching for OwnSocket {
                 | ErrorKind::BrokenPipe
                 | ErrorKind::ConnectionReset,
             ) => Ok(Unobserved::Unsubmitted.word()),
+            Err(ErrorKind::UnexpectedEof) => Ok(Unobserved::Unanswered.word()),
             _ => answered,
         }
     }

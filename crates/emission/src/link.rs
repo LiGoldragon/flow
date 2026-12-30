@@ -1,6 +1,6 @@
 //! What a flow has of its own in the directory: the link to the translator's
-//! socket, which its hook and its MCP server follow anew at each call, and its
-//! system prompt.
+//! socket, which its hook and its MCP server follow anew at each call, its
+//! system prompt, and which pane it is in.
 
 use std::fs;
 use std::io;
@@ -8,7 +8,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf, absolute};
 
 use signal_curriculum_nexus::SystemText;
-use signal_flow::FlowId;
+use signal_flow::{FlowId, PaneId};
 use translator_contract::TRANSLATOR;
 
 use crate::tuning::Directory;
@@ -25,6 +25,12 @@ pub trait Linking {
     fn system_prompt(&self, flow: &FlowId) -> PathBuf;
 
     fn keep(&self, flow: &FlowId, text: &SystemText) -> io::Result<()>;
+
+    /// Keeps which pane the flow is in, as soon as there is one: whoever asked
+    /// for it may never hear of it.
+    fn place(&self, flow: &FlowId, pane: &PaneId) -> io::Result<()>;
+
+    fn pane(&self, flow: &FlowId) -> Option<PaneId>;
 
     /// Takes away what the flow had, where it is still there.
     fn clear(&self, flow: &FlowId);
@@ -48,8 +54,18 @@ impl Linking for Directory {
         fs::write(self.system_prompt(flow), &text.0)
     }
 
+    fn place(&self, flow: &FlowId, pane: &PaneId) -> io::Result<()> {
+        fs::write(self.socket_link(flow).with_extension("pane"), &pane.0)
+    }
+
+    fn pane(&self, flow: &FlowId) -> Option<PaneId> {
+        let pane = fs::read_to_string(self.socket_link(flow).with_extension("pane"));
+        pane.ok().map(PaneId)
+    }
+
     fn clear(&self, flow: &FlowId) {
         let _ = fs::remove_file(self.socket_link(flow));
+        let _ = fs::remove_file(self.socket_link(flow).with_extension("pane"));
         self.unprompt(flow);
     }
 

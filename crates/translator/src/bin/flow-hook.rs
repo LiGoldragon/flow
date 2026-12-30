@@ -6,7 +6,7 @@ use flow_emission::tuning::{Telling, Told};
 use flow_translator::{Given, OwnSocket, Reaching, Reporting};
 use nexus::Unobserved;
 use serde_json::Value;
-use signal_flow::Input;
+use signal_flow::{Event, Input, Report_Data};
 use translator::Worded;
 
 /// Reports what the harness told on standard input, or tells its thread that
@@ -21,24 +21,29 @@ fn main() -> io::Result<()> {
     if let Some(report) = harness.report(&telling.told) {
         let own = OwnSocket::of_process();
         let own = own.or_else(|_| OwnSocket::of_session(&report.session_id))?;
-        eprintln!("{}", own.told(&Input::Report(report).word(), &telling)?);
+        eprintln!("{}", own.told(report, &telling)?);
     }
     Ok(())
 }
 
 trait Trying {
-    /// What this request is answered, tried again where nobody was there to be
-    /// asked: nothing was done of it then.
-    fn told(&self, request: &str, telling: &Telling) -> io::Result<String>;
+    /// What this is answered, told again where nobody was there to be told; and,
+    /// what the harness was given, also where no answer came: it is given again if
+    /// it was not heard of, and is heard of twice as if once.
+    fn told(&self, report: Report_Data, telling: &Telling) -> io::Result<String>;
 }
 
 impl Trying for OwnSocket {
-    fn told(&self, request: &str, telling: &Telling) -> io::Result<String> {
-        let mut tries = telling.times.0;
+    fn told(&self, report: Report_Data, telling: &Telling) -> io::Result<String> {
+        let mut unheard = vec![Unobserved::Unsubmitted.word()];
+        if matches!(report.event, Event::Prompted(_)) {
+            unheard.push(Unobserved::Unanswered.word());
+        }
+        let (request, mut tries) = (Input::Report(report).word(), telling.times.0);
         loop {
-            let answer = self.answered(request);
-            let submitted = |answer: &String| *answer != Unobserved::Unsubmitted.word();
-            if tries <= 0 || answer.as_ref().map_or(true, submitted) {
+            let answer = self.answered(&request);
+            let heard = |answer: &String| !unheard.contains(answer);
+            if tries <= 0 || answer.as_ref().map_or(true, heard) {
                 return answer;
             }
             tries -= 1;

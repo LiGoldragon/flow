@@ -3,13 +3,15 @@
 ; in the journal, where nobody waits for it. Each emission is made by the
 ; translator and has one outcome, in the same order.
 ;
-; Open names the flow: the translator draws its session's identifier, or the
-; harness's gateway makes it, and the FlowId is that identifier's beginning.
-; Given one to open again, it closes that one's pane once it has all that opens
-; the next. Opened is up and ready to be prompted; one that does not come up is
-; closed. A harness that is not there any more is Gone; one with a question to
-; the living, or a menu of his, is Blocked, and is not prompted. One is Cut that
-; ended in the meantime, and is there again: it is to be opened again.
+; Open is given the identifier of the flow's session, or the harness's gateway
+; makes another, and the FlowId is that identifier's beginning. Given one to open
+; again, it closes that one's pane once it has all that opens the next. Opened is
+; up and ready to be prompted; one that does not come up is closed. The pane of
+; each flow is kept: so an Open or a Close that was not answered is asked again,
+; and leaves no harness that nobody knows. A harness that is not there any more
+; is Gone; one with a question to the living, or a menu of his, is Blocked, and
+; is not prompted. One is Cut that ended in the meantime, and is there again: it
+; is to be opened again.
 Emission
 [ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Features Tokens Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
@@ -20,7 +22,7 @@ Emission
   Resting.Result<Still Refusal>
   Closing.Result<FlowId Refusal>
   Noted ]
-[ Open.{ Address Option<Root> Target ModelId Effort Features Option<Current> SystemText }
+[ Open.{ Address Option<Root> Target ModelId Effort Features SessionId Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }
 
   ; Where a flow is: its harness, its session there, and its pane, or else the

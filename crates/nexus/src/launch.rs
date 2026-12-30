@@ -2,12 +2,14 @@
 //! and put in the running one's place, or the running one again. And closed.
 
 use flow_emission::{
-    AfterHandover, Close, Emission, Open, Opened, Outcome, Part, Put, Reaching, Undone,
+    AfterHandover, Beginning, Close, Drawing, Emission, Open, Opened, Outcome, Part, Put, Reaching,
+    Undone,
 };
 use meta_signal_flow::ModelRecord;
 use nexus::Unobserved;
 use signal_flow::{
-    Alone, Current, Effort, FlowId, Next, Permaflow, Refreshing, Refusal, Turn, Urgent, Using,
+    Alone, Current, Effort, FlowId, Next, PaneId, Permaflow, Refreshing, Refusal, SessionId, Turn,
+    Urgent, Using,
 };
 
 use crate::curriculum::Composing;
@@ -24,8 +26,7 @@ pub trait Launching {
     fn launch(&self, row: &Permaflow, using: &Using) -> Result<FlowId, Refusal>;
 
     /// Ends the running flow's harness and opens it again, on the same
-    /// conversation. That its turn was cut is written before: the Nexus may end
-    /// while the harness opens.
+    /// conversation.
     fn reopen(&self, row: &Permaflow) -> Result<FlowId, Refusal>;
 
     /// Closes the running flow, and records it as ended.
@@ -53,9 +54,7 @@ impl Launching for Flows {
 
     fn reopen(&self, row: &Permaflow) -> Result<FlowId, Refusal> {
         let flow = row.running()?;
-        let record = self.record(flow)?;
-        self.alter(&row.permaflow_id, Permaflow::cut)?;
-        let (opened, _) = self.open(row, &record, Some(flow))?;
+        let (opened, _) = self.open(row, &self.record(flow)?, &flow.session_id, Some(flow))?;
         let flow = opened.flow_id.clone();
         self.alter(&row.permaflow_id, |row| row.again(opened))?;
         Ok(flow)
@@ -69,7 +68,7 @@ impl Launching for Flows {
     }
 
     fn shut(&self, flow: &Current) -> Result<(), Refusal> {
-        let closed = self.emit(Emission::Close(Close(self.seat(flow)?)))?;
+        let closed = self.insist(&Emission::Close(Close(self.seat(flow)?)))?;
         self.heard().remove(&flow.flow_id);
         match closed {
             Outcome::Closing(closed) => closed.map(drop),
@@ -85,13 +84,19 @@ trait Opening {
 
     /// Opens a harness in a pane of its own, for a new flow, or in the place
     /// of this one's, on its conversation, and gives what a new flow is told
-    /// of itself.
+    /// of itself. That this one's turn is cut is written once all is there that
+    /// opens it, and before it opens: the Nexus may end in that.
     fn open(
         &self,
         row: &Permaflow,
         record: &ModelRecord,
+        session: &SessionId,
         again: Option<&Current>,
     ) -> Result<(Opened, Vec<Part>), Refusal>;
+
+    /// Has the translator open or close, and asks it again where it ended in it:
+    /// done once more, either is as if done once.
+    fn insist(&self, emission: &Emission) -> Result<Outcome, Refusal>;
 }
 
 impl Opening for Flows {
@@ -100,23 +105,30 @@ impl Opening for Flows {
         let model = row.configuration.model_option.clone();
         let model = model.ok_or_else(|| Refusal::NoModel(id.clone()))?;
         let record = self.settings().chosen(&model)?.clone();
-        let (opened, told) = self.open(row, &record, None)?;
-        let next = Current {
-            flow_id: opened.flow_id,
-            session_id: opened.session_id,
-            pane_id: opened.pane_id,
+        let session = SessionId::drawn();
+        let mut next = Current {
+            flow_id: session.flow(),
+            session_id: session.clone(),
+            pane_id: PaneId(String::new()),
             model,
             refreshing: Refreshing::Unasked,
             turn: Turn(Vec::new()),
             urgent: Urgent(Vec::new()),
             alone: Alone(Vec::new()),
         };
+        // Written before there is one: this Nexus may end while its harness opens,
+        // and nobody else would know of it.
+        self.alter(id, |row| row.next_option = Some(Next(next.clone())))?;
         let begun = self
-            .alter(id, |row| {
-                row.next_option = Some(Next(next.clone()));
-                (row.handover(using), row.pending.0.clone())
-            })
-            .and_then(|(handover, pending)| {
+            .open(row, &record, &session, None)
+            .and_then(|(opened, told)| {
+                next.flow_id = opened.flow_id;
+                next.session_id = opened.session_id;
+                next.pane_id = opened.pane_id;
+                let (handover, pending) = self.alter(id, |row| {
+                    row.next_option = Some(Next(next.clone()));
+                    (row.handover(using), row.pending.0.clone())
+                })?;
                 self.begin(&next.flow_id, &record)?;
                 let after = Some(pending.clone()).filter(|pending| !pending.is_empty());
                 let before = handover?.map(Part::Handover).into_iter();
@@ -149,6 +161,7 @@ impl Opening for Flows {
         &self,
         row: &Permaflow,
         record: &ModelRecord,
+        session: &SessionId,
         again: Option<&Current>,
     ) -> Result<(Opened, Vec<Part>), Refusal> {
         let address = row.address()?;
@@ -157,13 +170,17 @@ impl Opening for Flows {
             effort => effort,
         };
         let texts = self.settings().compose(row, &record.target)?;
-        let opened = self.emit(Emission::Open(Open {
+        if again.is_some() {
+            self.alter(&row.permaflow_id, Permaflow::cut)?;
+        }
+        let opened = self.insist(&Emission::Open(Open {
             address: address.clone(),
             root_option: row.configuration.root_option.clone(),
             target: record.target.clone(),
             model_id: record.model_id.clone(),
             effort: effort.clone(),
             features: row.configuration.features.clone(),
+            session_id: session.clone(),
             current_option: again.cloned(),
             system_text: texts.system_text,
         }))?;
@@ -182,5 +199,14 @@ impl Opening for Flows {
         ]);
         told.extend(row.configuration.purpose_option.clone().map(Part::Purpose));
         Ok((opened, told))
+    }
+
+    fn insist(&self, emission: &Emission) -> Result<Outcome, Refusal> {
+        loop {
+            match self.emit(emission.clone()) {
+                Err(Refusal::Unobserved(Unobserved::Unanswered)) => self.pause(),
+                outcome => return outcome,
+            }
+        }
     }
 }

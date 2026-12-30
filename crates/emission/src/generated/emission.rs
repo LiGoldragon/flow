@@ -20,6 +20,7 @@ pub struct Open {
     pub model_id: meta_signal_flow::ModelId,
     pub effort: signal_flow::Effort,
     pub features: signal_flow::Features,
+    pub session_id: signal_flow::SessionId,
     pub current_option: core::option::Option<signal_flow::Current>,
     pub system_text: signal_curriculum_nexus::SystemText,
 }

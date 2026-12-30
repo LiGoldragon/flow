@@ -665,7 +665,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.16.1";
+        version = "1.16.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -701,7 +701,6 @@ rec {
           {
             name = "rustix";
             packageId = "rustix";
-            optional = true;
             features = [ "fs" "net" "rand" ];
           }
           {
@@ -742,13 +741,13 @@ rec {
         ];
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-curriculum-nexus/datom" "signal-flow/datom" "meta-signal-flow/datom" ];
-          "emit" = [ "datom" "dep:nexus" "dep:rustix" "dep:serde_json" "dep:translator" "dep:translator-contract" "dep:tungstenite" ];
+          "emit" = [ "datom" "dep:nexus" "dep:serde_json" "dep:translator" "dep:translator-contract" "dep:tungstenite" ];
         };
         resolvedDefaultFeatures = [ "datom" "emit" ];
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.16.1";
+        version = "1.16.2";
         edition = "2024";
         crateBin = [
           {
@@ -826,7 +825,7 @@ rec {
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.16.1";
+        version = "1.16.2";
         edition = "2024";
         crateBin = [
           {
@@ -1461,7 +1460,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.16.1";
+        version = "1.16.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -2573,7 +2572,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.16.1";
+        version = "1.16.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";

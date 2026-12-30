@@ -9,13 +9,13 @@ use std::time::Duration;
 
 use nexus::Unobserved;
 use serde_json::{Value, from_str, json};
-use signal_flow::{FlowId, PaneId, Refusal, SessionId};
+use signal_flow::{FlowId, PaneId, Refusal};
 use translator::Worded;
 
 use crate::emit::Harnessing;
-use crate::gateway::Beginning;
 use crate::harness::Starting;
 use crate::link::Linking;
+use crate::session::Beginning;
 use crate::tuning::{Herdr, Key, Keys, Pane_Data, Tuning};
 use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
@@ -39,18 +39,13 @@ impl Harnessing for Paned<'_> {
     fn open(&self, open: &Open) -> Result<Opened, Refusal> {
         let tuning = self.tuning;
         let herdr = &tuning.herdr;
-        let (flow, session) = match &open.current_option {
-            Some(current) => (current.flow_id.clone(), current.session_id.clone()),
-            None => {
-                let session = SessionId::drawn();
-                (session.flow(), session)
-            }
+        let (session, nowhere) = (&open.session_id, PaneId(String::new()));
+        let (flow, said) = match &open.current_option {
+            Some(current) => (current.flow_id.clone(), &current.pane_id),
+            None => (session.flow(), &nowhere),
         };
-        let start = open.start(tuning, &flow, &session)?;
-        if let Some(current) = &open.current_option {
-            herdr.close(&current.pane_id)?;
-            tuning.directory.clear(&flow);
-        }
+        let start = open.start(tuning, &flow, session)?;
+        self.shut(&flow, said)?;
         tuning
             .directory
             .keep(&flow, &open.system_text)
@@ -65,12 +60,17 @@ impl Harnessing for Paned<'_> {
             "kind": open.target.word().to_lowercase(),
             "args": start.arguments,
         });
-        let pane_id = herdr
-            .open(workspace, agent)
-            .inspect_err(|_| tuning.directory.clear(&flow))?;
+        let pane_id = herdr.pane(workspace)?;
+        let placed = tuning.directory.place(&flow, &pane_id);
+        placed
+            .map_err(|error| Refusal::Unmade(error.to_string()))
+            .and_then(|()| Ok(herdr.start(&pane_id, agent)?))
+            .inspect_err(|_| {
+                let _ = herdr.close(&pane_id);
+            })?;
         Ok(Opened {
             flow_id: flow,
-            session_id: session,
+            session_id: session.clone(),
             pane_id,
         })
     }
@@ -141,8 +141,24 @@ impl Harnessing for Paned<'_> {
     }
 
     fn close(&self, seat: &Seat) -> Result<(), Refusal> {
-        self.tuning.herdr.close(&seat.pane_id)?;
-        self.tuning.directory.clear(&seat.flow_id);
+        self.shut(&seat.flow_id, &seat.pane_id)
+    }
+}
+
+trait Shutting {
+    /// Closes the pane that is kept for this flow, or else the one it is said to
+    /// be in, if any, and takes away what it had.
+    fn shut(&self, flow: &FlowId, said: &PaneId) -> Result<(), Refusal>;
+}
+
+impl Shutting for Paned<'_> {
+    fn shut(&self, flow: &FlowId, said: &PaneId) -> Result<(), Refusal> {
+        let (herdr, directory) = (&self.tuning.herdr, &self.tuning.directory);
+        let pane = directory.pane(flow).unwrap_or_else(|| said.clone());
+        if !pane.0.is_empty() {
+            herdr.close(&pane)?;
+        }
+        directory.clear(flow);
         Ok(())
     }
 }
@@ -199,8 +215,11 @@ trait Calling {
     /// It may take this many milliseconds past those of every call.
     fn waited(&self, method: &str, given: Value, further: i64) -> Result<Value, Said>;
 
-    /// Starts this agent in a pane of its own, and waits until it is up.
-    fn open(&self, workspace: Value, agent: Value) -> Result<PaneId, Said>;
+    /// The pane of a new workspace.
+    fn pane(&self, workspace: Value) -> Result<PaneId, Said>;
+
+    /// Starts this agent in that pane, and waits until it is up.
+    fn start(&self, pane: &PaneId, agent: Value) -> Result<(), Said>;
 
     fn press(&self, flow: &FlowId, keys: &[Key]) -> Result<(), Said>;
 
@@ -242,27 +261,27 @@ impl Calling for Herdr {
         })
     }
 
-    fn open(&self, workspace: Value, mut agent: Value) -> Result<PaneId, Said> {
-        let wait = self.start_timeout.0;
+    fn pane(&self, workspace: Value) -> Result<PaneId, Said> {
         let made = self.call("workspace.create", workspace)?;
-        let pane = &made["root_pane"]["pane_id"];
+        let pane = made["root_pane"]["pane_id"].as_str();
+        Ok(PaneId(pane.unwrap_or_default().to_owned()))
+    }
+
+    fn start(&self, pane: &PaneId, mut agent: Value) -> Result<(), Said> {
+        let wait = self.start_timeout.0;
         let shown = json!({
-            "pane_id": pane,
+            "pane_id": pane.0,
             "source": "visible",
             "match": { "type": "regex", "value": r"\S" },
             "timeout_ms": wait,
         });
-        agent["pane_id"] = pane.clone();
+        agent["pane_id"] = json!(pane.0);
         agent["timeout_ms"] = wait.into();
-        let up = json!({ "target": pane, "timeout_ms": wait });
-        let pane = PaneId(pane.as_str().unwrap_or_default().to_owned());
+        let up = json!({ "target": pane.0, "timeout_ms": wait });
         self.waited("pane.wait_for_output", shown, wait)
             .and_then(|_| self.waited("agent.start", agent, wait))
             .and_then(|_| self.waited("agent.wait", up, wait))
-            .inspect_err(|_| {
-                let _ = self.close(&pane);
-            })?;
-        Ok(pane)
+            .map(drop)
     }
 
     fn press(&self, flow: &FlowId, keys: &[Key]) -> Result<(), Said> {
@@ -314,23 +333,5 @@ impl Calling for Herdr {
             Err(said) if !said.gone() => Err(said),
             _ => Ok(()),
         }
-    }
-}
-
-/// A session's identifier: a version 4 UUID, whose beginning is the FlowId.
-pub trait Drawing {
-    fn drawn() -> Self;
-}
-
-impl Drawing for SessionId {
-    fn drawn() -> Self {
-        let mut bytes = [0u8; 16];
-        rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())
-            .expect("the kernel gives sixteen bytes at random");
-        bytes[6] = bytes[6] & 0x0f | 0x40;
-        bytes[8] = bytes[8] & 0x3f | 0x80;
-        let digits: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        let groups = [0..8, 8..12, 12..16, 16..20, 20..32].map(|group| &digits[group]);
-        Self(groups.join("-"))
     }
 }

@@ -20,7 +20,7 @@ pub trait Harnessing {
     /// Waits until the flow there rests.
     fn rest(&self, seat: &Seat) -> Result<Still, Refusal>;
 
-    fn close(&self, seat: &Seat) -> Result<(), Refusal>;
+    fn close(&self, close: &Close) -> Result<(), Refusal>;
 }
 
 impl Emittable for Emission {
@@ -42,9 +42,9 @@ impl Emittable for Emission {
                 let still = way(&seat.target).and_then(|way| way.rest(seat));
                 Outcome::Resting(still)
             }
-            Self::Close(Close(seat)) => {
-                let closed = way(&seat.target).and_then(|way| way.close(seat));
-                Outcome::Closing(closed.map(|()| seat.flow_id.clone()))
+            Self::Close(close) => {
+                let closed = way(&close.seat.target).and_then(|way| way.close(close));
+                Outcome::Closing(closed.map(|()| close.seat.flow_id.clone()))
             }
             Self::Note(note) => {
                 eprintln!("{}", note.word());

@@ -72,10 +72,13 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoBashTool [ List.{ --disallowedTools [ Bash ] } ] }
         { NoArtifactTool [ List.{ --disallowedTools [ Artifact ArtifactComments ArtifactData ArtifactCheck ] } ] } ]
       Pane.{
-        Instead.{ [ { 1 «\u001b[27u» } ] [ { 1 «\u001b[13;5u» } ] }
+        Within.[ { 1 «\u001b[27u» } ]
         [ { 1 «\u001b[115;5u» } ]
         []
-        Some.{ 5 10 50 «draft stashed\n─» [ { 1 «\u001b[101;5u » } { 40 «\u001b[117;5u» } { 1 «\u001b[115;5u\u001b[121;5u\u001b[127u» } ] }
+        Some.{
+          5 10 50 «draft stashed\n─»
+          [ { 200 «\u001b[F» } { 1 « » } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u\u001b[121;5u\u001b[127u» } ]
+          [ { 1 «\u001b[201~\u001b[127u» } ] }
         [ sh -c «for told in PLACE/claude/projects/*/"$0".jsonl; do
           mark=${told%.jsonl}/archived.json
           if [ -f "$told" ]; then mkdir -p "${mark%/*}" && printf '{"archived":true,"at":"%s","by":"flow"}' "$(date -u +%FT%TZ)" > "$mark"; fi

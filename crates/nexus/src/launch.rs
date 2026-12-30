@@ -2,8 +2,8 @@
 //! and put in the running one's place, or the running one again. And closed.
 
 use flow_emission::{
-    AfterHandover, Beginning, Close, Drawing, Emission, Open, Opened, Outcome, Part, Put, Reaching,
-    Undone,
+    AfterHandover, Beginning, Close, Drawing, Emission, Ending, Open, Opened, Outcome, Part, Put,
+    Reaching, Undone,
 };
 use meta_signal_flow::ModelRecord;
 use nexus::Unobserved;
@@ -68,7 +68,18 @@ impl Launching for Flows {
     }
 
     fn shut(&self, flow: &Current) -> Result<(), Refusal> {
-        let closed = self.insist(&Emission::Close(Close(self.seat(flow)?)))?;
+        let holds =
+            |other: &Current| other.flow_id != flow.flow_id && other.session_id == flow.session_id;
+        let rows = self.rows();
+        let mut others = rows
+            .iter()
+            .filter_map(|row| row.permaflow.current_option.as_ref());
+        let ending = match others.any(holds) {
+            true => Ending::Held,
+            false => Ending::Over,
+        };
+        let seat = self.seat(flow)?;
+        let closed = self.insist(&Emission::Close(Close { seat, ending }))?;
         self.heard().remove(&flow.flow_id);
         match closed {
             Outcome::Closing(closed) => closed.map(drop),

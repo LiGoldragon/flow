@@ -23,7 +23,7 @@ use crate::link::Linking;
 use crate::session::{Beginning, Drawing};
 use crate::shown::Reading;
 use crate::tuning::{Effect, Gateway_Data, Harness, Tuning};
-use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Sized_Data, Still, Untaken};
+use crate::{Close, Open, Opened, Prompt, Put, Reaching, Seat, Sized_Data, Still, Untaken};
 
 /// The name Flow has there: its plugin's, and that of who made a session of a
 /// flow, or gave it a message.
@@ -114,7 +114,8 @@ impl Harnessing for Gated<'_> {
     /// it before, by the flow's link: so that stays.
     ///
     /// One whose opening was not answered has no place here that is known.
-    fn close(&self, seat: &Seat) -> Result<(), Refusal> {
+    fn close(&self, close: &Close) -> Result<(), Refusal> {
+        let seat = &close.seat;
         if seat.pane_id.0.is_empty() {
             return Ok(());
         }

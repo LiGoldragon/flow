@@ -1,4 +1,4 @@
-# Flow 1.17.1 — made again
+# Flow 1.17.2 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -174,17 +174,17 @@ What is otherwise than before, to who uses it:
   the key of his editor. His cursor is at the end of his line then. In Codex his
   line is also in the history that Up goes through. Where he had set a line
   aside himself in Claude, it is before what he has typed since.
-- From 1.17.1 an Interrupt in Claude is Claude's own key for a message that it
-  is given now, ctrl+enter, and no Escape. Escape put what had just been given
-  into his line, where the hook of that still ran. What waits in Claude is given
-  with it. A command that runs then is not ended: it goes on in the background,
-  and the thread, told so, can end it.
+- A paste of his is whole, of any length, but for one case, from 1.17.2: where
+  one of more than 4,095 bytes comes in the very moment in which a message is
+  read, a millisecond or two, the terminal cannot hold it. Then all of that paste
+  is taken away, nothing of it stands there half, and he pastes it again.
 - From 1.17.0 a line of his that the hook gives an id another has is held, and
   told to the next flow, as every other.
 - From 1.17.0 the session of a Claude flow that is over is archived: after a
   Refresh, a TakeDown, or as a OneShot is done. His app shows it no more beside
   the new one. A prompt to it later brings it back. A session that goes on after
-  a kill, a boot or a HarnessReset is not marked.
+  a kill, a boot or a HarnessReset is not marked; nor is one that another flow
+  that runs has too, as he opened it there with `/resume`.
 
 In OpenCode a thread has its own session alone, whatever its window shows. One
 he begins there with `/new`, or opens from the list, is his: Flow puts nothing
@@ -194,8 +194,10 @@ What he has half typed in a pane is lost where that pane is closed.
 
 A harness that is stopped before its model has said a word puts what it was
 given back before whoever stopped it, to be edited. An Interrupt puts that in
-again with its own message; in Claude nothing is put back by it. Where he pressed Escape himself it is his, to send
-again or to clear; the next flow is told of it all the same.
+again with its own message. Claude puts back all that it has while the hook of a
+prompt still runs: there an Interrupt waits for the end of that, some hundredths
+of a second. Where he pressed Escape himself it is his, to send again or to
+clear; the next flow is told of it all the same.
 
 # Hermes
 

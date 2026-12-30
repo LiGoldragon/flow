@@ -8,7 +8,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nexus::Unobserved;
 use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
@@ -24,8 +24,8 @@ use crate::emit::Harnessing;
 use crate::harness::Starting;
 use crate::link::Linking;
 use crate::session::Beginning;
-use crate::tuning::{Herdr, Holding, Instead_Data, Interrupting, Keys, Pane_Data, Sign, Tuning};
-use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Still};
+use crate::tuning::{Herdr, Holding, HookProgram, Interrupting, Keys, Pane_Data, Sign, Tuning};
+use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
 /// What it says of a harness the living is asked something in, or has a menu
 /// open in.
@@ -38,9 +38,8 @@ const LENT: &str = "pane_lent";
 /// What it says of a pane where only the shell is left.
 const GONE: &str = "agent_not_running";
 
-/// A paste, as a terminal sends it.
-const PASTE: [&str; 2] = ["\u{1b}[200~", "\u{1b}[201~"];
-const ENTER: &str = "\r";
+/// A paste, as a terminal sends it, and Enter.
+const PASTE: [&str; 2] = ["\u{1b}[200~", "\u{1b}[201~\r"];
 
 /// A harness reached in its pane, by these keys.
 pub struct Paned<'tuning> {
@@ -95,23 +94,16 @@ impl Harnessing for Paned<'_> {
         let (flow, pane) = (&seat.flow_id, self.pane(&seat.flow_id, &seat.pane_id));
         let free = herdr.free(flow);
         let menu = free.as_ref().is_err_and(|said| said.is(BLOCKED));
-        let interrupts = prompt.reaching == Reaching::Interrupting;
-        let interrupting = &self.keys.interrupting;
-        let (cut, now) = match interrupting {
-            Interrupting::Instead(Instead_Data { menu, now }) => (&menu.0, Some(&now.0)),
-            Interrupting::Within(cut) | Interrupting::Ahead(cut) => (cut, None),
-        };
-        let now = now.filter(|_| interrupts).map(Keys::typed);
-        let enter = now.unwrap_or_else(|| ENTER.to_owned());
-        let stop = || herdr.stop(flow, &pane, &cut.typed());
-        let ready = match interrupting {
-            _ if !interrupts => free,
-            _ if menu => stop(),
-            Interrupting::Ahead(_) if free.is_ok() => stop(),
-            Interrupting::Within(_) if free.is_ok() => Ok(cut.typed()),
+        let ready = match (&prompt.reaching, &self.keys.interrupting) {
+            (Reaching::Interrupting, Interrupting::Within(cut)) if free.is_ok() => Ok(cut.typed()),
+            (Reaching::Interrupting, Interrupting::Within(cut) | Interrupting::Ahead(cut))
+                if free.is_ok() || menu =>
+            {
+                herdr.stop(flow, &pane, &cut.typed())
+            }
             _ => free,
         };
-        match ready.and_then(|within| self.tell(&pane, &[within, enter], &text)) {
+        match ready.and_then(|within| self.tell(&pane, &within, &text)) {
             Ok(()) => Ok(Put::Submitted),
             Err(said) if said.gone() => Ok(Put::Gone),
             Err(said) if said.is(BLOCKED) || said.is(LENT) => Ok(Put::Blocked),
@@ -156,8 +148,12 @@ impl Harnessing for Paned<'_> {
         }
     }
 
-    fn close(&self, seat: &Seat) -> Result<(), Refusal> {
+    fn close(&self, close: &Close) -> Result<(), Refusal> {
+        let seat = &close.seat;
         self.shut(&seat.flow_id, &seat.pane_id)?;
+        if close.ending == Ending::Held {
+            return Ok(());
+        }
         let mut words = self.keys.over.0.iter().map(|word| &word.0);
         if let Some(program) = words.next() {
             let mut program = Command::new(program);
@@ -171,41 +167,39 @@ impl Harnessing for Paned<'_> {
 }
 
 trait Told {
-    /// Types a message in a pane, with these keys next to those before it, and
-    /// these as Enter.
-    fn tell(&self, pane: &PaneId, sent: &[String; 2], text: &str) -> Result<(), Said>;
+    /// Types a message in a pane, with these keys next to those before it.
+    fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said>;
 }
 
 impl Told for Paned<'_> {
-    fn tell(&self, pane: &PaneId, sent: &[String; 2], text: &str) -> Result<(), Said> {
-        let (herdr, keys) = (&self.tuning.herdr, self.keys);
-        let ([open, close], [within, enter]) = (PASTE, sent);
+    fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said> {
+        let (herdr, keys, [open, enter]) = (&self.tuning.herdr, self.keys, PASTE);
         let (before, after) = (keys.before.0.typed(), keys.after.0.typed());
-        let (before, after) = (
-            format!("{before}{within}{open}"),
-            format!("{close}{enter}{after}"),
-        );
+        let (before, after) = (format!("{before}{within}{open}"), format!("{enter}{after}"));
         let Some(holding) = &keys.holding_option else {
             return herdr.write(pane, &format!("{before}{text}{after}"));
         };
         let terminal = herdr.reads(&pane.0)?;
         // The key of his editor lends the terminal only some moments later: so
-        // it is kept as the harness has nothing of his in hand.
+        // it is kept as the harness has nothing of his in hand. And one that is
+        // interrupted while the hook of a prompt runs puts that prompt back into
+        // his line.
+        let hook = &self.tuning.hooking.hook_program;
         let (gather, kept) = loop {
             let gather = holding.gathers(herdr, pane, &terminal)?;
             let kept = terminal.keep()?;
-            if terminal.is_done() {
+            if terminal.is_done() && (within.is_empty() || !terminal.is_in(hook)) {
                 break (gather, kept);
             }
         };
-        herdr.write(
-            pane,
-            &[&(gather + &before), text, &after]
-                .map(Parted::parted)
-                .concat(),
-        )?;
+        let given = [&(gather + &before), text, &after]
+            .map(Parted::parted)
+            .concat();
+        let letters = given.bytes().filter(|letter| *letter != PART).count();
+        let all = terminal.read() + u64::try_from(letters).unwrap_or(u64::MAX);
+        herdr.write(pane, &given)?;
         // It is told by now, whatever else becomes of the pane.
-        let _ = holding.waits(herdr, pane, &terminal);
+        let _ = holding.waits(herdr, pane, &kept, all);
         drop(kept);
         let gather = holding.gathers(herdr, pane, &terminal);
         let _ = gather.and_then(|gather| herdr.write(pane, &gather));
@@ -216,26 +210,50 @@ impl Told for Paned<'_> {
 /// What ends a part of a line, in a terminal that gives whole lines: it is not
 /// given itself. No key of a keyboard sends it to a harness, nor is it one that
 /// a terminal acts on by itself.
-const PART: u8 = 0x1e;
+const PART: u8 = 0x1d;
 
-/// The letters of a part: such a terminal takes 4,095 bytes of one line.
+/// The bytes of one line that such a terminal takes: what comes after them is
+/// lost.
+const FULL: u64 = 4095;
+
+/// The letters of a part, of which each may have four bytes.
 const LETTERS: usize = 1000;
 
+/// A key that is one of several letters begins with this, and has fewer than so
+/// many: a part does not end within it.
+const ESCAPE: char = '\u{1b}';
+const KEY: usize = 16;
+
+/// What there has to be before one that is dammed gives anything: then all of
+/// it, and nothing is lost.
+const DAM: u8 = 255;
+
 trait Parted {
-    /// What such a terminal gives as this text. After the end of a line there is
-    /// nothing left to end: that would be the end of all that is typed.
+    /// What such a terminal gives as this text, without what would end a part
+    /// itself. After the end of a line there is nothing left to end: that would
+    /// be the end of all that is typed.
     fn parted(self) -> String;
 }
 
 impl Parted for &str {
     fn parted(self) -> String {
-        let letters: Vec<char> = self.chars().collect();
-        let parts = letters.chunks(LETTERS).map(String::from_iter);
-        let ended = |part: String| match part.ends_with('\n') {
-            true => part,
-            false => part + &char::from(PART).to_string(),
+        let part = char::from(PART);
+        let end = |parted: &mut String| {
+            if !parted.is_empty() && !parted.ends_with('\n') {
+                parted.push(part);
+            }
         };
-        parts.map(ended).collect()
+        let (mut parted, mut room) = (String::new(), LETTERS);
+        for letter in self.chars().filter(|letter| *letter != part) {
+            if room == 0 || letter == ESCAPE && room < KEY {
+                end(&mut parted);
+                room = LETTERS;
+            }
+            parted.push(letter);
+            room -= 1;
+        }
+        end(&mut parted);
+        parted
     }
 }
 
@@ -246,9 +264,9 @@ struct Terminal {
 }
 
 /// For as long as what is typed in a terminal is kept in it: the harness is
-/// given only what is parted. All else it reads afterwards, each key as it was
-/// pressed. The terminal is locked as long: where one is kept and not locked, a
-/// translator ended in the midst.
+/// given only what is parted, and once it has that, the terminal is dammed. All
+/// else it reads afterwards, each key as it was pressed. The terminal is locked
+/// as long: where one is kept and not locked, a translator ended in the midst.
 struct Kept<'terminal>(&'terminal Terminal);
 
 trait Keeping {
@@ -257,9 +275,18 @@ trait Keeping {
 
     fn keep(&self) -> Result<Kept<'_>, Said>;
 
+    /// Dams it: true, where it was full.
+    fn dam(&self) -> Result<bool, Said>;
+
+    /// The bytes that the harness has read by now, here and elsewhere.
+    fn read(&self) -> u64;
+
     /// Whether the harness has read all that it is given, and done with it: it
     /// sleeps. One that waits for a processor does not.
     fn is_done(&self) -> bool;
+
+    /// Whether the harness runs this program.
+    fn is_in(&self, hook: &HookProgram) -> bool;
 }
 
 impl Keeping for Terminal {
@@ -290,10 +317,39 @@ impl Keeping for Terminal {
         Ok(Kept(self))
     }
 
+    fn dam(&self) -> Result<bool, Said> {
+        let gone = |_| GONE.said("the harness is gone");
+        let mut modes = self.modes()?;
+        modes.local_modes -= LocalModes::ICANON;
+        modes.special_codes[SpecialCodeIndex::VMIN] = DAM;
+        tcsetattr(&self.file, OptionalActions::Now, &modes).map_err(gone)?;
+        Ok(ioctl_fionread(&self.file).is_ok_and(|left| left >= FULL))
+    }
+
+    fn read(&self) -> u64 {
+        let told = read_to_string(format!("/proc/{}/io", self.harness)).unwrap_or_default();
+        let read = told.lines().find_map(|line| line.strip_prefix("rchar: "));
+        read.and_then(|read| read.parse().ok()).unwrap_or_default()
+    }
+
     fn is_done(&self) -> bool {
         let state = read_to_string(format!("/proc/{}/stat", self.harness));
         let sleeps = |state: String| state.contains(") S ");
-        ioctl_fionread(&self.file).is_ok_and(|left| left == 0) && state.map_or(true, sleeps)
+        let least = self
+            .modes()
+            .map_or(1, |modes| modes.special_codes[SpecialCodeIndex::VMIN]);
+        ioctl_fionread(&self.file).is_ok_and(|left| left < u64::from(least))
+            && state.map_or(true, sleeps)
+    }
+
+    fn is_in(&self, hook: &HookProgram) -> bool {
+        let children = format!("/proc/{0}/task/{0}/children", self.harness);
+        let children = read_to_string(children).unwrap_or_default();
+        children.split_whitespace().any(|child| {
+            let words = read_to_string(format!("/proc/{child}/cmdline"));
+            let begins = |words: String| words.split('\0').any(|word| word.starts_with(&hook.0));
+            words.is_ok_and(begins)
+        })
     }
 }
 
@@ -304,6 +360,7 @@ impl Drop for Kept<'_> {
             && modes.is_kept()
         {
             modes.local_modes -= LocalModes::ICANON;
+            modes.special_codes[SpecialCodeIndex::VMIN] = 1;
             let _ = tcsetattr(file, OptionalActions::Now, &modes);
         }
     }
@@ -314,6 +371,7 @@ trait Moded {
     /// kept.
     fn is_lined(&self) -> bool;
 
+    /// It is kept, or dammed.
     fn is_kept(&self) -> bool;
 }
 
@@ -323,7 +381,10 @@ impl Moded for Termios {
     }
 
     fn is_kept(&self) -> bool {
-        self.is_lined() && self.special_codes[SpecialCodeIndex::VEOF] == PART
+        match self.is_lined() {
+            true => self.special_codes[SpecialCodeIndex::VEOF] == PART,
+            false => self.special_codes[SpecialCodeIndex::VMIN] == DAM,
+        }
     }
 }
 
@@ -335,8 +396,15 @@ trait Held {
     /// The keys that gather what is set aside, where something is.
     fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said>;
 
-    /// Waits until what was set aside is back.
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said>;
+    /// Waits until what was set aside is back, or no longer.
+    ///
+    /// The terminal is dammed once the harness has read all of the message, for
+    /// it sets back what was aside before it reads more; or, where that is not
+    /// seen within a look, once that is back.
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, all: u64) -> Result<(), Said>;
+
+    /// Dams the terminal. A paste of his that was cut until then is taken away.
+    fn dams(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said>;
 }
 
 impl Held for Holding {
@@ -358,10 +426,22 @@ impl Held for Holding {
         Ok(String::new())
     }
 
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said> {
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, all: u64) -> Result<(), Said> {
         let (mut left, mut was_aside, mut back) = (self.most.0, false, 0);
+        let (told, look) = (Instant::now(), self.look.0.unsigned_abs());
+        let mut is_dammed = false;
+        while !is_dammed && told.elapsed() < Duration::from_millis(look) {
+            is_dammed = kept.0.read() >= all;
+        }
+        if is_dammed {
+            self.dams(herdr, pane, kept.0)?;
+        }
         while left > 0 && back < self.times.0 {
-            let is_aside = self.is_aside(herdr, pane, terminal)?;
+            let is_aside = self.is_aside(herdr, pane, kept.0)?;
+            if !is_dammed && (!is_aside || left == 1) {
+                is_dammed = true;
+                self.dams(herdr, pane, kept.0)?;
+            }
             left = if is_aside && !was_aside {
                 self.most.0
             } else {
@@ -371,6 +451,13 @@ impl Held for Holding {
             back = if was_aside && !is_aside { back + 1 } else { 0 };
         }
         Ok(())
+    }
+
+    fn dams(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said> {
+        match terminal.dam()? {
+            true => herdr.write(pane, &self.torn.0.typed()),
+            false => Ok(()),
+        }
     }
 }
 

@@ -53,10 +53,8 @@ Library
   ; In its pane in Herdr, that is by keys, and all of a message is one write, so
   ; that nothing the living types comes between: the keys Before it, which set
   ; aside what he has half typed; the message, as a paste, and Enter; and those
-  ; After it, which bring that back. The keys that interrupt it are pressed Ahead
-  ; of all of it, and it rests then; or Within that, next to those before it; or
-  ; Instead of Enter, where a harness has such as give it a message Now, whatever
-  ; it does: then others are what closes a Menu.
+  ; After it, which bring that back. The keys that interrupt it are pressed Within
+  ; that, next to those before it, or Ahead of all of it, and it rests then.
   ;
   ; Where what he has half typed is brought back only some moments later, what he
   ; types until then is kept in the terminal, and read after it. Its window is
@@ -65,7 +63,9 @@ Library
   ; shown this Sign, that something is set aside, and then shows it no more at so
   ; many Times on end; or after the Most looks at which nothing changes. Where the
   ; Sign is there before a message, or after that, the keys that Gather come: they
-  ; make one line again of what is set aside and what is typed since.
+  ; make one line again of what is set aside and what is typed since. Of a paste
+  ; of his that comes in the first moments of it the terminal holds 4,095 bytes:
+  ; what is there of a longer one the keys for one that is Torn take away.
   ;
   ; Where a flow is over, and its pane closed, the program that is run then, if
   ; any, has one word more: the session.
@@ -112,16 +112,15 @@ Library
   Keys.⟦ Key ⟧
   New.⟦ Word ⟧
   Again.⟦ Word ⟧
-  Menu.Keys
-  Now.Keys
-  Interrupting.[ Ahead.Keys Within.Keys Instead.{ Menu Now } ]
+  Interrupting.[ Ahead.Keys Within.Keys ]
   Before.Keys
   After.Keys
   Look.Integer
   Most.Integer
   Sign.String
   Gather.Keys
-  Holding.{ Look Times Most Sign Gather }
+  Torn.Keys
+  Holding.{ Look Times Most Sign Gather Torn }
   Over.⟦ Argument ⟧
   Attach.⟦ Argument ⟧
   Way.[

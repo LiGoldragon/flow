@@ -61,7 +61,10 @@ Emission
   Untaken.{ ⟦ Delivered ⟧ Refusal }
   Still.[ Resting Sized.{ Tokens ⟦ Untaken ⟧ } Gone Cut ]
 
-  Close.Seat
+  ; Its session is Over with it, or is Held by another flow that runs: he can open
+  ; the session of one in the window of another.
+  Ending.[ Over Held ]
+  Close.{ Seat Ending }
 
   ; Whose, and what was not done.
   Undone.[ Closing.PaneId Delivering.FlowId Refreshing.FlowId Watching.FlowId ]

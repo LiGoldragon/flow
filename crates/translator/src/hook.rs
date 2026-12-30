@@ -1,10 +1,13 @@
 //! What a harness tells its hook, as what it is to the Nexus. The names here
 //! are the harness's own.
 
-use flow_emission::Reading;
 use flow_emission::tuning::{Beginning, Prompted_Data, Told};
+use flow_emission::{Drawing, Reading};
 use serde_json::Value;
-use signal_flow::{Delivered, Event, Report_Data, SessionId, Tokens, Verbatim, Whose};
+use signal_flow::id::Id;
+use signal_flow::{
+    Delivered, Event, Report_Data, RequestId, SessionId, Tokens, Typed_Data, Verbatim,
+};
 
 pub trait Reporting {
     /// What the Nexus is told.
@@ -18,7 +21,7 @@ impl Reporting for Value {
                 // Hermes tells it among what else it has to tell.
                 let prompt = self["prompt"].as_str();
                 let prompt = prompt.or_else(|| self["extra"]["user_message"].as_str());
-                Event::Prompted(harness.whose(prompt.unwrap_or_default()))
+                Event::Prompted(harness.given(prompt.unwrap_or_default()))
             }
             // Hermes tells it so also where its gateway was stopped, or a request
             // failed: that turn may be cut, and not over. Which it is, the gateway says.
@@ -44,13 +47,14 @@ impl Reporting for Value {
 
 /// A harness, by the words of its own in a prompt.
 trait Judging {
-    /// Whose a prompt is: without the lines the harness puts around what is
-    /// pasted, the harness's own or the Nexus's, or else what the living typed.
-    fn whose(&self, prompt: &str) -> Whose;
+    /// What a prompt gives, without the lines the harness puts around what is
+    /// pasted: nothing where it is the harness's own, what is delivered in one of
+    /// the Nexus's, or else what the living typed.
+    fn given(&self, prompt: &str) -> Vec<Delivered>;
 }
 
 impl Judging for Prompted_Data {
-    fn whose(&self, prompt: &str) -> Whose {
+    fn given(&self, prompt: &str) -> Vec<Delivered> {
         let begins = |text: &str, beginnings: &[Beginning]| {
             let mut beginnings = beginnings.iter();
             beginnings.any(|beginning| text.starts_with(&beginning.0))
@@ -58,12 +62,14 @@ impl Judging for Prompted_Data {
         let lines = prompt.lines().filter(|line| !begins(line, &self.around.0));
         let typed = lines.collect::<Vec<_>>().join("\n").trim().to_owned();
         if typed.is_empty() || begins(&typed, &self.own.0) {
-            return Whose::Own;
+            return Vec::new();
         }
-        match Vec::<Delivered>::shown(&typed) {
-            Some(letters) => Whose::Given(letters),
-            None => Whose::Typed(Verbatim(typed)),
-        }
+        Vec::shown(&typed).unwrap_or_else(|| {
+            vec![Delivered::Typed(Typed_Data {
+                request_id: RequestId(Id::drawn()),
+                verbatim: Verbatim(typed),
+            })]
+        })
     }
 }
 

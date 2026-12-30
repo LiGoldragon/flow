@@ -1,16 +1,27 @@
-//! A session's identifier, and the FlowId in it.
+//! A session's identifier, and the FlowId in it; and an id of the Nexus's own.
 
+use signal_flow::id::Id;
 use signal_flow::{FlowId, SessionId};
 
 /// What the identifiers that Hermes draws begin with.
 const LOCAL: &str = "local-";
 
-/// A session's identifier: a version 4 UUID, whose beginning is the FlowId.
+/// What is drawn at random.
 pub trait Drawing {
     fn drawn() -> Self;
 }
 
+impl Drawing for Id {
+    fn drawn() -> Self {
+        let mut random = [0u8; 4];
+        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
+            .expect("the kernel gives four bytes at random");
+        Self(u32::from_le_bytes(random) % Self::COUNT)
+    }
+}
+
 impl Drawing for SessionId {
+    /// A version 4 UUID, whose beginning is the FlowId.
     fn drawn() -> Self {
         let mut bytes = [0u8; 16];
         rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())

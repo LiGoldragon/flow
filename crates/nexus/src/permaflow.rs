@@ -7,7 +7,7 @@ use meta_signal_flow::PreviousFlowsKept;
 use signal_flow::{
     Address, Continuity, Current, Delivered, Delivered_Living_Data, Delivered_Task_Data, FlowId,
     Handover, Message, Model, Next, Permaflow, PreviousFlow, Refreshing, Refusal, Refused_Data,
-    Reply, RequestId, Said, Typed_Data, Using, Whose,
+    Reply, RequestId, Said, Using,
 };
 
 pub trait Continuing {
@@ -29,10 +29,10 @@ pub trait Continuing {
     /// it writes its handover, or a refresh is due, what waits is for the next.
     fn ready(&self, in_turn: bool) -> (Vec<Delivered>, Reaching);
 
-    /// A flow of it has this prompt: gives the ids of what was in it. What the
+    /// A flow of it has a prompt that gives this: gives the ids of it. What the
     /// living typed in a flow that is no more waits for the one after it. What
     /// is asked and is here no more was withdrawn.
-    fn prompted(&mut self, flow: &FlowId, whose: Whose, id: RequestId) -> Vec<RequestId>;
+    fn prompted(&mut self, flow: &FlowId, given: Vec<Delivered>) -> Vec<RequestId>;
 
     /// The running flow is asked for its handover once, where it is large for
     /// its model, and is not refreshed by hand alone.
@@ -232,24 +232,17 @@ impl Continuing for Permaflow {
         (ready.cloned().collect(), Reaching::Sending)
     }
 
-    fn prompted(&mut self, flow: &FlowId, whose: Whose, id: RequestId) -> Vec<RequestId> {
-        let (given, mut turn) = match whose {
-            Whose::Own => return Vec::new(),
-            Whose::Given(letters) => (letters, Vec::new()),
-            Whose::Typed(verbatim) => {
-                let request_id = id;
-                let typed = Delivered::Typed(Typed_Data {
-                    request_id,
-                    verbatim,
-                });
-                (Vec::new(), vec![typed])
-            }
-        };
+    fn prompted(&mut self, flow: &FlowId, given: Vec<Delivered>) -> Vec<RequestId> {
         let ids = given.iter().map(|letter| letter.id().clone()).collect();
         if self.flow(flow).is_none() {
-            self.waiting.0.append(&mut turn);
+            let mut held = |letter: &Delivered| self.lists().flatten().any(|held| held.is(letter));
+            let typed = |letter: &Delivered| matches!(letter, Delivered::Typed(_));
+            let given = given.into_iter();
+            let untold: Vec<_> = given.filter(|it| typed(it) && !held(it)).collect();
+            self.waiting.0.extend(untold);
             return ids;
         }
+        let mut turn = Vec::new();
         for letter in given {
             let held = self.lists().find_map(|letters| {
                 let place = letters.iter().position(|held| held.is(&letter))?;

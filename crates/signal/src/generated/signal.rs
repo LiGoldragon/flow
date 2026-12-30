@@ -679,19 +679,8 @@ pub struct Tokens(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum Whose {
-    Own,
-    Typed(Verbatim),
-    Given(alloc::vec::Vec<Delivered>),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Event {
-    Prompted(Whose),
+    Prompted(alloc::vec::Vec<Delivered>),
     Stopped(Tokens),
 }
 #[rustfmt::skip]
@@ -1058,7 +1047,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-306680668809623327i64),
+    ::signal::ContractDigest(-7344383176375264486i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

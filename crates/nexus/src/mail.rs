@@ -16,7 +16,7 @@ use nexus::Unobserved;
 use signal_curriculum_nexus::Target;
 use signal_flow::{
     Address, Current, Delivered, Event, FlowId, Message, Next, Permaflow, PermaflowId,
-    RefreshFailed_Data, Refreshing, Refusal, Report_Data, RequestId, Whose,
+    RefreshFailed_Data, Refreshing, Refusal, Report_Data, RequestId,
 };
 use translator_contract::{
     CLASSIC_STOCK_LIMITS, ConfiguredSocket, Dialing, FirstAnswer, TRANSLATOR,
@@ -135,8 +135,8 @@ impl Delivering for Flows {
                     turn.map(|letter| letter.id().clone()).collect()
                 };
                 match report.event {
-                    Event::Prompted(whose) => {
-                        let given = row.prompted(flow, whose, new);
+                    Event::Prompted(given) => {
+                        let given = row.prompted(flow, given);
                         if !std::mem::replace(&mut heard.turning, true) {
                             heard.began = ids(row);
                         }
@@ -278,7 +278,7 @@ impl Tending for Flows {
                 if answer == Some(Put::Received) {
                     let received = Report_Data {
                         session_id: flow.session_id.clone(),
-                        event: Event::Prompted(Whose::Given(given.clone())),
+                        event: Event::Prompted(given.clone()),
                     };
                     self.report(&flow.flow_id, received)?;
                 }

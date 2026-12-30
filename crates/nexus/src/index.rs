@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
+use flow_emission::Drawing;
 use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
@@ -423,18 +424,5 @@ impl Chosen for Settings {
 
     fn beginning(&self) -> Duration {
         Duration::from_millis(self.beginning.0.unsigned_abs())
-    }
-}
-
-trait Drawing {
-    fn drawn() -> Self;
-}
-
-impl Drawing for Id {
-    fn drawn() -> Self {
-        let mut random = [0u8; 4];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())
-            .expect("the kernel gives four bytes at random");
-        Self(u32::from_le_bytes(random) % Self::COUNT)
     }
 }

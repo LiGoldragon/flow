@@ -665,7 +665,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.16.2";
+        version = "1.16.3";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -747,7 +747,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.16.2";
+        version = "1.16.3";
         edition = "2024";
         crateBin = [
           {
@@ -793,11 +793,6 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
-            name = "rustix";
-            packageId = "rustix";
-            features = [ "fs" "net" "rand" ];
-          }
-          {
             name = "signal";
             packageId = "signal";
             usesDefaultFeatures = false;
@@ -825,7 +820,7 @@ rec {
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.16.2";
+        version = "1.16.3";
         edition = "2024";
         crateBin = [
           {
@@ -1460,7 +1455,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.16.2";
+        version = "1.16.3";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -2572,7 +2567,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.16.2";
+        version = "1.16.3";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";

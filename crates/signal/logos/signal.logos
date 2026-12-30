@@ -217,12 +217,12 @@ Signal
   State.[ Awake.FlowId Asleep ]
   Listing.{ Address State }
 
-  ; What a flow's harness reports of it: that it has a prompt, and whose it is,
-  ; the harness's Own, the living's, or one that Gives what was delivered; and
-  ; that it stops, with its size.
+  ; What a flow's harness reports of it: that it has a prompt, and what that
+  ; gives, which is nothing where it is the harness's own; and that it stops, with
+  ; its size. What the living typed has its id from there: so it is known where it
+  ; is told again.
   Tokens.Integer
-  Whose.[ Own Typed.Verbatim Given.⟦ Delivered ⟧ ]
-  Event.[ Prompted.Whose Stopped.Tokens ]
+  Event.[ Prompted.⟦ Delivered ⟧ Stopped.Tokens ]
 
   ; Untuned is a translator that was told nothing of Herdr. Unmade is what a
   ; flow's harness is started with, where it could not be written. Unbegun is a

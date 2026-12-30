@@ -4,6 +4,7 @@
 use flow_emission::{
     AfterHandover, Close, Emission, Open, Opened, Outcome, Part, Put, Reaching, Undone,
 };
+use meta_signal_flow::ModelRecord;
 use nexus::Unobserved;
 use signal_flow::{
     Alone, Current, Effort, FlowId, Next, Permaflow, Refreshing, Refusal, Turn, Urgent, Using,
@@ -50,7 +51,8 @@ impl Launching for Flows {
     }
 
     fn reopen(&self, row: &Permaflow) -> Result<FlowId, Refusal> {
-        let (opened, _) = self.open(row, Some(row.running()?))?;
+        let flow = row.running()?;
+        let (opened, _) = self.open(row, &self.record(flow)?, Some(flow))?;
         let flow = opened.flow_id.clone();
         self.alter(&row.permaflow_id, |row| row.again(opened))?;
         Ok(flow)
@@ -84,6 +86,7 @@ trait Opening {
     fn open(
         &self,
         row: &Permaflow,
+        record: &ModelRecord,
         again: Option<&Current>,
     ) -> Result<(Opened, Vec<Part>), Refusal>;
 }
@@ -91,13 +94,15 @@ trait Opening {
 impl Opening for Flows {
     fn follow(&self, row: &Permaflow, using: &Using) -> Result<FlowId, Refusal> {
         let id = &row.permaflow_id;
-        let (opened, told) = self.open(row, None)?;
         let model = row.configuration.model_option.clone();
+        let model = model.ok_or_else(|| Refusal::NoModel(id.clone()))?;
+        let record = self.settings().chosen(&model)?.clone();
+        let (opened, told) = self.open(row, &record, None)?;
         let next = Current {
             flow_id: opened.flow_id,
             session_id: opened.session_id,
             pane_id: opened.pane_id,
-            model: model.ok_or_else(|| Refusal::NoModel(id.clone()))?,
+            model,
             refreshing: Refreshing::Unasked,
             turn: Turn(Vec::new()),
             urgent: Urgent(Vec::new()),
@@ -109,7 +114,7 @@ impl Opening for Flows {
                 (row.handover(using), row.pending.0.clone())
             })
             .and_then(|(handover, pending)| {
-                self.begin(&next)?;
+                self.begin(&next.flow_id, &record)?;
                 let after = Some(pending.clone()).filter(|pending| !pending.is_empty());
                 let before = handover?.map(Part::Handover).into_iter();
                 let before = before.chain(after.map(AfterHandover).map(Part::AfterHandover));
@@ -140,21 +145,15 @@ impl Opening for Flows {
     fn open(
         &self,
         row: &Permaflow,
+        record: &ModelRecord,
         again: Option<&Current>,
     ) -> Result<(Opened, Vec<Part>), Refusal> {
-        let settings = self.settings();
         let address = row.address()?;
-        let model = row.configuration.model_option.as_ref();
-        let record = match (again, model) {
-            (Some(flow), _) => self.record(flow)?,
-            (None, Some(model)) => settings.chosen(model)?.clone(),
-            (None, None) => return Err(Refusal::NoModel(row.permaflow_id.clone())),
-        };
         let effort = match &row.configuration.effort {
             Effort::Default => &record.effort,
             effort => effort,
         };
-        let texts = settings.compose(row, &record.target)?;
+        let texts = self.settings().compose(row, &record.target)?;
         let opened = self.emit(Emission::Open(Open {
             address: address.clone(),
             root_option: row.configuration.root_option.clone(),

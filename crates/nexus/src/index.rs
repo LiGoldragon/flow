@@ -9,12 +9,14 @@ use std::sync::mpsc::{Sender, channel};
 use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Current, Edit, Effort, Features, FlowId, Model, Modules, Next, Pending,
-    Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Tokens, Waiting,
+    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Model, Modules,
+    Next, Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said, Tokens,
+    Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
 
+use crate::mail::Tending;
 use crate::matrix::{Begun, Matrix, Remembering, Row};
 use crate::permaflow::{Continuing, Lettered};
 use crate::reminder::Reminding;
@@ -32,6 +34,16 @@ struct Held {
     /// Rung where a reminder may have been added.
     bell: Sender<()>,
 }
+
+/// That of a permaflow as it is minted: with it, it cannot be started.
+const NO_CONFIGURATION: Configuration = Configuration {
+    model_option: None,
+    effort: Effort::Default,
+    purpose_option: None,
+    modules: Modules(Vec::new()),
+    features: Features(Vec::new()),
+    root_option: None,
+};
 
 /// What is heard of a flow while this Nexus runs.
 #[derive(Default)]
@@ -101,9 +113,8 @@ pub trait Indexing {
     /// Written before they are held.
     fn set(&self, settings: &Settings) -> io::Result<()>;
 
-    /// Keeps what the settings hold for this flow's model, where nothing is kept
-    /// of it yet: that it is started with.
-    fn begin(&self, flow: &Current) -> Result<(), Refusal>;
+    /// Keeps what a flow is started with, where nothing is kept of it yet.
+    fn begin(&self, flow: &FlowId, record: &ModelRecord) -> Result<(), Refusal>;
 
     /// What a flow runs with: what the settings hold for its model now, where
     /// that is in the harness it was started in, and else what it was started
@@ -163,14 +174,13 @@ impl Indexing for Flows {
         Ok(())
     }
 
-    fn begin(&self, flow: &Current) -> Result<(), Refusal> {
-        let settings = self.settings();
+    fn begin(&self, flow: &FlowId, record: &ModelRecord) -> Result<(), Refusal> {
         let mut matrix = self.0.matrix.blocking_lock();
-        match matrix.begun(&flow.flow_id) {
+        match matrix.begun(flow) {
             Some(_) => Ok(()),
             None => matrix.begin(Begun {
-                flow_id: flow.flow_id.clone(),
-                model_record: settings.chosen(&flow.model)?.clone(),
+                flow_id: flow.clone(),
+                model_record: record.clone(),
             }),
         }
     }
@@ -195,14 +205,7 @@ impl Indexing for Flows {
             let permaflow = Permaflow {
                 permaflow_id: id.clone(),
                 address_option: None,
-                configuration: Configuration {
-                    model_option: None,
-                    effort: Effort::Default,
-                    purpose_option: None,
-                    modules: Modules(Vec::new()),
-                    features: Features(Vec::new()),
-                    root_option: None,
-                },
+                configuration: NO_CONFIGURATION,
                 handover_option: None,
                 current_option: None,
                 next_option: None,
@@ -220,7 +223,11 @@ impl Indexing for Flows {
     }
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal> {
-        self.change(|rows| {
+        // Nobody starts a flow there meanwhile.
+        let takes_away = matches!(edit, Edit::NoConfiguration | Edit::NoAddress);
+        let _hands = takes_away.then(|| self.hands(id));
+        let heard = self.heard();
+        let told = self.change(|rows| {
             let place = rows.place(By::Permaflow(id))?;
             if let Edit::Address(address) = &edit {
                 let taken = rows.place(By::Address(address));
@@ -238,7 +245,11 @@ impl Indexing for Flows {
                     named.for_each(|named| *named = address.clone());
                 }
             }
-            let configuration = &mut rows[place].permaflow.configuration;
+            let permaflow = &mut rows[place].permaflow;
+            if takes_away && permaflow.current_option.is_some() {
+                return Err(Refusal::Running(permaflow.address()?.clone()));
+            }
+            let configuration = &mut permaflow.configuration;
             match edit {
                 Edit::Address(_) => {}
                 Edit::Model(model) => configuration.model_option = Some(model),
@@ -247,9 +258,23 @@ impl Indexing for Flows {
                 Edit::Modules(modules) => configuration.modules = modules,
                 Edit::Features(features) => configuration.features = features,
                 Edit::Root(root) => configuration.root_option = Some(root),
+                Edit::NoConfiguration => *configuration = NO_CONFIGURATION,
+                Edit::NoAddress => {
+                    let had = permaflow.address()?.clone();
+                    if permaflow.configuration != NO_CONFIGURATION {
+                        return Err(Refusal::Configured(had));
+                    }
+                    permaflow.address_option = None;
+                    return Ok(rows.withdraw(&had, &heard));
+                }
             }
-            Ok(())
-        })
+            Ok(Vec::new())
+        })?;
+        drop(heard);
+        for told in told {
+            self.tended(told);
+        }
+        Ok(())
     }
 
     fn change<Answer>(
@@ -277,6 +302,10 @@ pub trait Tabling {
 
     /// An id that nothing has.
     fn request_id(&mut self) -> RequestId;
+
+    /// What this address asked is asked no more. A flow that has it, or is
+    /// being given it, is to be told so: gives the permaflows of those.
+    fn withdraw(&mut self, asker: &Address, heard: &HashMap<FlowId, Heard>) -> Vec<PermaflowId>;
 }
 
 impl Tabling for [Row] {
@@ -316,6 +345,39 @@ impl Tabling for [Row] {
                 return id;
             }
         }
+    }
+
+    fn withdraw(&mut self, asker: &Address, heard: &HashMap<FlowId, Heard>) -> Vec<PermaflowId> {
+        let (mut withdrawn, mut told) = (Vec::new(), Vec::new());
+        for Row { permaflow: row, .. } in self.iter_mut() {
+            let letters = row.lists().flatten();
+            let asked = letters.filter_map(|letter| {
+                let asked = letter.asks() && letter.address().as_deref() == Some(asker);
+                asked.then(|| letter.id().clone())
+            });
+            for id in asked.collect::<Vec<_>>() {
+                let waited = row.close(&id);
+                if let Some(flow) = &row.current_option
+                    && (!waited
+                        || heard
+                            .get(&flow.flow_id)
+                            .is_some_and(|flow| flow.giver.is_some()))
+                {
+                    row.waiting.0.push(Delivered::Withdrawal(Said {
+                        address: asker.clone(),
+                        request_id: id.clone(),
+                        string: String::new(),
+                    }));
+                    told.push(row.permaflow_id.clone());
+                }
+                withdrawn.push(id);
+            }
+        }
+        for row in self {
+            row.due_vector
+                .retain(|due| !withdrawn.contains(&due.request_id));
+        }
+        told
     }
 }
 

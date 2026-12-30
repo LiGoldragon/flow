@@ -5,7 +5,7 @@ model:
   provider: custom
   base_url: http://127.0.0.1:PORT/v1
   api_key: played
-  default: model
+  default: of-flow/model
   context_length: 200000
 plugins:
   enabled: [flow]
@@ -13,6 +13,7 @@ plugins:
     flow:
       settings:
         directory: PLACE/flows
+        mark: of-flow/
         tool: [flow-mcp, TOOL]
         up: [env, FLOW_SOCKET=PLACE/place/translator, flow, HarnessUp.Hermes]
 hooks_auto_accept: true
@@ -26,7 +27,8 @@ hooks:
     - command: flow-hook Stopped
 
 # A thread's conversation is its own: Hermes puts nothing in it, makes it no
-# shorter, asks its model nothing beside it, and does not end it.
+# shorter, asks its model nothing beside it, and does not end it. It installs
+# nothing by itself: a plugin that it did would have it load Flow's anew.
 agent:
   auto_recovery_cycles: 0
 auxiliary:
@@ -40,6 +42,8 @@ curator:
   enabled: false
 display:
   prompt_suggestions: false
+security:
+  allow_lazy_installs: false
 memory:
   memory_enabled: false
   user_profile_enabled: false

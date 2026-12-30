@@ -24,6 +24,11 @@
 ; HarnessUp is told by a harness that many flows are in, as it starts: each flow
 ; in it is opened again there, and given what waits for it, and what it was
 ; given in a turn that was cut.
+;
+; A permaflow that is wanted no more gives up its address, for another to
+; take: once nothing runs there, and its Configuration has been taken away. What
+; it asked is asked no more: a flow that has it is given its Withdrawal, with no
+; words. All else of it is kept, and ReadPermaflow shows it.
 Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference Target ]
@@ -45,6 +50,7 @@ Signal
   HarnessReset.Address
   Keep.{ Address Handover }
   Read.Address
+  ReadPermaflow.PermaflowId
   Metaflows
   MetaflowsWithIds
   Report.{ SessionId Event }
@@ -65,6 +71,7 @@ Signal
   Reopened.FlowId
   Kept
   Permaflow
+  PermaflowRead.Permaflow
   Listed.⟦ Address ⟧
   ListedWithIds.⟦ Listing ⟧
   Reported.FlowId
@@ -112,7 +119,9 @@ Signal
   Features.⟦ FeatureName ⟧
   Root.String
   Configuration.{ Option<Model> Effort Option<Purpose> Modules Features Option<Root> }
-  Edit.[ Address Model Effort Purpose Modules Features Root ]
+  Edit.[
+    Address Model Effort Purpose Modules Features Root
+    NoConfiguration NoAddress ]
 
   ; What is sent. A Reply names what it is to: a Result a Question, a Done a
   ; Task, and a Withdrawal the one of either that its sender asks no more. A
@@ -178,7 +187,8 @@ Signal
   ; Session is the name its harness has for the conversation, and its Model the
   ; one it was started with. Its Pane is where its harness is; where that has
   ; none, and is reached by a gateway, it is the life of that gateway in which the
-  ; flow was opened: in another, what was of its Turn was cut.
+  ; flow was opened, and the turn it was then come to: in another life, what was of
+  ; its Turn was cut.
   Text.String
   Path.String
   Handover.[ Text Path ]
@@ -249,4 +259,5 @@ Signal
     CurriculumUnread.String
     MatrixFault
     Gateway.String
-    Untaken.String ] ]
+    Untaken.String
+    Configured.Address ] ]

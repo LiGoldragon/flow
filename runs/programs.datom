@@ -32,7 +32,7 @@ AfterHandover.[ … ], in a first prompt: what the flow before yours was given a
 Typed.{ q3w5 «…» }: what the living typed to the flow before yours, which had no time for it. Reminder.{ q3w5 «…» }: a reminder asked for, or that of a Task you gave whose minutes have passed. RefreshFailed.{ q3w5 { Code example } NoHandover }: that one runs on in its old flow, and why. Refused.{ q3w5 UnknownFlow.f58186 }: that flow ended before it was given what you sent by SendFlow; Send reaches the next. Refused.{ q3w5 Gateway.«…» }: its harness would not take what you sent, and says why; it was not read, and nothing is open of it.
 Read.{ Code example } shows its permaflow: last what waits to be put in, and what is still open there.  Metaflows lists every address, MetaflowsWithIds with what runs.
 SendPermaflow.{ k7p2 Notice.«…» } and SendFlow.{ f58186 Notice.«…» } send by ID.
-MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Address.{ Code example } }, and so Model.Opus, Effort.Native.high, Purpose.«…», Modules.[ { Intent chat Single.0 } ], Features.[ NoBashTool ], Root./home/li/primary. StartWith.{ { Code example } None } starts its first flow.
+MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Address.{ Code example } }, and so Model.Opus, Effort.Native.high, Purpose.«…», Modules.[ { Intent chat Single.0 } ], Features.[ NoBashTool ], Root./home/li/primary. StartWith.{ { Code example } None } starts its first flow. After its TakeDown, EditPermaflow.{ k7p2 NoConfiguration }, then NoAddress, gives its address up, for another to take; ReadPermaflow.k7p2 shows what is kept of it.
 
 Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refused.… says why a request was not done; Refused.Replaced.f58186: the flow after that one is being started; Send reaches it. Refused.Unbegun: the next flow did not say it had its first prompt, and the one before runs on.»
     «One request, as its datom.» }
@@ -129,5 +129,5 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
       []
       [ Parameters.«{"source":"tui","yolo":true,"toolsets":["terminal","file","flow"]}» ]
       []
-      Gateway.{ [ env HERMES_HOME=PLACE/hermes hermes gateway attach --json ] 30000 250 16 } } ]
+      Gateway.{ [ env HERMES_HOME=PLACE/hermes hermes gateway attach --json ] 30000 250 } } ]
 }

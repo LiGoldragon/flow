@@ -2,7 +2,7 @@
 
 use std::mem::take;
 
-use flow_emission::{Opened, Reaching, Refused_Data as Untaken};
+use flow_emission::{Opened, Reaching, Untaken};
 use meta_signal_flow::PreviousFlowsKept;
 use signal_flow::{
     Address, Current, Delivered, Delivered_Living_Data, Delivered_Task_Data, FlowId, Handover,

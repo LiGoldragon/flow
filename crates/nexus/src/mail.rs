@@ -424,6 +424,12 @@ impl Caring for Flows {
             });
             let still = seat.clone();
             let still = still.and_then(|seat| self.emit(Emission::Rest(Rest(seat))));
+            // Also where it has begun with more since.
+            if let Ok(Outcome::Resting(Ok(Still::Sized(sized)))) = &still {
+                for untaken in &sized.untaken_vector {
+                    self.pass(id, |row| row.refused(flow, untaken))?;
+                }
+            }
             let mut all = self.heard();
             let Some(heard) = all.get_mut(flow) else {
                 return Ok(false);
@@ -442,14 +448,13 @@ impl Caring for Flows {
                     drop(all);
                     return self.again(id, &seat?).map(|()| false);
                 }
-                Still::Refused(refused) => self.pass(id, |row| row.refused(flow, refused))?,
                 Still::Resting | Still::Sized(_) => {}
             }
             return self.change(|rows| {
                 let (new, place) = (rows.request_id(), rows.place(By::Permaflow(id))?);
                 let row = &mut rows[place].permaflow;
-                if let Still::Sized(size) = &still {
-                    row.sized(flow, |model| settings.large(size, model), new);
+                if let Still::Sized(sized) = &still {
+                    row.sized(flow, |model| settings.large(&sized.tokens, model), new);
                 }
                 Ok(row.rested(flow, &heard.covered))
             });
@@ -508,14 +513,17 @@ pub trait Resuming {
 
 impl Resuming for Flows {
     fn resume(&self) -> Result<(), Refusal> {
+        let settings = self.settings();
         for Row { permaflow: row, .. } in self.rows() {
             if let Some(Next(next)) = &row.next_option {
                 self.alter(&row.permaflow_id, |row| row.next_option = None)?;
                 let undone = Undone::Closing(next.pane_id.clone());
                 self.note(&row, undone, self.shut(next));
             }
-            if let Some(flow) = &row.current_option {
-                let _ = self.begin(flow);
+            if let Some(flow) = &row.current_option
+                && let Ok(record) = settings.chosen(&flow.model)
+            {
+                self.begin(&flow.flow_id, record)?;
             }
         }
         self.take_up(|_| true);

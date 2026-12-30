@@ -24,7 +24,8 @@ Emission
   Opened.{ FlowId SessionId PaneId }
 
   ; Where a flow is: its harness, its session there, and its pane, or else the
-  ; life of the gateway that its harness is reached by.
+  ; life of the gateway that its harness is reached by, and the turn it was opened
+  ; at.
   Seat.{ Target FlowId SessionId PaneId }
 
   ; What a prompt is made of: datoms, and nothing between them. What is
@@ -52,10 +53,11 @@ Emission
   Put.[ Submitted Received Blocked Gone ]
 
   ; Answered once the harness rests, and stays at rest for a while: Sized, with
-  ; how large the flow is, where the harness says that then; Refused, with what
-  ; it was given and its harness would not take, and why.
+  ; how large the flow is, where the harness says that then, and what it was
+  ; given and would not take, and why.
   Rest.Seat
-  Still.[ Resting Sized.Tokens Gone Cut Refused.{ ⟦ Delivered ⟧ Refusal } ]
+  Untaken.{ ⟦ Delivered ⟧ Refusal }
+  Still.[ Resting Sized.{ Tokens ⟦ Untaken ⟧ } Gone Cut ]
 
   Close.Seat
 

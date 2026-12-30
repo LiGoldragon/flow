@@ -1,4 +1,4 @@
-# Flow 1.14.1 — made again
+# Flow 1.15.0 — made again
 
 The store of 1.10.4, and of each release since, is kept: see below what is
 otherwise since each. After any Flow before that, the store starts empty, with
@@ -65,6 +65,20 @@ former name that nothing has; after it, its own again. An added word in the
 settings, of the Outsider or the Investigator, is another in the same way:
 ReadSettings shows it, and Configure sets it again.
 
+From 1.13.0 a permaflow can give up its address, for another to take:
+
+    EditPermaflow.{ k7p2 NoConfiguration }
+    EditPermaflow.{ k7p2 NoAddress }
+
+Both are Refused.Running where a flow runs there, so it is taken down first;
+the second is Refused.Configured where the first was not done. A Read of the
+address before them gives its ID and its configuration, which nothing gives
+after. What it asked and has no answer to is asked no more: a flow that has it
+is given its Withdrawal, with no words. Its last handover, its previous flows
+and what was asked of it are kept: ReadPermaflow.k7p2 shows them, and its next
+flow has them, once it is given an address and a configuration again. The store
+is kept. The digests of the ordinary signal and of the meta signal are others.
+
 From 1.14.0 each harness in the tuning says the way it is reached, after all
 else: what was `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. And
 there is a fourth harness, Hermes, by `Gateway`: see below. An answer may be
@@ -75,9 +89,7 @@ From 1.14.1 signal-curriculum-nexus is 0.23.3 (`e664b78`), whose Target has the
 word Hermes, after all it had. Its digest is another: the Curriculum that this
 asks is 0.8.12 (`4ae2b38`), or a later one on the same contract. There is one
 signal more, HarnessUp, so the digest of the ordinary signal is another too.
-Hermes goes by its own name in both datoms, where 1.14.0 had `Pi`, and its
-`Gateway` says one number more: how many events of a session are looked at again
-once it rests, 16.
+Hermes goes by its own name in both datoms, where 1.14.0 had `Pi`.
 
 From 1.14.1 a flow keeps the harness it was started in, whatever Configure gives
 its Model since: it is reached, refreshed and taken down there, also where the
@@ -86,6 +98,10 @@ settings hold nothing for that Model any more. That is in a second table of
 Of the flows that run as this release first starts, the settings of that moment
 say the harness. So it is started with the settings as they were, and Configure
 moves a Model after.
+
+1.15.0 is 1.13.1 and 1.14.1 in one, and the store of either is kept. In the
+settings a model in Hermes has a name that no provider knows, `of-flow/` before
+its own: see below. With its own name alone no flow of it starts.
 
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:
@@ -155,8 +171,8 @@ again or to clear; the next flow is told of it all the same.
 
 Its threads are in one gateway of Hermes 1.0.6, which has a home of its own and
 runs by itself, as Herdr does; Flow attaches to it. `runs/hermes.yaml` is that
-home's `config.yaml`, whole, but for the model, the place, and the words of the
-tool, which are those of the tuning. The folder `hermes/` is linked there as
+home's `config.yaml`, whole, but for the provider, the model, the place, and the
+words of the tool, which are those of the tuning. The folder `hermes/` is linked there as
 `plugins/flow`: it puts the flow's prompt into each request, gives the tool, and
 tells Flow that the gateway is up. It is started as `hermes gateway run`: with
 `--listen` it would open a web page too. In its PATH are `sh`, `env`, `flow`,
@@ -169,6 +185,16 @@ the one of all its threads.
 - Before each prompt the plugin is asked whether the flow's prompt takes. Where
   it does not, a start is Refused.Untaken; for a flow that runs, the message
   waits, and the journal says why.
+- A model's name in the settings, and in that home, is `of-flow/gpt-6.2-sol` for
+  `gpt-6.2-sol`: the `mark` of the plugin, and the name its provider knows. Only
+  the plugin takes the mark away, as it puts the flow's prompt in. So where a
+  request passes it by, as Hermes loads its plugins late or anew, the provider
+  refuses it. What was given in such a turn is given again once the plugin is
+  there; he is shown the fault in his window. Hermes knows the model by what
+  comes after the `/`: so the mark ends with one.
+- Hermes installs nothing by itself in that home: it would load all its plugins
+  anew. `hermes plugins enable`, `install`, `update` and `disable` do so too: with
+  threads at work, each is likely to begin its turn again.
 - Where Hermes comes up without the plugin, the hook forbids each turn: no
   model is asked with Hermes's own prompt. What Flow had given is given again
   once the plugin is there; what he typed himself, he is told to type again.

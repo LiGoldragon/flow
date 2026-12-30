@@ -5,7 +5,6 @@
 //! turn that runs: one that comes too late for the turn is back in the queue,
 //! and begins the next. Steered at once, it would be lost.
 
-use std::collections::VecDeque;
 use std::error::Error;
 use std::net::TcpStream;
 use std::process::Command;
@@ -24,7 +23,7 @@ use crate::herdr::Drawing;
 use crate::link::Linking;
 use crate::shown::Reading;
 use crate::tuning::{Effect, Gateway_Data, Harness, Tuning};
-use crate::{Open, Opened, Prompt, Put, Reaching, Refused_Data, Seat, Still};
+use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Sized_Data, Still, Untaken};
 
 /// The name Flow has there: its plugin's, and that of who made a session of a
 /// flow, or gave it a message.
@@ -49,14 +48,14 @@ impl Harnessing for Gated<'_> {
             Some(current) => current.session_id.clone(),
             None => line.create(self.session(open)?, &open.address.word())?,
         };
-        let pane_id = line.there(&session_id)?.life();
+        let there = line.there(&session_id)?;
         let flow_id = session_id.flow();
         let directory = &self.tuning.directory;
         directory.clear(&flow_id);
         let kept = directory
             .keep(&flow_id, &open.system_text)
             .map_err(|error| Refusal::Unmade(error.to_string()));
-        let taken = kept.and_then(|()| match line.takes(&session_id)? {
+        let taken = kept.and_then(|()| match line.takes(&session_id, &there)? {
             true => Ok(line.free(&session_id)?),
             false => Err(Refusal::Untaken("the plugin does not find it".to_owned())),
         });
@@ -68,20 +67,26 @@ impl Harnessing for Gated<'_> {
         Ok(Opened {
             flow_id,
             session_id,
-            pane_id,
+            pane_id: there.place(),
         })
     }
 
-    /// Where the gateway was started anew since, or the flow's prompt is not
-    /// there any more, it is opened again first. What a new one is told at its
-    /// start is not kept before it begins with it, which the hook tells; all
-    /// else is in the queue.
+    /// Where the gateway was started anew since, the flow's prompt is not there
+    /// any more, or a request of its last turn passed the plugin by, it is
+    /// opened again first. What a new one is told at its start is not kept
+    /// before it begins with it, which the hook tells; all else is in the queue.
     fn prompt(&self, prompt: &Prompt, text: String) -> Result<Put, Refusal> {
         let mut line = self.gateway.attached()?;
         let session = &prompt.seat.session_id;
         let there = line.there(session)?;
-        if there.life() != prompt.seat.pane_id || !line.takes(session)? {
+        if there.outlives(&prompt.seat.pane_id) || !line.takes(session, &there)? {
             return Ok(Put::Gone);
+        }
+        if !there.works() {
+            line.before(session)?;
+            if line.passed(&prompt.seat, &there) {
+                return Ok(Put::Gone);
+            }
         }
         let interrupts = prompt.reaching == Reaching::Interrupting;
         if there.works() && interrupts {
@@ -177,8 +182,7 @@ impl From<Said> for Refusal {
 struct Line {
     socket: WebSocket<TcpStream>,
     within: Duration,
-    looked_back: i64,
-    told: VecDeque<Value>,
+    told: Vec<Value>,
 }
 
 trait Attaching {
@@ -222,8 +226,7 @@ impl Attaching for Gateway_Data {
         let mut line = Line {
             socket,
             within,
-            looked_back: self.looked_back.0,
-            told: VecDeque::new(),
+            told: Vec::new(),
         };
         let named = json!({ "client": { "name": FLOW }, "server_requests": false });
         let named = line.ask("client.capabilities", named);
@@ -241,24 +244,35 @@ trait Asking {
 
     fn hear(&mut self) -> Result<Value, Said>;
 
+    /// Keeps what was told, where it says what becomes of a turn.
+    fn hold(&mut self, said: Value);
+
     /// How a session is now. What becomes of it is told from then.
     fn there(&mut self, session: &SessionId) -> Result<Value, Said>;
 
-    /// Waits until a session is told to be otherwise.
-    fn stirs(&mut self, session: &SessionId) -> Result<(), Said>;
+    /// Has what was told of a session before, as far as the gateway keeps that:
+    /// asked for more, it gives none.
+    fn before(&mut self, session: &SessionId) -> Result<(), Said>;
 
     /// Waits until a flow's session rests, in the life it was opened in.
     fn rests(&mut self, seat: &Seat) -> Result<Still, Said>;
 
-    /// How a session that rests now came to: by what it was told of last.
-    fn rested(&mut self, session: &SessionId, there: &Value) -> Result<Still, Said>;
+    /// How each turn of a session ended, as far as that was told.
+    fn ends(&self, session: &SessionId) -> impl DoubleEndedIterator<Item = &Value>;
+
+    /// Whether a request of a flow's last turn passed the plugin by, and it was
+    /// not opened again since.
+    fn passed(&self, seat: &Seat, there: &Value) -> bool;
+
+    /// How a flow that rests now came to: by what was told of its turns.
+    fn rested(&self, seat: &Seat, there: &Value) -> Still;
 
     /// Makes a session, with a title that no other has.
     fn create(&mut self, given: Value, title: &str) -> Result<SessionId, Said>;
 
     /// Whether the flow's prompt is there for a session: what is wrong with
     /// the plugin that puts it in is refused.
-    fn takes(&mut self, session: &SessionId) -> Result<bool, Refusal>;
+    fn takes(&mut self, session: &SessionId, there: &Value) -> Result<bool, Refusal>;
 
     fn stop(&mut self, session: &SessionId, there: &Value) -> Result<(), Said>;
 
@@ -281,7 +295,7 @@ impl Asking for Line {
         loop {
             let mut said = self.hear()?;
             if said["id"] != method {
-                self.told.push_back(said);
+                self.hold(said);
             } else if said.get("error").is_some() {
                 return Err(Said::No(said["error"].to_string()));
             } else {
@@ -309,71 +323,98 @@ impl Asking for Line {
         }
     }
 
+    fn hold(&mut self, mut said: Value) {
+        let told = said["params"].take();
+        if told.turns() {
+            self.told.push(told);
+        }
+    }
+
     fn there(&mut self, session: &SessionId) -> Result<Value, Said> {
-        self.told.clear();
         let session = json!({ "session_id": session.0, "omit_messages": true });
         self.ask("session.resume", session)
     }
 
-    fn stirs(&mut self, session: &SessionId) -> Result<(), Said> {
-        let _ = self.socket.get_ref().set_read_timeout(None);
+    fn before(&mut self, session: &SessionId) -> Result<(), Said> {
+        let there = self.there(session)?;
+        let last = there["last_sequence"].as_i64().unwrap_or_default();
+        let mut back = last;
         loop {
-            let said = match self.told.pop_front() {
-                Some(said) => said,
-                None => self.hear()?,
-            };
-            let told = &said["params"];
-            let kind = &told["type"];
-            if told["session_id"] == session.0
-                && (kind == "session.info" || kind == "message.complete")
-            {
+            let mut told = self.ask(
+                "session.events.since",
+                json!({
+                    "session_id": session.0,
+                    "replay_epoch": there["replay_epoch"],
+                    "last_sequence": last - back,
+                }),
+            )?;
+            if told["truncated"] != true || back == 0 {
+                if let Value::Array(events) = told["events"].take() {
+                    self.told
+                        .splice(0..0, events.into_iter().filter(Turning::turns));
+                }
                 return Ok(());
             }
+            back /= 2;
         }
     }
 
     fn rests(&mut self, seat: &Seat) -> Result<Still, Said> {
+        let session = &seat.session_id;
+        self.before(session)?;
         loop {
-            let there = self.there(&seat.session_id)?;
-            if there.life() != seat.pane_id {
+            let had = self.told.len();
+            let there = self.there(session)?;
+            if there.outlives(&seat.pane_id) {
                 return Ok(Still::Cut);
             }
             if !there.works() && there.waiting().next().is_none() {
-                return self.rested(&seat.session_id, &there);
+                return Ok(self.rested(seat, &there));
             }
-            self.stirs(&seat.session_id)?;
+            let _ = self.socket.get_ref().set_read_timeout(None);
+            while self.told.len() == had {
+                let said = self.hear()?;
+                self.hold(said);
+            }
         }
     }
 
-    fn rested(&mut self, session: &SessionId, there: &Value) -> Result<Still, Said> {
-        let last = there["last_sequence"].as_i64().unwrap_or_default();
-        let since = json!({
-            "session_id": session.0,
-            "replay_epoch": there["replay_epoch"],
-            "last_sequence": last.saturating_sub(self.looked_back).max(0),
-        });
-        let told = self.ask("session.events.since", since)?;
-        let told = || told["events"].as_array().into_iter().flatten();
-        let ends = || told().filter(|told| told["type"] == "message.complete");
-        if ends().next_back().is_some_and(Ending::cut) {
-            return Ok(Still::Gone);
+    fn ends(&self, session: &SessionId) -> impl DoubleEndedIterator<Item = &Value> {
+        let told = self.told.iter();
+        told.filter(|told| told["session_id"] == session.0 && told.ends())
+    }
+
+    fn passed(&self, seat: &Seat, there: &Value) -> bool {
+        let end = self.ends(&seat.session_id).next_back();
+        there.place() != seat.pane_id && end.is_some_and(Turning::passed)
+    }
+
+    fn rested(&self, seat: &Seat, there: &Value) -> Still {
+        let ends = || self.ends(&seat.session_id);
+        if ends().next_back().is_some_and(Turning::cut) {
+            return Still::Gone;
         }
-        let refused = || ends().filter(|end| end.refused());
-        if let Some(end) = refused().next_back() {
+        if self.passed(seat, there) {
+            return Still::Cut;
+        }
+        let untaken = ends().filter(|end| end.refused()).map(|end| {
             // A turn begins with all that is queued then.
-            let of =
-                |told: &&Value| refused().any(|end| end["admission_id"] == told["admission_id"]);
-            let given = told().filter(of).flat_map(|told| told["payload"].waiting());
+            let told = self.told.iter();
+            let turn = told.filter(|told| told["admission_id"] == end["admission_id"]);
+            let given = turn.flat_map(|told| told["payload"].waiting());
             let given = given.filter(|one| one["status"] == "started" && one["steering"] == false);
             let given = given.filter_map(|one| Vec::<Delivered>::shown(one["text"].as_str()?));
             let why = end["payload"]["text"].as_str().unwrap_or_default();
-            return Ok(Still::Refused(Refused_Data {
+            Untaken {
                 delivered_vector: given.flatten().collect(),
                 refusal: Refusal::Gateway(why.to_owned()),
-            }));
-        }
+            }
+        });
         let size = there["info"]["usage"]["context_used"].as_i64();
-        Ok(Still::Sized(Tokens(size.unwrap_or_default())))
+        Still::Sized(Sized_Data {
+            tokens: Tokens(size.unwrap_or_default()),
+            untaken_vector: untaken.collect(),
+        })
     }
 
     fn create(&mut self, given: Value, title: &str) -> Result<SessionId, Said> {
@@ -391,9 +432,10 @@ impl Asking for Line {
         Ok(session)
     }
 
-    fn takes(&mut self, session: &SessionId) -> Result<bool, Refusal> {
+    fn takes(&mut self, session: &SessionId, there: &Value) -> Result<bool, Refusal> {
         let method = format!("plugin.{FLOW}.takes");
-        match self.ask(&method, json!({ "session_id": session.0 })) {
+        let model = &there["info"]["model"];
+        match self.ask(&method, json!({ "session_id": session.0, "model": model })) {
             Ok(takes) => Ok(takes == true),
             Err(Said::No(why)) => Err(Refusal::Untaken(why)),
             Err(lost) => Err(lost.into()),
@@ -441,8 +483,12 @@ trait Standing {
     /// What is before it: queued, begun with, or cut by a crash.
     fn waiting(&self) -> impl Iterator<Item = &Value>;
 
-    /// Which life of the gateway it is in: each start is another.
-    fn life(&self) -> PaneId;
+    /// Where it is come to: in which life of the gateway, each start being
+    /// another, and at which of its turns.
+    fn place(&self) -> PaneId;
+
+    /// Whether the gateway was started anew since it was there.
+    fn outlives(&self, place: &PaneId) -> bool;
 }
 
 impl Standing for Value {
@@ -454,25 +500,61 @@ impl Standing for Value {
         self["pending"].as_array().into_iter().flatten()
     }
 
-    fn life(&self) -> PaneId {
-        PaneId(self["authority_epoch"].to_string())
+    fn place(&self) -> PaneId {
+        let (life, turn) = (&self["authority_epoch"], &self["execution_generation"]);
+        PaneId(format!("{life}.{turn}"))
+    }
+
+    fn outlives(&self, place: &PaneId) -> bool {
+        let life = self["authority_epoch"].to_string();
+        place.0.split('.').next() != Some(&life)
     }
 }
 
-/// How a turn ended, as that is told.
-trait Ending {
+/// What is told of a turn.
+trait Turning {
+    /// It is of a turn: what that began with, or how it ended.
+    fn turns(&self) -> bool;
+
+    /// It ended, and was a turn of its own: not taken into the one that ran.
+    fn ends(&self) -> bool;
+
     /// The gateway was stopped, and has cut it: it warns whoever began it.
     fn cut(&self) -> bool;
+
+    /// A request of it passed the plugin by, as that was loaded anew: the
+    /// provider was asked for the name that the session has for its model, and
+    /// says it knows none.
+    fn passed(&self) -> bool;
 
     /// It would not take what it was given, and its model was not asked: what
     /// it says is why.
     fn refused(&self) -> bool;
 }
 
-impl Ending for Value {
+impl Turning for Value {
+    fn turns(&self) -> bool {
+        self["type"] == "session.info" || self["type"] == "message.complete"
+    }
+
+    fn ends(&self) -> bool {
+        self["type"] == "message.complete" && self["payload"]["outcome"] != "steered"
+    }
+
     fn cut(&self) -> bool {
         let end = &self["payload"];
         end["status"] == "interrupted" && !end["warning"].is_null()
+    }
+
+    fn passed(&self) -> bool {
+        let end = &self["payload"];
+        let said = end["text"].as_str().unwrap_or_default();
+        let said = said.rsplit("Provider said:").next();
+        let model = end["usage"]["model"].as_str();
+        end["status"] == "error"
+            && said
+                .zip(model)
+                .is_some_and(|(said, model)| said.contains(model))
     }
 
     fn refused(&self) -> bool {

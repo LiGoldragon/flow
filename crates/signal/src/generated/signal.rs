@@ -293,6 +293,8 @@ pub enum Edit {
     Modules(Modules),
     Features(Features),
     Root(Root),
+    NoConfiguration,
+    NoAddress,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -808,6 +810,7 @@ pub enum Refusal {
     MatrixFault(MatrixFault),
     Gateway(alloc::string::String),
     Untaken(alloc::string::String),
+    Configured(Address),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -933,6 +936,7 @@ pub enum Input {
     HarnessReset(Address),
     Keep(Keep_Data),
     Read(Address),
+    ReadPermaflow(PermaflowId),
     Metaflows,
     MetaflowsWithIds,
     Report(Report_Data),
@@ -961,6 +965,7 @@ pub enum Output {
     Reopened(FlowId),
     Kept,
     Permaflow(Permaflow),
+    PermaflowRead(Permaflow),
     Listed(alloc::vec::Vec<Address>),
     ListedWithIds(alloc::vec::Vec<Listing>),
     Reported(FlowId),
@@ -1011,6 +1016,10 @@ pub trait Answering {
     fn harness_reset(&self, address: &Address) -> core::result::Result<FlowId, Output>;
     fn keep(&self, keep: &Keep_Data) -> core::result::Result<(), Output>;
     fn read(&self, address: &Address) -> core::result::Result<Permaflow, Output>;
+    fn read_permaflow(
+        &self,
+        permaflow_id: &PermaflowId,
+    ) -> core::result::Result<Permaflow, Output>;
     fn metaflows(&self) -> core::result::Result<alloc::vec::Vec<Address>, Output>;
     fn metaflows_with_ids(
         &self,
@@ -1097,6 +1106,11 @@ impl Answerable for Input {
             Input::Read(carried) => {
                 nexus.read(carried).map_or_else(|refusal| refusal, Output::Permaflow)
             }
+            Input::ReadPermaflow(carried) => {
+                nexus
+                    .read_permaflow(carried)
+                    .map_or_else(|refusal| refusal, Output::PermaflowRead)
+            }
             Input::Metaflows => {
                 nexus.metaflows().map_or_else(|refusal| refusal, Output::Listed)
             }
@@ -1116,7 +1130,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(8316453929803796231i64),
+    ::signal::ContractDigest(-4557424772542029238i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

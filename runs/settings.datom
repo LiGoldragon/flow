@@ -6,7 +6,7 @@
   [ { Haiku Claude claude-haiku-5-5 Native.medium 160000 }
     { Luna Codex gpt-6-luna Native.medium 160000 }
     { Terra OpenCode played/model Native.medium 160000 }
-    { Sol Hermes model Native.medium 160000 } ]
+    { Sol Hermes of-flow/model Native.medium 160000 } ]
   20000
   Some.{ Direction System }
   5000

@@ -591,13 +591,6 @@ pub struct Attach(pub alloc::vec::Vec<Argument>);
 )]
 pub struct Pause(pub i64);
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct LookedBack(pub i64);
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -618,7 +611,6 @@ pub struct Gateway_Data {
     pub attach: Attach,
     pub call_timeout: CallTimeout,
     pub pause: Pause,
-    pub looked_back: LookedBack,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -661,6 +653,6 @@ pub struct Tuning {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-308493320437407671i64),
+    ::signal::ContractDigest(3362642143519846419i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );

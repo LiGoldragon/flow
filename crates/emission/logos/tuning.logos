@@ -91,10 +91,7 @@ Library
   After.Keys
   Attach.⟦ Argument ⟧
   Pause.Integer
-  ; How many of a session's events are looked at again, once it rests: enough for
-  ; a turn in which no model was asked.
-  LookedBack.Integer
-  Way.[ Pane.{ Interrupting Before After } Gateway.{ Attach CallTimeout Pause LookedBack } ]
+  Way.[ Pane.{ Interrupting Before After } Gateway.{ Attach CallTimeout Pause } ]
   Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Way }
 
   ; The Root is where a flow works, where its permaflow names none.

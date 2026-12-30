@@ -86,6 +86,8 @@ class Model(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])) or b"{}")
         if "count_tokens" in self.path:
             return self.answer(200, {"input_tokens": 10})
+        if str(body.get("model")).startswith("of-flow/"):
+            return self.answer(404, {"error": {"message": f"The model `{body['model']}` does not exist", "type": "invalid_request_error", "code": "model_not_found"}})
         turn = Turn(body)
         if turn.tools and turn.flow:
             with LOCK:

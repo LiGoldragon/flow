@@ -226,6 +226,10 @@ impl signal_flow::Answering for Asked {
         Ok(self.flows.row(By::Address(address))?)
     }
 
+    fn read_permaflow(&self, id: &PermaflowId) -> Result<Permaflow, Output> {
+        Ok(self.flows.row(By::Permaflow(id))?)
+    }
+
     fn metaflows(&self) -> Result<Vec<Address>, Output> {
         let rows = self.flows.rows().into_iter();
         let addresses = rows.filter_map(|row| row.permaflow.address_option);

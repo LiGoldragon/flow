@@ -6,7 +6,9 @@ says nothing. So a request of a flow that cannot be given the flow's prompt is
 emptied here, and fails; and Flow asks, before each prompt, whether it takes.
 Where a plugin fails as it is loaded, Hermes goes on without it. So the hooks,
 which it runs all the same, find Flow by what is set here last, and forbid the
-turn where it is not."""
+turn where it is not. And a request can pass by a plugin that is being loaded,
+or was unloaded since: so each model has a name in the settings that no provider
+knows, and only here is it given the true one."""
 
 import itertools
 import json
@@ -65,6 +67,7 @@ class Flow:
     def __init__(self, ctx):
         self.directory = pathlib.Path(ctx.get_config("directory"))
         self.tool = ctx.get_config("tool")
+        self.mark = ctx.get_config("mark")
 
     def own(self, session, end):
         """A file of this session's flow: its FlowId is the identifier's beginning."""
@@ -74,13 +77,14 @@ class Flow:
         return session.removeprefix("local-")[:6]
 
     def gives(self, request, session_id="", api_mode="", **_):
-        """The request with the flow's prompt; one with nothing in it leaves Hermes's own."""
+        """The request to the true model, with the flow's prompt; one with nothing in it leaves Hermes's own."""
         try:
             file = self.own(session_id, "md")
+            request = request | {"model": request["model"].removeprefix(self.mark)}
             if not file.exists() and (in_delegated_child() or (session_client() or {}).get("name") != "flow"):
-                return None
+                return {"request": request}
             prompt = file.read_text()
-            return {"request": request | KINDS[api_mode](request, prompt)} if prompt else None
+            return {"request": request | KINDS[api_mode](request, prompt) if prompt else request}
         except Exception:
             return {"request": {}}
 
@@ -89,10 +93,13 @@ class Flow:
         file = self.own(session_id, "md")
         if not file.exists():
             return False
-        prompt = file.read_text()
+        prompt, model = file.read_text(), {"model": params["model"]}
         for kind, requests in REQUESTS.items():
             for request in requests if prompt else []:
-                tried = json.dumps(apply_llm_request_middleware(request, session_id=session_id, api_mode=kind).payload)
+                tried = apply_llm_request_middleware(request | model, session_id=session_id, api_mode=kind).payload
+                if tried.get("model") == params["model"]:
+                    raise RuntimeError(f"a provider may know {params['model']}, so a request could pass Flow by: the settings are to name it with {self.mark} before it")
+                tried = json.dumps(tried)
                 if json.dumps(prompt) not in tried or OWN in tried:
                     raise RuntimeError(f"the flow's prompt does not take the place of Hermes's in a request of {kind}")
         return True

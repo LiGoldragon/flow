@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 
 use flow_emission::tuning::Tuning;
-use flow_emission::{Emission, FLOW_ID};
+use flow_emission::{Beginning, Emission, FLOW_ID};
 use rustix::net::sockopt::socket_peercred;
 use signal_flow::{Call, FlowId, Input, Output};
 use translator::{Translating, Worded};
@@ -28,7 +28,8 @@ trait Calling {
     /// The flow this comes from, as its environment names it.
     fn flow(&self) -> Option<FlowId>;
 
-    /// Carries an input, with the flow it is from.
+    /// Carries an input, with the flow it is from. A harness that many flows
+    /// are in has one environment for all: its hook names the session.
     fn call(self) -> io::Result<()>;
 }
 
@@ -47,12 +48,18 @@ impl Calling for UnixStream {
         let mut text = String::new();
         self.read_to_string(&mut text)?;
         let answer = match Input::read(&text) {
-            Ok(input) => NEXUS
-                .ask::<Output>(&Call {
+            Ok(input) => {
+                let session = match &input {
+                    Input::Report(report) => Some(report.session_id.flow()),
+                    _ => None,
+                };
+                let flow_id_option = flow_id_option.or(session);
+                let answer = NEXUS.ask::<Output>(&Call {
                     flow_id_option,
                     input,
-                })
-                .map_or_else(|unobserved| unobserved.word(), |output| output.word()),
+                });
+                answer.map_or_else(|unobserved| unobserved.word(), |output| output.word())
+            }
             Err(error) => error.word(),
         };
         self.write_all(answer.as_bytes())

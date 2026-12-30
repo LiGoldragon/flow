@@ -30,7 +30,7 @@ pub trait Launching {
     /// Closes the running flow, and records it as ended.
     fn end(&self, row: &Permaflow) -> Result<FlowId, Refusal>;
 
-    /// Closes a flow's pane.
+    /// Closes a flow's harness.
     fn shut(&self, flow: &Current) -> Result<(), Refusal>;
 }
 
@@ -65,10 +65,7 @@ impl Launching for Flows {
     }
 
     fn shut(&self, flow: &Current) -> Result<(), Refusal> {
-        let closed = self.emit(Emission::Close(Close {
-            pane_id: flow.pane_id.clone(),
-            flow_id: flow.flow_id.clone(),
-        }))?;
+        let closed = self.emit(Emission::Close(Close(self.seat(flow)?)))?;
         self.heard().remove(&flow.flow_id);
         match closed {
             Outcome::Closing(closed) => closed.map(drop),
@@ -126,7 +123,7 @@ impl Opening for Flows {
                 let before = before.chain(after.map(AfterHandover).map(Part::AfterHandover));
                 let parts = before.chain(told).collect();
                 match self.give(&next, || Ok((parts, Reaching::Sending)))? {
-                    Put::Submitted => Ok(pending),
+                    Put::Submitted | Put::Received => Ok(pending),
                     Put::Blocked | Put::Gone => Err(Refusal::Unbegun),
                 }
             });

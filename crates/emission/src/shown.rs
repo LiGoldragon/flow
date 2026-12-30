@@ -1,25 +1,35 @@
-//! A part of a prompt, as a flow reads it.
+//! A prompt, as a flow reads it.
 
 use datom_codec::{Budget, Composing, Datom, Datomizable, Error, Path};
 use signal_flow::{Delivered, Handover, Refusal, Text};
+use translator::Worded;
 
-use crate::Part;
-use crate::emit::Making;
+use crate::{Part, Prompt};
 
 /// What is delivered by its own name, and any other part under the name of its
 /// type.
 pub struct Shown(pub Part);
 
-impl Making for Part {
-    type Made = Shown;
+pub trait Showing {
+    fn text(&self) -> Result<String, Refusal>;
+}
 
-    fn make(&self) -> Result<Shown, Refusal> {
+impl Showing for Part {
+    fn text(&self) -> Result<String, Refusal> {
         let Self::Handover(Handover::Path(path)) = self else {
-            return Ok(Shown(self.clone()));
+            return Ok(Shown(self.clone()).word());
         };
         std::fs::read_to_string(&path.0)
-            .map(|text| Shown(Self::Handover(Handover::Text(Text(text)))))
+            .map(|text| Shown(Self::Handover(Handover::Text(Text(text)))).word())
             .map_err(|_| Refusal::NoHandoverFile(path.clone()))
+    }
+}
+
+impl Showing for Prompt {
+    fn text(&self) -> Result<String, Refusal> {
+        let parts = self.part_vector.iter().map(Part::text);
+        let parts: Vec<String> = parts.collect::<Result<_, Refusal>>()?;
+        Ok(parts.join("\n\n"))
     }
 }
 

@@ -1,4 +1,4 @@
-"""The runs: python3 runs.py <run> <Claude, Codex or OpenCode>. Each is some time in the
+"""The runs: python3 runs.py <run> <Claude, Codex, OpenCode or Hermes>. Each is some time in the
 life of a thread that is written to, by another and by the living."""
 
 import os
@@ -101,7 +101,7 @@ def day(place, system, code):
     assert later in code.row[8], code.row[8]
     system.send(code, "Notice.«ninth: welcome.»")
     code.takes("ninth:")
-    assert len(place.panes()) == 3, place.panes()
+    assert len(place.panes()) == 3 - (code.model == "Sol"), place.panes()
 
 
 def ends(place, system, code):
@@ -178,11 +178,35 @@ def ends(place, system, code):
     code.follows(second)
     code.takes("eleventh:")
     code.takes("tenth:")
+    if code.model == "Sol":
+        untaken(place, system, code)
+
+
+def untaken(place, system, code):
+    """Hermes begins no flow where its own prompt would stand, and Flow says so."""
+    say("a gateway where the flow's prompt does not take")
+    third = code.id
+    place.until(lambda: third in code.contexts(), 20, "it has begun")
+    place.hermes("elsewhere")
+    asked = len(place.requests())
+    said = place.flow(f"RefreshWith.{{ {code.address} None }}")
+    assert "Untaken." in said, said
+    say(said)
+    system.send(code, "Notice.«twelfth: it waits.»")
+    time.sleep(5)
+    assert code.id == third and "twelfth:" in code.row[7], code.row
+    assert len(place.requests()) == asked, place.requests()[asked:]
+    place.hermes()
+    system.send(code, "Notice.«thirteenth: mended.»")
+    code.takes("twelfth:")
+    code.takes("thirteenth:")
 
 
 def menu(place, system, code):
     """The living has a menu open, at rest and in a turn, or his own editor,
     or his window shows something else, while it is written to."""
+    if code.model == "Sol":
+        return beside(place, system, code)
     menus = {"Haiku": ["/config", "/status", "/model"], "Luna": ["/model", "/status"], "Terra": ["/models", "/status"]}
     for at, command in enumerate(menus[code.model]):
         say(command)
@@ -230,6 +254,36 @@ def menu(place, system, code):
         code.rests()
 
 
+def beside(place, system, code):
+    """What he has open in his window holds back nothing that comes by the
+    gateway, and none of it is touched."""
+    for at, command in enumerate(["/model", "half a line of his"]):
+        say(command)
+        code.types(command, enter=command[0] == "/")
+        time.sleep(3)
+        system.send(code, f"Order.«beside {at}: WORK:3 dig.»")
+        code.takes(f"beside {at}:", 5)
+        code.works()
+        system.send(code, f"Notice.«waits {at}: for nobody.»")
+        code.takes(f"waits {at}:", 10)
+        code.rests()
+        stands = "q close" if command[0] == "/" else command
+        assert stands in place.screen(code.pane), place.screen(code.pane)
+        while "q close" in place.screen(code.pane):
+            code.keys("esc")
+            time.sleep(1)
+    say("he writes his line in his own editor")
+    code.keys("ctrl+g")
+    time.sleep(2)
+    system.send(code, "Order.«between: him.»", "Interrupt")
+    code.takes("between:", 5)
+    time.sleep(12)
+    say(place.screen(code.pane)[-900:])
+    code.keys("enter")
+    code.takes("edited:")
+    code.rests()
+
+
 def amid(place, system, code, word):
     """An Order comes in a turn that holds nothing, and its handover then."""
     first = code.id
@@ -242,6 +296,28 @@ def amid(place, system, code, word):
     code.follows(first)
     place.until(lambda: code.told(word), 20, "it is told what the one before may not have read as it wrote")
     code.rests()
+
+
+def held(place, system, code):
+    """What is for a flow alone, and waits for a menu, goes back as it ends."""
+    say("a menu open, and the refresh after it: what is for this one alone goes back")
+    before = code.id
+    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
+    code.types("/models" if code.model == "Terra" else "/model")
+    time.sleep(3)
+    asked = time.time()
+    back = place.flow(f"SendFlow.{{ {before} Task.{{ 1 «back: paint it.» }} }}", system)
+    assert back.startswith("SentToFlow."), back
+    place.until(lambda: place.flow(f"Refresh.{code.address}") == f"RefreshDue.{before}", 20, "it waits for the menu")
+    while code.id == before and code.asks():
+        code.keys("esc")
+        time.sleep(1)
+    code.follows(before)
+    system.takes(f"Refused.{{ {back[-4:]} UnknownFlow.{before} }}")
+    system.send(code, "Notice.«welcome: to the next.»")
+    code.takes("welcome:")
+    code.rests()
+    return asked
 
 
 def typed(place, system, code):
@@ -272,7 +348,7 @@ def typed(place, system, code):
     asked = system.send(code, "Question.«gate: SHELL:9 which one?»")
     system.takes(f"{asked} «answered by {code.id}»")
     amid(place, system, code, "wall:")
-    ends = {"Haiku": "<task-notification>", "Terra": "<background-result"}
+    ends = {"Haiku": "<task-notification>", "Terra": "<background-result", "Sol": "[IMPORTANT: Background process"}
     if code.model in ends:
         say("and in one that began as a command in the background ended")
         system.send(code, "Order.«roof: BACK:6 build it.»")
@@ -281,23 +357,7 @@ def typed(place, system, code):
         place.until(lambda: code.id in code.given(ends[code.model]), 30, "it is told of the end")
         amid(place, system, code, "door:")
 
-    say("a menu open, and the refresh after it: what is for this one alone goes back")
-    before = code.id
-    place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)
-    code.types("/models" if code.model == "Terra" else "/model")
-    time.sleep(3)
-    asked = time.time()
-    back = place.flow(f"SendFlow.{{ {before} Task.{{ 1 «back: paint it.» }} }}", system)
-    assert back.startswith("SentToFlow."), back
-    place.until(lambda: place.flow(f"Refresh.{code.address}") == f"RefreshDue.{before}", 20, "it waits for the menu")
-    while code.id == before and code.asks():
-        code.keys("esc")
-        time.sleep(1)
-    code.follows(before)
-    system.takes(f"Refused.{{ {back[-4:]} UnknownFlow.{before} }}")
-    system.send(code, "Notice.«welcome: to the next.»")
-    code.takes("welcome:")
-    code.rests()
+    asked = 0 if code.model == "Sol" else held(place, system, code)
 
     say("for the old one alone, as the next one starts, and as both are there")
     before = code.id
@@ -338,7 +398,7 @@ def typed(place, system, code):
     said = place.flow(f"SendFlow.{{ {before} Notice.«fifth: it runs on.» }}", system)
     assert said.startswith("SentToFlow."), said
     code.takes("fifth:")
-    assert code.id == before and len(place.panes()) == 2, place.panes()
+    assert code.id == before and len(place.panes()) == 2 - (code.model == "Sol"), place.panes()
     say("no handover kept, where it was asked for")
     system.send(code, "Order.«SILENT SIZE:150000 read it all.»")
     system.takes("RefreshFailed.", 60)
@@ -421,7 +481,7 @@ def storm(place, system, code):
         else:
             assert flow in there or not there or cut(at, word), (word, flow, said, there)
     say(len(alone), "to one flow alone:", refused, "refused,", back, "came back")
-    place.until(lambda: len(place.panes()) == 4, 60, "one pane to each")
+    place.until(lambda: len(place.panes()) == 4 - (code.model == "Sol"), 60, "one pane to each")
 
 
 if __name__ == "__main__":
@@ -429,7 +489,9 @@ if __name__ == "__main__":
     place = Place()
     say(run.__name__, kind, place.root, "-", run.__doc__)
     system = Thread(place, "{ Direction System }", "Haiku")
-    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna", "OpenCode": "Terra"}[kind])
+    if kind == "Hermes":
+        place.hermes()
+    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna", "OpenCode": "Terra", "Hermes": "Sol"}[kind])
     try:
         run(place, system, code)
     except Exception:

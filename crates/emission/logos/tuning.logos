@@ -43,9 +43,15 @@ Library
   ; A harness: the words that open a new conversation and those that open one
   ; again, those after either that carry what differs from flow to flow, what
   ; every launch has, and what each feature a permaflow may name adds to it.
-  ; Then its keys: those that interrupt it, those before every message, which
-  ; set aside what the living has half typed, and those after it, which bring
-  ; that back.
+  ; Then the way it is reached.
+  ;
+  ; In its pane in Herdr, that is by keys: those that interrupt it, those before
+  ; every message, which set aside what the living has half typed, and those
+  ; after it, which bring that back. By a gateway of its own, it is by a program
+  ; that attaches to that one, the milliseconds a call to it may take, and those
+  ; until one that is not there is tried again. Then there is no pane, and of all
+  ; that is said of a launch only Parameters are told: members of the request
+  ; that creates its session, as a JSON object.
   ;
   ; A harness is told a thing by a flag, or by a variable of its pane. A Word is
   ; that, then a prefix and the value as one text. Left out are an effort that
@@ -73,7 +79,8 @@ Library
     List.{ FlagName ⟦ Argument ⟧ }
     Environment.{ VariableName VariableValue }
     Json.{ Carrier PropertyName Held }
-    Toml.{ FlagName PropertyName Held } ]
+    Toml.{ FlagName PropertyName Held }
+    Parameters.JsonText ]
   Feature.{ FeatureName ⟦ Effect ⟧ }
   Key.String
   Keys.⟦ Key ⟧
@@ -82,7 +89,10 @@ Library
   Interrupting.Keys
   Before.Keys
   After.Keys
-  Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Interrupting Before After }
+  Attach.⟦ Argument ⟧
+  Pause.Integer
+  Way.[ Pane.{ Interrupting Before After } Gateway.{ Attach CallTimeout Pause } ]
+  Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Way }
 
   ; The Root is where a flow works, where its permaflow names none.
   Tuning.{

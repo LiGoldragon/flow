@@ -1,0 +1,46 @@
+# The home of the gateway that Flow's threads in Hermes are in: their prompt
+# and their tool by Flow's plugin, what they tell by the hooks.
+model:
+  provider: custom
+  base_url: http://127.0.0.1:PORT/v1
+  api_key: played
+  default: model
+  context_length: 200000
+plugins:
+  enabled: [flow]
+  entries:
+    flow:
+      settings:
+        directory: PLACE/flows
+        tool: [flow-mcp, TOOL]
+hooks_auto_accept: true
+hooks:
+  pre_llm_call:
+    - command: >-
+        env FLOW_SOCKET=PLACE/place/translator flow-hook 'Prompted.{ [ «[IMPORTANT: Background process » ] [] }'
+  on_session_end:
+    - command: env FLOW_SOCKET=PLACE/place/translator flow-hook Stopped
+
+# A thread's conversation is its own: Hermes puts nothing in it, makes it no
+# shorter, asks its model nothing beside it, and does not end it.
+agent:
+  auto_recovery_cycles: 0
+auxiliary:
+  background_review:
+    enabled: false
+  title_generation:
+    enabled: false
+compression:
+  enabled: false
+curator:
+  enabled: false
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+sessions:
+  orphan_end_grace_s: 0
+skills:
+  creation_nudge_interval: 0
+tools:
+  tool_search:
+    enabled: "off"

@@ -40,6 +40,18 @@ pub struct Opened {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Seat {
+    pub target: signal_curriculum_nexus::Target,
+    pub flow_id: signal_flow::FlowId,
+    pub session_id: signal_flow::SessionId,
+    pub pane_id: signal_flow::PaneId,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct AfterHandover(pub alloc::vec::Vec<signal_flow::Delivered>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -76,8 +88,7 @@ pub enum Reaching {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Prompt {
-    pub flow_id: signal_flow::FlowId,
-    pub target: signal_curriculum_nexus::Target,
+    pub seat: Seat,
     pub reaching: Reaching,
     pub part_vector: alloc::vec::Vec<Part>,
 }
@@ -89,6 +100,7 @@ pub struct Prompt {
 )]
 pub enum Put {
     Submitted,
+    Received,
     Blocked,
     Gone,
 }
@@ -98,7 +110,7 @@ pub enum Put {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Rest(pub signal_flow::FlowId);
+pub struct Rest(pub Seat);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -107,6 +119,7 @@ pub struct Rest(pub signal_flow::FlowId);
 )]
 pub enum Still {
     Resting,
+    Sized(signal_flow::Tokens),
     Gone,
 }
 #[rustfmt::skip]
@@ -115,10 +128,7 @@ pub enum Still {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Close {
-    pub pane_id: signal_flow::PaneId,
-    pub flow_id: signal_flow::FlowId,
-}
+pub struct Close(pub Seat);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(

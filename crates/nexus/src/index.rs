@@ -10,7 +10,7 @@ use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
     Address, Configuration, Edit, Effort, Features, FlowId, Model, Modules, Next, Pending,
-    Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Waiting,
+    Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Tokens, Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
@@ -290,6 +290,9 @@ impl Tabling for [Row] {
 /// What the settings hold for a model.
 pub trait Chosen {
     fn chosen(&self, model: &Model) -> Result<&ModelRecord, Refusal>;
+
+    /// Whether a flow of this size is to be asked for its handover.
+    fn large(&self, size: &Tokens, model: &Model) -> bool;
 }
 
 impl Chosen for Settings {
@@ -298,6 +301,12 @@ impl Chosen for Settings {
             .iter()
             .find(|record| record.model == *model)
             .ok_or_else(|| Refusal::UnknownModel(model.clone()))
+    }
+
+    fn large(&self, size: &Tokens, model: &Model) -> bool {
+        let ahead = size.0.saturating_add(self.ahead.0.0);
+        let chosen = self.chosen(model);
+        chosen.is_ok_and(|chosen| ahead >= chosen.refresh_size.0.0)
     }
 }
 

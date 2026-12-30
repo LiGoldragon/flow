@@ -1,5 +1,5 @@
 //! What reaches a flow: what was sent to it is put in its harness, and is
-//! its own once the harness's hook says so.
+//! its own once the harness, or its hook, says so.
 //!
 //! What there is to do for a permaflow is read from its row, whoever asks and
 //! whenever: it is tended when something is sent to it, when its harness
@@ -9,11 +9,13 @@ use std::sync::mpsc::channel;
 use std::thread::spawn;
 use std::time::{Duration, Instant};
 
-use flow_emission::{Emission, Note, Outcome, Part, Prompt, Put, Reaching, Rest, Still, Undone};
+use flow_emission::{
+    Emission, Note, Outcome, Part, Prompt, Put, Reaching, Rest, Seat, Still, Undone,
+};
 use nexus::Unobserved;
 use signal_flow::{
-    Current, Delivered, Event, FlowId, Message, Model, Next, Permaflow, PermaflowId,
-    RefreshFailed_Data, Refreshing, Refusal, Report_Data, RequestId, Tokens,
+    Current, Delivered, Event, FlowId, Message, Next, Permaflow, PermaflowId, RefreshFailed_Data,
+    Refreshing, Refusal, Report_Data, RequestId, Whose,
 };
 use translator_contract::{Dialing, TRANSLATOR};
 
@@ -121,11 +123,6 @@ impl Delivering for Flows {
 
     fn report(&self, flow: &FlowId, report: Report_Data) -> Result<(), Refusal> {
         let settings = self.settings();
-        let large = |tokens: Tokens, model: &Model| {
-            let ahead = tokens.0.saturating_add(settings.ahead.0.0);
-            let chosen = settings.chosen(model);
-            chosen.is_ok_and(|chosen| ahead >= chosen.refresh_size.0.0)
-        };
         let (id, runs) = {
             let mut all = self.heard();
             let heard = all.entry(flow.clone()).or_default();
@@ -149,7 +146,7 @@ impl Delivering for Flows {
                         }
                     }
                     Event::Stopped(tokens) => {
-                        row.sized(flow, |model| large(tokens, model), new);
+                        row.sized(flow, |model| settings.large(&tokens, model), new);
                         let these = |letter: &Delivered| heard.stopped.contains(letter.id());
                         row.over(flow, these, &heard.covered);
                         heard.stopped = ids(row);
@@ -187,6 +184,9 @@ pub trait Tending {
         flow: &Current,
         parts: impl FnOnce() -> Result<(Vec<Part>, Reaching), Refusal>,
     ) -> Result<Put, Refusal>;
+
+    /// Where this flow is.
+    fn seat(&self, flow: &Current) -> Result<Seat, Refusal>;
 
     fn in_turn(&self, flow: &FlowId) -> bool;
 
@@ -229,8 +229,7 @@ impl Tending for Flows {
         flow: &Current,
         parts: impl FnOnce() -> Result<(Vec<Part>, Reaching), Refusal>,
     ) -> Result<Put, Refusal> {
-        let settings = self.settings();
-        let target = settings.chosen(&flow.model)?.target.clone();
+        let (settings, seat) = (self.settings(), self.seat(flow)?);
         let (giver, told) = channel();
         let giving = |giver| {
             let mut heard = self.heard();
@@ -239,16 +238,16 @@ impl Tending for Flows {
         giving(Some(giver));
         let put = parts().and_then(|(parts, by)| {
             let delivered = |part: &Part| match part {
-                Part::Delivered(letter) => Some(letter.id().clone()),
+                Part::Delivered(letter) => Some(letter.clone()),
                 _ => None,
             };
-            let mut left: Vec<RequestId> = parts.iter().filter_map(delivered).collect();
+            let given: Vec<Delivered> = parts.iter().filter_map(delivered).collect();
+            let mut left: Vec<RequestId> = given.iter().map(|given| given.id().clone()).collect();
             if parts.is_empty() {
                 return Ok(Put::Submitted);
             }
             let prompt = Emission::Prompt(Prompt {
-                flow_id: flow.flow_id.clone(),
-                target,
+                seat,
                 reaching: by,
                 part_vector: parts,
             });
@@ -256,9 +255,16 @@ impl Tending for Flows {
                 return Err(Refusal::Unobserved(Unobserved::Unanswered));
             };
             let put = put?;
+            if put == Put::Received {
+                let received = Report_Data {
+                    session_id: flow.session_id.clone(),
+                    event: Event::Prompted(Whose::Given(given)),
+                };
+                self.report(&flow.flow_id, received)?;
+            }
             let wait = Duration::from_millis(settings.beginning.0.unsigned_abs());
             let end = Instant::now() + wait;
-            let mut has = put != Put::Submitted;
+            let mut has = matches!(put, Put::Blocked | Put::Gone);
             while !has {
                 let wait = end.saturating_duration_since(Instant::now());
                 let ids = told.recv_timeout(wait).map_err(|_| Refusal::Unbegun)?;
@@ -269,6 +275,15 @@ impl Tending for Flows {
         });
         giving(None);
         put
+    }
+
+    fn seat(&self, flow: &Current) -> Result<Seat, Refusal> {
+        Ok(Seat {
+            target: self.settings().chosen(&flow.model)?.target.clone(),
+            flow_id: flow.flow_id.clone(),
+            session_id: flow.session_id.clone(),
+            pane_id: flow.pane_id.clone(),
+        })
     }
 
     fn in_turn(&self, flow: &FlowId) -> bool {
@@ -347,8 +362,8 @@ impl Caring for Flows {
                 Ok((letters.into_iter().map(Part::Delivered).collect(), by))
             })?;
             match put {
-                Put::Submitted if by == Reaching::Interrupting => {}
-                Put::Submitted => return Ok(()),
+                Put::Submitted | Put::Received if by == Reaching::Interrupting => {}
+                Put::Submitted | Put::Received => return Ok(()),
                 Put::Blocked => {
                     self.watch(id, &flow.flow_id);
                     return Ok(());
@@ -363,9 +378,14 @@ impl Caring for Flows {
     }
 
     fn ended(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal> {
+        let settings = self.settings();
         loop {
             let seen = self.heard().get(flow).map(|heard| heard.prompts);
-            let still = self.emit(Emission::Rest(Rest(flow.clone())));
+            let still = self.row(By::Permaflow(id)).and_then(|mut row| {
+                let there = row.flow(flow);
+                let there = there.ok_or_else(|| Refusal::UnknownFlow(flow.clone()))?;
+                self.emit(Emission::Rest(Rest(self.seat(there)?)))
+            });
             let mut heard = self.heard();
             let Some(heard) = heard.get_mut(flow) else {
                 return Ok(false);
@@ -373,10 +393,18 @@ impl Caring for Flows {
             if Some(heard.prompts) == seen || still.is_err() {
                 heard.watched = false;
                 return match still? {
-                    Outcome::Resting(Ok(Still::Resting)) => {
-                        self.alter(id, |row| row.rested(flow, &heard.covered))
+                    Outcome::Resting(Ok(Still::Gone)) => Ok(false),
+                    Outcome::Resting(still) => {
+                        let still = still?;
+                        self.change(|rows| {
+                            let (new, place) = (rows.request_id(), rows.place(By::Permaflow(id))?);
+                            let row = &mut rows[place].permaflow;
+                            if let Still::Sized(size) = &still {
+                                row.sized(flow, |model| settings.large(size, model), new);
+                            }
+                            Ok(row.rested(flow, &heard.covered))
+                        })
                     }
-                    Outcome::Resting(still) => still.map(|_| false),
                     _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
                 };
             }

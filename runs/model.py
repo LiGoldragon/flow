@@ -1,11 +1,11 @@
-"""The model of the runs, played for the true Claude, Codex and
-OpenCode: python3 model.py <port> <log>.
+"""The model of the runs, played for the true Claude, Codex, OpenCode and
+Hermes: python3 model.py <port> <log>.
 
 It is a thread that does what is sent it: it answers each Question and each
 Task, and gives its handover when it is due. Words in what it is told say how:
 WORK:5 works for so many seconds first, LATER leaves what is asked open,
-THINK:5 says nothing for so long, SHELL:5 has a command run, BACK:5 has Claude
-or OpenCode run one in the background, and work for a time once it has ended, SILENT gives
+THINK:5 says nothing for so long, SHELL:5 has a command run, BACK:5 has any but
+Codex run one in the background, and work for a time once it has ended, SILENT gives
 no handover, WRITES:20 takes so long to, FAIL is a fault of the model,
 SIZE:150000 is how much it says it has read. What it was given stands in the log, a mark before each prompt."""
 
@@ -29,8 +29,7 @@ class Turn:
     """One request, of any of them: all it was told, and what is new."""
 
     def __init__(self, body):
-        self.claude = "messages" in body
-        items = body["messages"] if self.claude else body.get("input") or []
+        items = body.get("messages") or body.get("input") or []
         own = lambda item: item.get("role") == "assistant" or "call" == item.get("type", "")[-4:]
         last = max((at for at, item in enumerate(items) if own(item)), default=-1)
         told = lambda items: [texts(item["content"]) for item in items if item.get("role") == "user"]
@@ -51,7 +50,7 @@ class Turn:
     def calls(self):
         """The requests it makes of Flow."""
         calls = []
-        for kind, asker, at, text in re.findall(r"(?:^|\n\n|\}|\[ ?)(Question|Task)\.\{ (\{ \w+ \w+ \}) (\w{4}) (?:\d+ )?([^«]*«.*?»)", self.new, re.S):
+        for kind, asker, at, text in re.findall(r"(?:^|\n|\}|\[ ?)(Question|Task)\.\{ (\{ \w+ \w+ \}) (\w{4}) (?:\d+ )?([^«]*«.*?»)", self.new, re.S):
             if "LATER" not in text:
                 answer = "Result" if kind == "Question" else "Done"
                 calls.append(f"Send.{{ {asker} {answer}.{{ {at} «answered by {self.flow}» }} }}")
@@ -94,7 +93,7 @@ class Model(BaseHTTPRequestHandler):
         time.sleep(turn.number("WRITES", 0, turn.all) if turn.asked else 0.3)
         if "FAIL" in turn.new:
             return self.answer(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "played fault"}})
-        if turn.claude and not body.get("stream"):
+        if "messages" in self.path and not body.get("stream"):
             said = {"id": "m", "type": "message", "role": "assistant", "model": body["model"], "stop_reason": "end_turn"}
             return self.answer(200, said | {"content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 1, "output_tokens": 1}})
         self.send_response(200)
@@ -102,15 +101,41 @@ class Model(BaseHTTPRequestHandler):
         self.send_header("transfer-encoding", "chunked")
         self.end_headers()
         try:
-            (self.as_claude if turn.claude else self.as_codex)(turn, body)
+            kinds = {"messages": self.as_claude, "completions": self.as_hermes, "responses": self.as_codex}
+            next(kind for path, kind in kinds.items() if path in self.path)(turn, body)
             self.wfile.write(b"0\r\n\r\n")
         except OSError:
             pass  # it was cut
 
     def event(self, name, **data):
-        event = f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n".encode()
+        self.sends(f"event: {name}\ndata: {json.dumps({'type': name} | data)}\n\n")
+
+    def sends(self, event):
+        event = event.encode()
         self.wfile.write(f"{len(event):x}\r\n".encode() + event + b"\r\n")
         self.wfile.flush()
+
+    def as_hermes(self, turn, body):
+        this = {"id": f"c{time.time_ns()}", "object": "chat.completion.chunk", "created": int(time.time()), "model": body["model"]}
+        chunk = lambda choices, **more: self.sends(f"data: {json.dumps(this | {'choices': choices} | more)}\n\n")
+        says = lambda delta, why=None: chunk([{"index": 0, "delta": delta, "finish_reason": why}])
+        says({"role": "assistant", "content": ""})
+        time.sleep(turn.number("THINK", 0))
+        for second in range(turn.number("WORK", 0) + 1):
+            time.sleep(1 if second else 0)
+            says({"content": f"{second} "})
+        calls = [("flow", {"request": request}) for request in turn.calls()]
+        if shell := turn.number("SHELL", 0):
+            calls.append(("terminal", {"command": f"sleep {shell}", "timeout": 60}))
+        if back := turn.number("BACK", 0):
+            calls.append(("terminal", {"command": f"sleep {back} # WORK:9 waits", "background": True, "notify_on_complete": True}))
+        for at, (name, given) in enumerate(calls):
+            call = {"index": at, "id": f"call{at}{time.time_ns()}", "type": "function"}
+            says({"tool_calls": [call | {"function": {"name": name, "arguments": json.dumps(given)}}]})
+        says({}, "tool_calls" if calls else "stop")
+        size = turn.number("SIZE", 10, turn.all)
+        chunk([], usage={"prompt_tokens": size, "completion_tokens": 1, "total_tokens": size + 1})
+        self.sends("data: [DONE]\n\n")
 
     def as_claude(self, turn, body):
         size = turn.number("SIZE", 10, turn.all)

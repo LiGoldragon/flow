@@ -1,6 +1,6 @@
-//! The emissions made on Herdr, each a request on the socket of its session.
-//! The words here are Herdr's own: its methods, their parameters, and what it
-//! answers.
+//! The way into a harness by its pane in Herdr, each step a request on the
+//! socket of its session. The words here are Herdr's own: its methods, their
+//! parameters, and what it answers.
 
 use std::fs::read_link;
 use std::io::{BufRead, BufReader, Write};
@@ -12,12 +12,12 @@ use serde_json::{Value, from_str, json};
 use signal_flow::{FlowId, PaneId, Refusal, SessionId};
 use translator::Worded;
 
-use crate::emit::Making;
+use crate::emit::Harnessing;
+use crate::gateway::Beginning;
 use crate::harness::Starting;
 use crate::link::Linking;
-use crate::tuned::Declared;
-use crate::tuning::{Herdr, Key, Keys, Tuning};
-use crate::{Close, Open, Opened, Prompt, Put, Reaching, Rest, Still};
+use crate::tuning::{Herdr, Key, Keys, Pane_Data, Tuning};
+use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
 /// What it says of a harness the living is asked something in, or has a menu
 /// open in.
@@ -27,38 +27,42 @@ const BLOCKED: &str = "agent_blocked";
 /// in his own editor. No key is pressed there.
 const LENT: &str = "pane_lent";
 
-/// The pane's shell shows its prompt before the harness is started: a line
-/// typed before that is cut at 4,095 characters.
-impl Making for Open {
-    type Made = Opened;
+/// A harness reached in its pane, by these keys.
+pub struct Paned<'tuning> {
+    pub tuning: &'tuning Tuning,
+    pub keys: &'tuning Pane_Data,
+}
 
-    fn make(&self) -> Result<Opened, Refusal> {
-        let tuning = Tuning::held()?;
+impl Harnessing for Paned<'_> {
+    /// The pane's shell shows its prompt before the harness is started: a line
+    /// typed before that is cut at 4,095 characters.
+    fn open(&self, open: &Open) -> Result<Opened, Refusal> {
+        let tuning = self.tuning;
         let herdr = &tuning.herdr;
-        let (flow, session) = match &self.current_option {
+        let (flow, session) = match &open.current_option {
             Some(current) => (current.flow_id.clone(), current.session_id.clone()),
             None => {
                 let session = SessionId::drawn();
-                (FlowId(session.0[..6].to_owned()), session)
+                (session.flow(), session)
             }
         };
-        let start = self.start(&tuning, &flow, &session)?;
-        if let Some(current) = &self.current_option {
+        let start = open.start(tuning, &flow, &session)?;
+        if let Some(current) = &open.current_option {
             herdr.close(&current.pane_id)?;
             tuning.directory.clear(&flow);
         }
         tuning
             .directory
-            .keep(&flow, &self.system_text)
+            .keep(&flow, &open.system_text)
             .map_err(|error| Refusal::Unmade(error.to_string()))?;
         let workspace = json!({
-            "cwd": self.root_option.as_ref().unwrap_or(&tuning.root).0,
-            "label": self.address.word(),
+            "cwd": open.root_option.as_ref().unwrap_or(&tuning.root).0,
+            "label": open.address.word(),
             "env": start.variables,
         });
         let agent = json!({
             "name": flow.agent(),
-            "kind": self.target.word().to_lowercase(),
+            "kind": open.target.word().to_lowercase(),
             "args": start.arguments,
         });
         let pane_id = herdr
@@ -70,23 +74,17 @@ impl Making for Open {
             pane_id,
         })
     }
-}
 
-impl Making for Prompt {
-    type Made = Put;
-
-    fn make(&self) -> Result<Put, Refusal> {
-        let tuning = Tuning::held()?;
-        let (herdr, harness) = (&tuning.herdr, tuning.harness(&self.target)?);
-        let parts = self.part_vector.iter().map(|part| Ok(part.make()?.word()));
-        let parts: Vec<String> = parts.collect::<Result<_, Refusal>>()?;
-        let text = json!({ "target": self.flow_id.agent(), "text": parts.join("\n\n") });
+    fn prompt(&self, prompt: &Prompt, text: String) -> Result<Put, Refusal> {
+        let (herdr, flow) = (&self.tuning.herdr, &prompt.seat.flow_id);
+        let text = json!({ "target": flow.agent(), "text": text });
         let (free, press) = (
-            || herdr.free(&self.flow_id),
-            |keys: &Keys| herdr.press(&self.flow_id, &keys.0),
+            || herdr.free(flow),
+            |keys: &Keys| herdr.press(flow, &keys.0),
         );
-        let [cut, before, after] = [&harness.interrupting.0, &harness.before.0, &harness.after.0];
-        let ready = match (&self.reaching, free()) {
+        let keys = self.keys;
+        let [cut, before, after] = [&keys.interrupting.0, &keys.before.0, &keys.after.0];
+        let ready = match (&prompt.reaching, free()) {
             (Reaching::Sending, free) => free.and_then(|()| press(before)),
             (_, Err(said)) if !said.is(BLOCKED) => Err(said),
             // Cut before its model has said a word, a harness gives back what
@@ -107,26 +105,23 @@ impl Making for Prompt {
             Err(said) => Err(said.into()),
         }
     }
-}
 
-/// It rests once it is idle and has been so for a while: Herdr sees the end of
-/// a turn some moments before that of a harness which was killed, and the
-/// beginning of one some moments after it. Of his editor it sees nothing, and
-/// of a turn no more while that is open, nor for a moment after.
-impl Making for Rest {
-    type Made = Still;
-
-    fn make(&self) -> Result<Still, Refusal> {
-        let herdr = Tuning::held()?.herdr;
+    /// It rests once it is idle and has been so for a while: Herdr sees the end
+    /// of a turn some moments before that of a harness which was killed, and
+    /// the beginning of one some moments after it. Of his editor it sees
+    /// nothing, and of a turn no more while that is open, nor for a moment
+    /// after.
+    fn rest(&self, seat: &Seat) -> Result<Still, Refusal> {
+        let (herdr, flow) = (&self.tuning.herdr, &seat.flow_id);
         let still = herdr.stillness.0;
         loop {
-            let idle = json!({ "target": self.0.agent(), "until": ["idle", "done"] });
+            let idle = json!({ "target": flow.agent(), "until": ["idle", "done"] });
             let stirs = json!({
-                "target": self.0.agent(),
+                "target": flow.agent(),
                 "until": ["working", "blocked", "unknown"],
                 "timeout_ms": still,
             });
-            let free = || herdr.free(&self.0).is_ok();
+            let free = || herdr.free(flow).is_ok();
             let mut was_free = false;
             let ended = herdr.waited("agent.wait", idle, i64::MAX).and_then(|_| {
                 was_free = free();
@@ -144,16 +139,11 @@ impl Making for Rest {
             }
         }
     }
-}
 
-impl Making for Close {
-    type Made = FlowId;
-
-    fn make(&self) -> Result<FlowId, Refusal> {
-        let tuning = Tuning::held()?;
-        tuning.herdr.close(&self.pane_id)?;
-        tuning.directory.clear(&self.flow_id);
-        Ok(self.flow_id.clone())
+    fn close(&self, seat: &Seat) -> Result<(), Refusal> {
+        self.tuning.herdr.close(&seat.pane_id)?;
+        self.tuning.directory.clear(&seat.flow_id);
+        Ok(())
     }
 }
 
@@ -328,7 +318,7 @@ impl Calling for Herdr {
 }
 
 /// A session's identifier: a version 4 UUID, whose beginning is the FlowId.
-trait Drawing {
+pub trait Drawing {
     fn drawn() -> Self;
 }
 

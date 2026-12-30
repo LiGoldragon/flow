@@ -59,6 +59,7 @@ impl Starting for Open {
                         _ => *held = value,
                     }
                 }
+                Effect::Parameters(_) => {}
                 Effect::Toml(property) => {
                     let value = tuning.held(&property.held)?.toml();
                     let property_name = &property.property_name.0;
@@ -91,7 +92,7 @@ impl Carrying for Start {
 }
 
 /// A harness's declaration, as one flow's launch has it.
-trait Declaring {
+pub trait Declaring {
     /// What every launch has, then what each feature named adds.
     fn effects<'tuned>(&self, harness: &'tuned Harness) -> Result<Vec<&'tuned Effect>, Refusal>;
 

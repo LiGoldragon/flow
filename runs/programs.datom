@@ -71,9 +71,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoToolSearch [ List.{ --disallowedTools [ ToolSearch ] } ] }
         { NoBashTool [ List.{ --disallowedTools [ Bash ] } ] }
         { NoArtifactTool [ List.{ --disallowedTools [ Artifact ArtifactComments ArtifactData ArtifactCheck ] } ] } ]
-      [ esc ]
-      [ ctrl+s ]
-      [] }
+      Pane.{ [ esc ] [ ctrl+s ] [] } }
     { Codex
       []
       [ { Flag.resume «» Session } ]
@@ -95,9 +93,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoPermissions [ Arguments.[ -c include_permissions_instructions=false ] ] }
         { NoDeveloperInstructions [ Arguments.[ -c developer_instructions="" ] Arguments.[ -c features.multi_agent_v2.root_agent_usage_hint_text="" ] Arguments.[ -c features.multi_agent_v2.multi_agent_mode_hint_text="" ] ] }
         { NoShell [ Arguments.[ -c features.shell_tool=false ] Arguments.[ -c features.shell_snapshot=false ] Arguments.[ -c features.multi_agent=false ] Arguments.[ -c features.multi_agent_v2.disable_native_tools=true ] ] } ]
-      [ esc ]
-      [ ctrl+e space ctrl+u ]
-      [ ctrl+y backspace ] }
+      Pane.{ [ esc ] [ ctrl+e space ctrl+u ] [ ctrl+y backspace ] } }
     { OpenCode
       [ { Variable.FLOW_SESSION ses_ Session } ]
       [ { Variable.FLOW_SESSION «» Session } ]
@@ -126,7 +122,12 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoWebTools [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"}]» } ] }
         { NoSkillTool [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"skill","resource":"*","effect":"deny"}]» } ] }
         { NoShell [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"shell","resource":"*","effect":"deny"}]» } ] } ]
-      [ f8 ]
-      [ f7 ]
-      [] } ]
+      Pane.{ [ f8 ] [ f7 ] [] } }
+    { Pi
+      []
+      []
+      []
+      [ Parameters.«{"source":"tui","yolo":true,"toolsets":["terminal","file","flow"]}» ]
+      []
+      Gateway.{ [ env HERMES_HOME=PLACE/hermes hermes gateway attach --json ] 30000 250 } } ]
 }

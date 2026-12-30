@@ -8,6 +8,8 @@ mod generated;
 #[cfg(feature = "emit")]
 mod emit;
 #[cfg(feature = "emit")]
+mod gateway;
+#[cfg(feature = "emit")]
 mod harness;
 #[cfg(feature = "emit")]
 mod herdr;
@@ -22,6 +24,8 @@ pub mod tuning;
 #[cfg(feature = "emit")]
 mod shown;
 
+#[cfg(feature = "emit")]
+pub use gateway::Beginning;
 pub use generated::*;
 #[cfg(feature = "emit")]
 pub use link::{FLOW_ID, FLOW_SOCKET};

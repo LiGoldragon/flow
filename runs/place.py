@@ -1,7 +1,7 @@
 """The place of one run: the built pair, the true Curriculum, Herdr, Claude,
-Codex and OpenCode, and a played model. What is said of a flow is read where it
-is true: what its model was given, in the model's log; what is there, in its
-pane."""
+Codex, OpenCode and Hermes, and a played model. What is said of a flow is read
+where it is true: what its model was given, in the model's log; what is there,
+in its pane."""
 
 import atexit
 import json
@@ -45,11 +45,13 @@ class Place:
         root = self.root = pathlib.Path(tempfile.mkdtemp(prefix="flow.", dir="/tmp"))
         self.port = 20000 + os.getpid() % 20000
         self.model = root / "model.log"
-        for name in ["place", "curriculum/state", "flows", "work", "claude", "codex", "opencode", "herdr/agent-detection"]:
+        self.gateway, self.windows = None, []
+        for name in ["place", "curriculum/state", "flows", "work", "claude", "codex", "opencode", "hermes/plugins", "herdr/agent-detection"]:
             (root / name).mkdir(parents=True)
-        outside = {name: value for name, value in os.environ.items() if not re.match("CLAUDE|FLOW_|HERDR|CODEX|OPENCODE|XDG_|VISUAL", name)}
+        outside = {name: value for name, value in os.environ.items() if not re.match("CLAUDE|FLOW_|HERDR|HERMES|CODEX|OPENCODE|XDG_|VISUAL", name)}
         self.environment = outside | {
             "HOME": str(root),
+            "PYTHONDONTWRITEBYTECODE": "1",
             "XDG_CONFIG_HOME": str(root),
             "HERDR_CONFIG_PATH": str(HERE / "herdr.toml"),
             "SHELL": "/run/current-system/sw/bin/bash",
@@ -65,11 +67,14 @@ class Place:
         self.curriculum()
         self.herdr()
         for name in ["settings.datom", "programs.datom"]:
-            text = (HERE / name).read_text().replace("PLACE", str(root)).replace("PORT", str(self.port))
-            text = text.replace("RUNS", str(HERE))
-            (root / "place" / name).write_text(text)
+            (root / "place" / name).write_text(self.here(name))
         subprocess.run(["flow-compile"], env=self.environment, cwd=root / "place", check=True)
         self.start()
+
+    def here(self, name):
+        """A declaration of the runs, as it is for this place."""
+        text = (HERE / name).read_text().replace("PLACE", str(self.root))
+        return text.replace(":PORT", f":{self.port}").replace("RUNS", str(HERE))
 
     def serve(self, command, **where):
         journal = open(self.root / "journal", "a")
@@ -149,6 +154,23 @@ trust_level = "trusted"
         self.terminals = self.serve(["herdr", "--session", "t", "server"])
         self.until((self.root / "herdr/sessions/t/herdr.sock").exists)
 
+    def hermes(self, prompts="flows"):
+        """Its gateway, which all its threads are in, until it is there: anew,
+        where there is one. It has the tool of the tuning, and the prompts of
+        this directory."""
+        if self.gateway:
+            self.gateway.kill()
+            self.gateway.wait()
+        home, tool = self.root / "hermes", fields(self.here("programs.datom"))[4]
+        text = self.here("hermes.yaml").replace("TOOL", json.dumps(tool, ensure_ascii=False))
+        (home / "config.yaml").write_text(text.replace(f"{self.root}/flows", f"{self.root}/{prompts}"))
+        (home / "plugins/flow").unlink(missing_ok=True)
+        (home / "plugins/flow").symlink_to(HERE.parent / "hermes")
+        self.environment["HERMES_HOME"] = str(home)
+        self.gateway = self.serve(["hermes", "gateway", "run", "--listen", f"127.0.0.1:{self.port + 20000}"])
+        there = lambda: subprocess.run(["hermes", "gateway", "attach"], env=self.environment, capture_output=True).returncode == 0
+        self.until(there, 30, "the gateway")
+
     def start(self):
         """The pair, until its last sockets are there."""
         self.pair = []
@@ -165,7 +187,7 @@ trust_level = "trusted"
 
     def boot(self):
         """All of it ends at once, and starts again."""
-        for served in [*self.pair, self.terminals]:
+        for served in [*self.pair, self.terminals, *filter(None, [self.gateway])]:
             served.kill()
             served.wait()
         for process in self.agents():
@@ -173,6 +195,9 @@ trust_level = "trusted"
         shutil.rmtree(self.root / "flows")  # it is of the boot before
         (self.root / "herdr/sessions/t/herdr.sock").unlink(missing_ok=True)
         self.herdr()
+        self.windows.clear()
+        if self.gateway:
+            self.hermes()
         self.start()
 
     def agents(self):
@@ -206,11 +231,13 @@ trust_level = "trusted"
         return [json.loads(line) for line in open(self.model)] if self.model.exists() else []
 
     def panes(self):
-        return [pane["pane_id"] for pane in self.ask_herdr("pane.list")["result"]["panes"]]
+        """That of each harness. He opens a window of his own on a thread in
+        Hermes, which has none."""
+        return [pane["pane_id"] for pane in self.ask_herdr("pane.list")["result"]["panes"] if pane["pane_id"] not in self.windows]
 
     def show(self):
         """What there is to see where a run has failed."""
-        for pane in self.panes():
+        for pane in [*self.panes(), *self.windows]:
             say(pane, self.screen(pane))
         for address in re.findall(r"\{ (\{ \w+ \w+ \})", self.flow("MetaflowsWithIds")):
             say(self.flow(f"Read.{address}"))
@@ -228,7 +255,7 @@ class Thread:
     """One address, and whichever flow runs there."""
 
     def __init__(self, place, address, model):
-        self.place, self.model = place, model
+        self.place, self.model, self.window = place, model, (None, None)
         self.permaflow = place.flow("MintPermaflow").removeprefix("Minted.")
         self.moves(address)
         for edit in [f"Model.{model}", "Modules.[ { Intent run Single.0 } { Vision run Single.1 } ]"]:
@@ -258,7 +285,23 @@ class Thread:
 
     @property
     def pane(self):
-        return self.current[2]
+        """Where he sees it: for one in Hermes, the window he opens on it."""
+        flow, session, pane = self.current[:3]
+        if self.model != "Sol":
+            return pane
+        if self.window[0] != flow or self.window[1] not in self.place.windows:
+            made = self.place.ask_herdr("workspace.create", cwd=str(self.place.root / "work"), env={"HERMES_HOME": self.place.environment["HERMES_HOME"]})
+            pane = made["result"]["root_pane"]["pane_id"]
+            self.window = flow, pane
+            self.place.windows.append(pane)
+            self.place.until(lambda: "".join(self.place.lines(pane)).strip(), 20, "a shell")
+            self.place.ask_herdr("pane.send_text", pane_id=pane, text=f"hermes --tui --resume {session}")
+            self.keys("enter", pane=pane)
+            seen = lambda words: any(words in line for line in self.place.lines(pane))
+            if self.place.until(lambda: seen(f"}} {flow}") or seen("Help improve"), 30, "his window") and seen("Help improve"):
+                self.keys("enter", pane=pane)  # it asks him once whether it may send what it counts: no
+                self.place.until(lambda: seen(f"}} {flow}"), 30, "his window")
+        return self.window[1]
 
     def send(self, to, message, by="Send"):
         """Sends as this thread: gives the id."""
@@ -283,6 +326,8 @@ class Thread:
             end = max((at for at, text in enumerate(lines) if "╹▀" in text), default=0)
             begin = max(at for at in range(end + 1) if at == 0 or "┃" not in lines[at - 1])
             return any(text.strip("┃ ").startswith(line) for text in lines[begin:end])
+        if self.model == "Sol":
+            lines = [text.strip() for text in lines]
         edited = [text[1:].strip() for text in lines if text[:1] in "❯›"]
         return bool(edited) and edited[-1].startswith(line)
 
@@ -290,7 +335,7 @@ class Thread:
         """The living stops its turn: OpenCode asks for the key twice."""
         pane = self.pane
         for _ in range(1 + (self.model == "Terra")):
-            self.keys("esc", pane=pane)
+            self.keys("ctrl+c" if self.model == "Sol" else "esc", pane=pane)
             time.sleep(0.3)
 
     def asks(self):
@@ -309,7 +354,10 @@ class Thread:
             self.keys("enter", pane=pane)
 
     def dies(self):
-        """Its harness is killed, and Herdr has seen it."""
+        """Its harness is killed, and Herdr has seen it. That of all in Hermes
+        is their gateway: whoever serves it starts it again."""
+        if self.model == "Sol":
+            return self.place.hermes()
         pane = self.place.ask_herdr("pane.process_info", pane_id=self.pane)["result"]["process_info"]
         for process in pane["foreground_processes"]:
             os.kill(process["pid"], 9)

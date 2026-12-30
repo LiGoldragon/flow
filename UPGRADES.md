@@ -1,4 +1,4 @@
-# Flow 1.12.2 — made again
+# Flow 1.14.0 — made again
 
 The store of 1.10.4, and of each release since, is kept: see below what is
 otherwise since each. After any Flow before that, the store starts empty, with
@@ -65,6 +65,12 @@ former name that nothing has; after it, its own again. An added word in the
 settings, of the Outsider or the Investigator, is another in the same way:
 ReadSettings shows it, and Configure sets it again.
 
+From 1.14.0 each harness in the tuning says the way it is reached, after all
+else: what was `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. And
+there is a fourth harness, Hermes, by `Gateway`: see below. An answer may be
+Refused.Gateway or Refused.Untaken, so the digests of the two signals are
+others. The store and `settings.signal` are kept.
+
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:
 
@@ -129,11 +135,33 @@ given back before whoever stopped it, to be edited. An Interrupt puts that in
 again with its own message. Where he pressed Escape himself it is his, to send
 again or to clear; the next flow is told of it all the same.
 
+# Hermes
+
+Its threads are in one gateway of Hermes 1.0.6, which has a home of its own and
+runs by itself, as Herdr does; Flow attaches to it. `runs/hermes.yaml` is that
+home's `config.yaml`, whole, but for the model, the place, and the words of the
+tool, which are those of the tuning. The folder `hermes/` is linked there as
+`plugins/flow`: it puts the flow's prompt into each request, and gives the tool.
+No `FLOW_` variable is in the gateway's environment: it is that of all its
+threads.
+
+- There is no pane. He opens a window on a thread wherever he likes, with the
+  session that Read shows: `hermes --tui --resume <session>`. What he has open
+  there, or has half typed, holds no message back.
+- Before each prompt the plugin is asked whether the flow's prompt takes. Where
+  it does not, a start is Refused.Untaken; for a flow that runs, the message
+  waits for the next one, and the journal says why.
+- A thread there calls Flow by its tool alone: in a shell of Hermes the `flow`
+  command is refused.
+- The one provider of its home is that of all its threads.
+- Hermes goes by the word `Pi` in both datoms, until the Target of
+  signal-curriculum-nexus has its own.
+
 # The runs
 
-`runs/run.sh`, on a machine with Claude, Codex, OpenCode and Herdr, builds the pair and
+`runs/run.sh`, on a machine with Claude, Codex, OpenCode, Hermes and Herdr, builds the pair and
 runs it with them, the model alone being played: a day of messages up to the
 next flow; turns that end by Escape, a fault of the model, a kill and a boot;
 an open menu and his own editor; what he types at a refresh; and a storm of
-messages with refreshes in it. All fifteen, five for each harness, take under
+messages with refreshes in it. All twenty, five for each harness, take under
 five minutes.

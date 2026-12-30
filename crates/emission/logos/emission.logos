@@ -1,16 +1,16 @@
-; What the Flow Nexus wants done in the world: a flow's harness opened in a
-; pane of its own, prompted, waited for until it rests, and closed; and what
-; was not done noted in the journal, where nobody waits for it. Each emission
-; is made by the translator and has one outcome, in the same order.
+; What the Flow Nexus wants done in the world: a flow's harness opened,
+; prompted, waited for until it rests, and closed; and what was not done noted
+; in the journal, where nobody waits for it. Each emission is made by the
+; translator and has one outcome, in the same order.
 ;
-; Open names the flow: the translator draws its session's identifier, and the
-; FlowId is that identifier's beginning. Given one to open again, it closes
-; that one's pane once it has all that opens the next. Opened is up and ready
-; to be prompted; one that does not come up is closed. A harness that is not
-; there any more is Gone; one with a question to the living, or a menu of his,
-; is Blocked, and is not prompted.
+; Open names the flow: the translator draws its session's identifier, or the
+; harness's gateway makes it, and the FlowId is that identifier's beginning.
+; Given one to open again, it closes that one's pane once it has all that opens
+; the next. Opened is up and ready to be prompted; one that does not come up is
+; closed. A harness that is not there any more is Gone; one with a question to
+; the living, or a menu of his, is Blocked, and is not prompted.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Features Refusal ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Features Tokens Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
 [ Open Prompt Rest Close Note ]
@@ -21,6 +21,10 @@ Emission
   Noted ]
 [ Open.{ Address Option<Root> Target ModelId Effort Features Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }
+
+  ; Where a flow is: its harness, its session there, and its pane, which is
+  ; empty where the harness is reached with none.
+  Seat.{ Target FlowId SessionId PaneId }
 
   ; What a prompt is made of: datoms, and nothing between them. What is
   ; delivered goes by its own name, every other part by that of its type. A
@@ -42,14 +46,16 @@ Emission
     Delivered ]
   ; As if typed, or after what interrupts the harness.
   Reaching.[ Sending Interrupting ]
-  Prompt.{ FlowId Target Reaching ⟦ Part ⟧ }
-  Put.[ Submitted Blocked Gone ]
+  Prompt.{ Seat Reaching ⟦ Part ⟧ }
+  ; Submitted is typed: the harness's hook says when it has it. Received is had.
+  Put.[ Submitted Received Blocked Gone ]
 
-  ; Answered once the harness rests, and stays at rest for a while.
-  Rest.FlowId
-  Still.[ Resting Gone ]
+  ; Answered once the harness rests, and stays at rest for a while: Sized, with
+  ; how large the flow is, where the harness says that then.
+  Rest.Seat
+  Still.[ Resting Sized.Tokens Gone ]
 
-  Close.{ PaneId FlowId }
+  Close.Seat
 
   ; Whose, and what was not done.
   Undone.[ Closing.PaneId Delivering.FlowId Refreshing.FlowId Watching.FlowId ]

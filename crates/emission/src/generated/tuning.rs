@@ -504,6 +504,7 @@ pub enum Effect {
     Environment(Environment_Data),
     Json(Json_Data),
     Toml(Toml_Data),
+    Parameters(JsonText),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -581,6 +582,52 @@ pub struct After(pub Keys);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Attach(pub alloc::vec::Vec<Argument>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Pause(pub i64);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Pane_Data {
+    pub interrupting: Interrupting,
+    pub before: Before,
+    pub after: After,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Gateway_Data {
+    pub attach: Attach,
+    pub call_timeout: CallTimeout,
+    pub pause: Pause,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum Way {
+    Pane(Pane_Data),
+    Gateway(Gateway_Data),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Harness {
     pub target: signal_curriculum_nexus::Target,
     pub new: New,
@@ -588,9 +635,7 @@ pub struct Harness {
     pub word_vector: alloc::vec::Vec<Word>,
     pub effect_vector: alloc::vec::Vec<Effect>,
     pub feature_vector: alloc::vec::Vec<Feature>,
-    pub interrupting: Interrupting,
-    pub before: Before,
-    pub after: After,
+    pub way: Way,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -608,6 +653,6 @@ pub struct Tuning {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(7527436799467648883i64),
+    ::signal::ContractDigest(3362642143519846419i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );

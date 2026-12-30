@@ -1,32 +1,55 @@
-//! Each emission, emitted.
+//! Each emission, emitted: by the way into the harness it is for.
 
 use nexus::Unobserved;
 use signal_flow::Refusal;
 use translator::Worded;
 use translator_contract::Emittable;
 
-use crate::{Emission, Outcome};
+use crate::shown::Showing;
+use crate::tuned::Declared;
+use crate::tuning::Tuning;
+use crate::{Close, Emission, Open, Opened, Outcome, Prompt, Put, Rest, Seat, Still};
 
-/// One emission, made: what it gives, or why it could not be made.
-pub trait Making {
-    type Made;
+/// A way into a harness: a flow is started there by it, and reached.
+pub trait Harnessing {
+    fn open(&self, open: &Open) -> Result<Opened, Refusal>;
 
-    fn make(&self) -> Result<Self::Made, Refusal>;
+    /// Puts in the text of this prompt.
+    fn prompt(&self, prompt: &Prompt, text: String) -> Result<Put, Refusal>;
+
+    /// Waits until the flow there rests.
+    fn rest(&self, seat: &Seat) -> Result<Still, Refusal>;
+
+    fn close(&self, seat: &Seat) -> Result<(), Refusal>;
 }
 
 impl Emittable for Emission {
     type Outcome = Outcome;
 
     fn emit(&self) -> Result<Outcome, Unobserved> {
+        let tuning = Tuning::held();
+        let way = |target| tuning.as_ref().map_err(Refusal::clone)?.way(target);
         Ok(match self {
-            Self::Open(open) => Outcome::Opening(open.make()),
-            Self::Prompt(prompt) => Outcome::Prompting(prompt.make()),
-            Self::Close(close) => Outcome::Closing(close.make()),
+            Self::Open(open) => {
+                let opened = way(&open.target).and_then(|way| way.open(open));
+                Outcome::Opening(opened)
+            }
+            Self::Prompt(prompt) => {
+                let put = way(&prompt.seat.target);
+                Outcome::Prompting(put.and_then(|way| way.prompt(prompt, prompt.text()?)))
+            }
+            Self::Rest(Rest(seat)) => {
+                let still = way(&seat.target).and_then(|way| way.rest(seat));
+                Outcome::Resting(still)
+            }
+            Self::Close(Close(seat)) => {
+                let closed = way(&seat.target).and_then(|way| way.close(seat));
+                Outcome::Closing(closed.map(|()| seat.flow_id.clone()))
+            }
             Self::Note(note) => {
                 eprintln!("{}", note.word());
                 Outcome::Noted
             }
-            Self::Rest(rest) => Outcome::Resting(rest.make()),
         })
     }
 }

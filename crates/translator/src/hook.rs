@@ -17,7 +17,10 @@ impl Telling for Value {
     fn report(&self, told: &Told) -> Option<Report_Data> {
         let event = match told {
             Told::Prompted(harness) => {
-                Event::Prompted(harness.whose(self["prompt"].as_str().unwrap_or_default()))
+                // Hermes tells it among what else it has to tell.
+                let prompt = self["prompt"].as_str();
+                let prompt = prompt.or_else(|| self["extra"]["user_message"].as_str());
+                Event::Prompted(harness.whose(prompt.unwrap_or_default()))
             }
             Told::Stopped => {
                 let transcript = self["transcript_path"]

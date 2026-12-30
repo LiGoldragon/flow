@@ -211,7 +211,9 @@ Signal
   ; Untuned is a translator that was told nothing of Herdr. Unmade is what a
   ; flow's harness is started with, where it could not be written. Unbegun is a
   ; prompt its harness did not say it has: it was not up yet, or the living had
-  ; a menu open.
+  ; a menu open. Gateway is what a harness's gateway said where it did not do
+  ; what it was asked. Untaken is a flow that would not have its own system
+  ; prompt there, and why: it is not begun.
   MatrixFault.[ Unread Unwritten ]
   Refusal.[
     Down.Address
@@ -237,4 +239,6 @@ Signal
     Herdr.String
     CurriculumRefusal
     CurriculumUnread.String
-    MatrixFault ] ]
+    MatrixFault
+    Gateway.String
+    Untaken.String ] ]

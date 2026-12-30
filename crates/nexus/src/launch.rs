@@ -24,7 +24,8 @@ pub trait Launching {
     fn launch(&self, row: &Permaflow, using: &Using) -> Result<FlowId, Refusal>;
 
     /// Ends the running flow's harness and opens it again, on the same
-    /// conversation.
+    /// conversation. That its turn was cut is written before: the Nexus may end
+    /// while the harness opens.
     fn reopen(&self, row: &Permaflow) -> Result<FlowId, Refusal>;
 
     /// Closes the running flow, and records it as ended.
@@ -52,7 +53,9 @@ impl Launching for Flows {
 
     fn reopen(&self, row: &Permaflow) -> Result<FlowId, Refusal> {
         let flow = row.running()?;
-        let (opened, _) = self.open(row, &self.record(flow)?, Some(flow))?;
+        let record = self.record(flow)?;
+        self.alter(&row.permaflow_id, Permaflow::cut)?;
+        let (opened, _) = self.open(row, &record, Some(flow))?;
         let flow = opened.flow_id.clone();
         self.alter(&row.permaflow_id, |row| row.again(opened))?;
         Ok(flow)

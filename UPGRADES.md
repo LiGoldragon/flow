@@ -1,4 +1,4 @@
-# Flow 1.16.0 — made again
+# Flow 1.16.1 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -127,7 +127,8 @@ What is otherwise than before, to who uses it:
 - Read shows what waits, and what was given and is not covered by a handover
   yet, each under its id.
 - What the harness was given in a turn that was cut, by a kill, a boot, a
-  HarnessReset or a Renew, is given again under the same id. A Refresh cuts no
+  HarnessReset or a Renew, is given again under the same id, with what is sent
+  to it next: after a boot, one Notice to each has all go on. A Refresh cuts no
   turn, and gives nothing again: it tells the next flow what the one before
   was given since its handover.
 - HandoverRequest, RefreshFailed and Typed have an id, as all that is

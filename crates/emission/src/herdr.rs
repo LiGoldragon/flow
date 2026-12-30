@@ -24,7 +24,7 @@ use crate::emit::Harnessing;
 use crate::harness::Starting;
 use crate::link::Linking;
 use crate::session::Beginning;
-use crate::tuning::{Herdr, Holding, Interrupting, Keys, Pane_Data, Sign, Tuning};
+use crate::tuning::{Herdr, Holding, Instead_Data, Interrupting, Keys, Pane_Data, Sign, Tuning};
 use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
 /// What it says of a harness the living is asked something in, or has a menu
@@ -38,8 +38,9 @@ const LENT: &str = "pane_lent";
 /// What it says of a pane where only the shell is left.
 const GONE: &str = "agent_not_running";
 
-/// A paste, as a terminal sends it, and Enter.
-const PASTE: [&str; 2] = ["\u{1b}[200~", "\u{1b}[201~\r"];
+/// A paste, as a terminal sends it.
+const PASTE: [&str; 2] = ["\u{1b}[200~", "\u{1b}[201~"];
+const ENTER: &str = "\r";
 
 /// A harness reached in its pane, by these keys.
 pub struct Paned<'tuning> {
@@ -94,16 +95,23 @@ impl Harnessing for Paned<'_> {
         let (flow, pane) = (&seat.flow_id, self.pane(&seat.flow_id, &seat.pane_id));
         let free = herdr.free(flow);
         let menu = free.as_ref().is_err_and(|said| said.is(BLOCKED));
-        let ready = match (&prompt.reaching, &self.keys.interrupting) {
-            (Reaching::Interrupting, Interrupting::Within(cut)) if free.is_ok() => Ok(cut.typed()),
-            (Reaching::Interrupting, Interrupting::Within(cut) | Interrupting::Ahead(cut))
-                if free.is_ok() || menu =>
-            {
-                herdr.stop(flow, &pane, &cut.typed())
-            }
+        let interrupts = prompt.reaching == Reaching::Interrupting;
+        let interrupting = &self.keys.interrupting;
+        let (cut, now) = match interrupting {
+            Interrupting::Instead(Instead_Data { menu, now }) => (&menu.0, Some(&now.0)),
+            Interrupting::Within(cut) | Interrupting::Ahead(cut) => (cut, None),
+        };
+        let now = now.filter(|_| interrupts).map(Keys::typed);
+        let enter = now.unwrap_or_else(|| ENTER.to_owned());
+        let stop = || herdr.stop(flow, &pane, &cut.typed());
+        let ready = match interrupting {
+            _ if !interrupts => free,
+            _ if menu => stop(),
+            Interrupting::Ahead(_) if free.is_ok() => stop(),
+            Interrupting::Within(_) if free.is_ok() => Ok(cut.typed()),
             _ => free,
         };
-        match ready.and_then(|within| self.tell(&pane, &within, &text)) {
+        match ready.and_then(|within| self.tell(&pane, &[within, enter], &text)) {
             Ok(()) => Ok(Put::Submitted),
             Err(said) if said.gone() => Ok(Put::Gone),
             Err(said) if said.is(BLOCKED) || said.is(LENT) => Ok(Put::Blocked),
@@ -163,15 +171,20 @@ impl Harnessing for Paned<'_> {
 }
 
 trait Told {
-    /// Types a message in a pane, with these keys next to those before it.
-    fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said>;
+    /// Types a message in a pane, with these keys next to those before it, and
+    /// these as Enter.
+    fn tell(&self, pane: &PaneId, sent: &[String; 2], text: &str) -> Result<(), Said>;
 }
 
 impl Told for Paned<'_> {
-    fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said> {
-        let (herdr, keys, [open, enter]) = (&self.tuning.herdr, self.keys, PASTE);
+    fn tell(&self, pane: &PaneId, sent: &[String; 2], text: &str) -> Result<(), Said> {
+        let (herdr, keys) = (&self.tuning.herdr, self.keys);
+        let ([open, close], [within, enter]) = (PASTE, sent);
         let (before, after) = (keys.before.0.typed(), keys.after.0.typed());
-        let (before, after) = (format!("{before}{within}{open}"), format!("{enter}{after}"));
+        let (before, after) = (
+            format!("{before}{within}{open}"),
+            format!("{close}{enter}{after}"),
+        );
         let Some(holding) = &keys.holding_option else {
             return herdr.write(pane, &format!("{before}{text}{after}"));
         };

@@ -10,8 +10,8 @@
 ; sends is for that flow alone, also where the next is awaited: once the next is
 ; being started it is Refused, as Replaced; a flow that runs no more is an
 ; UnknownFlow.
-; Send is as if typed: it is put in at once, also in a turn. Interrupt is
-; Escape, then sending. A Down permaflow is started by Start alone, and keeps
+; Send is as if typed: it is put in at once, also in a turn. Interrupt stops
+; that turn, then sends. A Down permaflow is started by Start alone, and keeps
 ; nothing it was sent.
 ;
 ; Keep gives the calling flow its one handover. Refresh uses it, and where

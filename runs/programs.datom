@@ -72,7 +72,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoBashTool [ List.{ --disallowedTools [ Bash ] } ] }
         { NoArtifactTool [ List.{ --disallowedTools [ Artifact ArtifactComments ArtifactData ArtifactCheck ] } ] } ]
       Pane.{
-        Within.[ { 1 «\u001b[27u» } ]
+        Instead.{ [ { 1 «\u001b[27u» } ] [ { 1 «\u001b[13;5u» } ] }
         [ { 1 «\u001b[115;5u» } ]
         []
         Some.{ 5 10 50 «draft stashed\n─» [ { 1 «\u001b[101;5u » } { 40 «\u001b[117;5u» } { 1 «\u001b[115;5u\u001b[121;5u\u001b[127u» } ] }

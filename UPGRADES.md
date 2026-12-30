@@ -1,4 +1,4 @@
-# Flow 1.17.0 — made again
+# Flow 1.17.1 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -174,6 +174,11 @@ What is otherwise than before, to who uses it:
   the key of his editor. His cursor is at the end of his line then. In Codex his
   line is also in the history that Up goes through. Where he had set a line
   aside himself in Claude, it is before what he has typed since.
+- From 1.17.1 an Interrupt in Claude is Claude's own key for a message that it
+  is given now, ctrl+enter, and no Escape. Escape put what had just been given
+  into his line, where the hook of that still ran. What waits in Claude is given
+  with it. A command that runs then is not ended: it goes on in the background,
+  and the thread, told so, can end it.
 - From 1.17.0 a line of his that the hook gives an id another has is held, and
   told to the next flow, as every other.
 - From 1.17.0 the session of a Claude flow that is over is archived: after a
@@ -189,7 +194,7 @@ What he has half typed in a pane is lost where that pane is closed.
 
 A harness that is stopped before its model has said a word puts what it was
 given back before whoever stopped it, to be edited. An Interrupt puts that in
-again with its own message. Where he pressed Escape himself it is his, to send
+again with its own message; in Claude nothing is put back by it. Where he pressed Escape himself it is his, to send
 again or to clear; the next flow is told of it all the same.
 
 # Hermes

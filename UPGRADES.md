@@ -1,71 +1,63 @@
-# Flow 1.15.0 — made again
+# Flow 1.16.0 — made again
 
-The store of 1.10.4, and of each release since, is kept: see below what is
-otherwise since each. After any Flow before that, the store starts empty, with
-no `flow.memory` there. The permaflows are minted and edited again by the
-signals that made them, and each thread is given its handover once, by
-StartWith.
+No store of an earlier release is read. An address is two words now, whichever
+they are, where it was two of a list: a store, and `settings.signal`, hold
+addresses, and are of another form. `flow.memory` is left on disk as it is, and
+the Nexus says so in its journal as it first starts. Its own store,
+`permaflows.matrix`, is begun beside it, with nothing in it. So the release
+before can be started in the same place again, with a `settings.signal` of its
+own, and has all it had.
+
+To come over, each thread keeps its handover, and is taken down: a flow that
+runs on is not known here. What is open is answered before, or asked again
+after, under a new id. The permaflows are minted and edited by the signals that
+made them, and each is given its handover once, by StartWith.
 
 Both programs run in one directory, their place, and take no argument:
 
 | in the place | whose | what it is |
 |---|---|---|
-| `flow.memory` | the Nexus | the Matrix |
+| `permaflows.matrix` | the Nexus | the Matrix |
 | `settings.signal` | the Nexus | what it decides by, read as it starts |
 | `programs.signal` | the translator | what it does things with, read at each call |
 | `nexus`, `nexus-meta` | the Nexus | sockets, in signal |
 | `translator`, `translator-meta`, `tuning` | the translator | sockets, in datoms |
 
 `flow-compile`, run in the place before the first start, makes the two
-`.signal` files from `settings.datom` and `programs.datom`. A unit takes away
+`.signal` files from `settings.datom` and `programs.datom`. It writes over
+nothing: those of the release before are taken away first. A unit takes away
 its own sockets before each start. The two may start in any order, after
-Herdr: the Nexus waits for its translator. The two, and every Nexus that calls
-this one, are of one release.
+Herdr: the Nexus waits for its translator, and what it is asked meanwhile waits
+for its answer. The two, and every Nexus that calls this one, are of one
+release: the digests of both signals are others with each.
 
-From 1.10.4 only the tuning is another. A word, and a Json
-property, says by what the harness is told it, a flag or a variable of its
-pane: what was `{ --model «» ModelName }` is `{ Flag.--model «» ModelName }`,
-and `Json.{ --settings …` is `Json.{ Flag.--settings …`. And there is a third
-harness, OpenCode, which is told by variables. It has no shell hooks: the two
-plugins in `opencode/` stand in for them, and their folders are named in its
-declaration. Its models are named with their provider in the settings, as
-`openai/gpt-6-luna`.
+Of the tuning, what `runs/programs.datom` says of the tool is to be taken over.
+What was the hook's name in it, `flow-hook`, is `{ flow-hook 20 250 }`: how often
+it tries again where the pair is away, and the milliseconds between; a hook that
+found nobody was lost before. A pane has the PATH that its Herdr was started
+with: where that runs on from the release before, the hook is named here by its
+whole path. The same two numbers stand in the hooks of
+Hermes's `config.yaml`. Claude cuts the tool's text at 4096 characters unless
+its harness has `Environment.{ CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH 8192 }`.
+All else that 1.15.0 had is as it was. From 1.14.1 the Curriculum that is asked
+is 0.8.12 (`4ae2b38`), or a later one on the contract of signal-curriculum-nexus
+0.23.3 (`e664b78`).
 
-From 1.10.6 the declarations are in Logos, generated with Logos Zero 55.0.0.
-The generated Rust, the digests of the signals, the addresses and the Matrix
-are the same.
+From 1.10.4 a word, and a Json property, says by what the harness is told it, a
+flag or a variable of its pane: what was `{ --model «» ModelName }` is
+`{ Flag.--model «» ModelName }`, and `Json.{ --settings …` is
+`Json.{ Flag.--settings …`. OpenCode is told by variables. It has no shell
+hooks: the two plugins in `opencode/` stand in for them, and their folders are
+named in its declaration. Its models are named with their provider in the
+settings, as `openai/gpt-6-luna`.
 
-From 1.10.7, and from 1.12.0 here, Nexus is 0.21.1 (`268ca5f`),
-signal-curriculum-nexus 0.23.2 (`032a06e`) and the Translator 0.1.2
-(`9c95fb4`), all generated with Logos Zero: no build fetches, compiles or runs
-Ethos Zero any more. The generated Rust, the digests, the Matrix and the tuning
-are the same. What shares a Nexus with this is pinned to the same one.
+From 1.14.0 each harness says the way it is reached, after all else: what was
+`[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
+a `Gateway`: see below. In the settings a model in Hermes has a name that no
+provider knows, `of-flow/` before its own. With its own name alone no flow of it
+starts.
 
-From 1.11.5 the domains have 28 names more, those of the threads of 29
-December. The store, `settings.signal` and `programs.signal` are kept, and what
-is there under Ethos or any other former name is read as before. The digests of
-the ordinary signal and of the meta signal are others: what calls the Nexus on
-either is of this release too.
-
-A thread that runs on over the switch keeps the hook its harness was started
-with, and a former hook cannot read an address with one of the new names: it
-takes the prompt for something he typed. The Nexus never hears that the message
-is there, and gives it again and again, each time a turn of the model. So the
-tuning names `flow-hook` and `flow-mcp` by a link to the release, which goes
-over with the switch, and not by the path of one release, nor by PATH. A
-thread that was started without that link is given a HarnessReset after the
-switch, before anyone with a new name writes to it. This holds for each later
-release with new names.
-
-The store knows an added word by its place too, which is another now:
-`{ Assistance openCode }` would come up as `{ Assistance Avatar }`, and so
-would `{ Assistance haiku }`: the two would be one, also in what they asked. So
-before the switch each address with an added word is given, by EditPermaflow, a
-former name that nothing has; after it, its own again. An added word in the
-settings, of the Outsider or the Investigator, is another in the same way:
-ReadSettings shows it, and Configure sets it again.
-
-From 1.13.0 a permaflow can give up its address, for another to take:
+A permaflow can give up its address, for another to take:
 
     EditPermaflow.{ k7p2 NoConfiguration }
     EditPermaflow.{ k7p2 NoAddress }
@@ -76,32 +68,30 @@ address before them gives its ID and its configuration, which nothing gives
 after. What it asked and has no answer to is asked no more: a flow that has it
 is given its Withdrawal, with no words. Its last handover, its previous flows
 and what was asked of it are kept: ReadPermaflow.k7p2 shows them, and its next
-flow has them, once it is given an address and a configuration again. The store
-is kept. The digests of the ordinary signal and of the meta signal are others.
+flow has them, once it is given an address and a configuration again.
 
-From 1.14.0 each harness in the tuning says the way it is reached, after all
-else: what was `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. And
-there is a fourth harness, Hermes, by `Gateway`: see below. An answer may be
-Refused.Gateway or Refused.Untaken, so the digests of the two signals are
-others. The store and `settings.signal` are kept.
+A permaflow's configuration has one member more, the last, its Continuity:
 
-From 1.14.1 signal-curriculum-nexus is 0.23.3 (`e664b78`), whose Target has the
-word Hermes, after all it had. Its digest is another: the Curriculum that this
-asks is 0.8.12 (`4ae2b38`), or a later one on the same contract. There is one
-signal more, HarnessUp, so the digest of the ordinary signal is another too.
-Hermes goes by its own name in both datoms, where 1.14.0 had `Pi`.
+| | |
+|---|---|
+| `Maintained` | as before, and as it is minted: near its size it is asked for its handover, and refreshed |
+| `Manual` | a Refresh alone refreshes it, however large it is |
+| `OneShot` | it is taken down as it rests with its work done: nothing waits for it, and nothing is open that it was asked, or that it asked. What it has running in the background ends with it |
 
-From 1.14.1 a flow keeps the harness it was started in, whatever Configure gives
-its Model since: it is reached, refreshed and taken down there, also where the
-settings hold nothing for that Model any more. That is in a second table of
-`flow.memory`; the first is as it was, and a release before this reads it still.
-Of the flows that run as this release first starts, the settings of that moment
-say the harness. So it is started with the settings as they were, and Configure
-moves a Model after.
+    EditPermaflow.{ k7p2 Continuity.Manual }
 
-1.15.0 is 1.13.1 and 1.14.1 in one, and the store of either is kept. In the
-settings a model in Hermes has a name that no provider knows, `of-flow/` before
-its own: see below. With its own name alone no flow of it starts.
+What one thread has of its own at its launch, a flag, a variable, a tool taken
+away, a server more, is a feature of its harness in the tuning, which its
+permaflow names. Several of one flag are joined; and so, from 1.16.0, are the
+members of a Json property that is an object. Before, a feature with a server or
+a hook of its own took away those of Flow:
+
+    { DirectionMatrix [ Json.{ Flag.--mcp-config mcpServers JsonText.«{"matrix":{…}}» } ] }
+    { OnlyFileTools [ List.{ --tools [ Read Write Edit ] } ] }
+
+A flow keeps the harness it was started in, whatever Configure gives its Model
+since: it is reached, refreshed and taken down there, also where the settings
+hold nothing for that Model any more.
 
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:
@@ -117,7 +107,10 @@ whole, and its text of the tool is to be taken over:
 The settings have one number more, after the models: how many tokens before its
 refresh size a flow is asked for its handover, 20000. Their last number is no
 longer the time until a reminder is tried again: it is how long a harness may
-take to say it has what it was given, 5000.
+take to say it has what it was given, 15000: with 5000, as before 1.16.0, a start
+on a busy machine is Refused.Unbegun. From 1.16.0 one number follows it, 250:
+the milliseconds until what was not done, as the translator was away, is asked
+again.
 
 Herdr needs the rules of `runs/claude.toml`, `runs/codex.toml` and
 `runs/opencode.toml` after its own, in `agent-detection/`: without them it calls most open menus idle. A
@@ -143,16 +136,28 @@ What is otherwise than before, to who uses it:
   passed to another. A Result or a Done sent to anyone else is
   Refused.AskedBy, with the asker's address. A Result closes a Question, and a
   Done a Task.
+- From 1.16.0 a Result or a Done is sent only where what it names is open with
+  its sender, and a Withdrawal only where it is open with whom it is sent to: else
+  it is Refused.NotOpen, with that id, and reaches nobody. So is one that is
+  answered already, or that another Flow gave the id of. A Withdrawal by anyone
+  but the asker is Refused.AskedBy.
 - What SendFlow sends reaches that flow alone, also where a refresh is due.
   Once the next flow is being started it is Refused.Replaced; what was taken
   before that, and the flow ended without, comes back to its sender as
   Refused, under its id.
 - What one SendSeveral sends to one address is in one prompt.
 - A translator with no tuning answers Untuned.
+- From 1.16.0 the pair may be started anew, both or one, with threads at work:
+  no turn is taken for ended, and what Flow was doing is done once both are
+  there. Whoever asks in between waits, or is answered Unsubmitted, which is to
+  be sent again, or Unanswered, of which it may be done.
 - What the tool cannot read is a fault of the call, to the harness too: before,
   a model took it for done.
 - What the turn began with in which a flow kept its handover is covered by it:
-  the next flow is not told it. A smaller model did such an order again.
+  the next flow is not told it. A smaller model did such an order again. From
+  1.16.0 also where that turn began before the end of the one before was seen.
+- From 1.16.0 what a turn began with is over once its harness has said that the
+  turn stopped: a harness that ends a second later is not given it again.
 - A flow whose modules give no system prompt has the harness's own. Codex did
   not start with an empty one.
 
@@ -183,15 +188,19 @@ the one of all its threads.
   session that Read shows: `hermes --tui --resume <session>`. What he has open
   there, or has half typed, holds no message back.
 - Before each prompt the plugin is asked whether the flow's prompt takes. Where
-  it does not, a start is Refused.Untaken; for a flow that runs, the message
-  waits, and the journal says why.
+  it will not, a start is Refused.Untaken, and what was sent to a flow that runs
+  comes back to its sender as Refused, under its id, with why. So is it where he
+  gives a thread, by `/model`, a name without the mark. Where the plugin is not
+  there, the message waits for it.
 - A model's name in the settings, and in that home, is `of-flow/gpt-6.2-sol` for
   `gpt-6.2-sol`: the `mark` of the plugin, and the name its provider knows. Only
   the plugin takes the mark away, as it puts the flow's prompt in. So where a
   request passes it by, as Hermes loads its plugins late or anew, the provider
   refuses it. What was given in such a turn is given again once the plugin is
   there; he is shown the fault in his window. Hermes knows the model by what
-  comes after the `/`: so the mark ends with one.
+  comes after the `/`: so the mark ends with one. Not with OpenCode's own two
+  providers, Zen and Go: for them Hermes itself takes away what is before the
+  `/`, and what is sent to such a thread is refused so.
 - Hermes installs nothing by itself in that home: it would load all its plugins
   anew. `hermes plugins enable`, `install`, `update` and `disable` do so too: with
   threads at work, each is likely to begin its turn again.

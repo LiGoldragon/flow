@@ -665,7 +665,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.15.0";
+        version = "1.16.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -724,12 +724,12 @@ rec {
           }
           {
             name = "translator";
-            packageId = "translator 0.1.2";
+            packageId = "translator 0.1.5";
             optional = true;
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
             optional = true;
           }
           {
@@ -748,7 +748,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.15.0";
+        version = "1.16.0";
         edition = "2024";
         crateBin = [
           {
@@ -819,14 +819,14 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
           }
         ];
 
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.15.0";
+        version = "1.16.0";
         edition = "2024";
         crateBin = [
           {
@@ -869,6 +869,11 @@ rec {
             features = [ "datom" ];
           }
           {
+            name = "nexus";
+            packageId = "nexus";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "rustix";
             packageId = "rustix";
             features = [ "fs" "net" "rand" ];
@@ -890,11 +895,11 @@ rec {
           }
           {
             name = "translator";
-            packageId = "translator 0.1.2";
+            packageId = "translator 0.1.5";
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
           }
         ];
 
@@ -1456,7 +1461,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.15.0";
+        version = "1.16.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -1494,7 +1499,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
           }
         ];
         features = {
@@ -2568,7 +2573,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.15.0";
+        version = "1.16.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";
@@ -2833,16 +2838,16 @@ rec {
         };
         resolvedDefaultFeatures = [ "rt" "sync" "time" ];
       };
-      "translator 0.1.2" = rec {
+      "translator 0.1.5" = rec {
         crateName = "translator";
-        version = "0.1.2";
+        version = "0.1.5";
         edition = "2024";
         crateBin = [];
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd";
-          sha256 = "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f";
+          rev = "aa41ab3ec964517acb63ad908359384d5c87e8e3";
+          sha256 = "134bivz4jq5135giirfh9n1isdf4jg2nvmnv5qpa0xspcmbj5s7m";
         };
         dependencies = [
           {
@@ -2870,7 +2875,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
             features = [ "datom" ];
           }
         ];
@@ -2924,15 +2929,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "unix" ];
       };
-      "translator-contract 0.1.2" = rec {
+      "translator-contract 0.1.5" = rec {
         crateName = "translator-contract";
-        version = "0.1.2";
+        version = "0.1.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd";
-          sha256 = "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f";
+          rev = "aa41ab3ec964517acb63ad908359384d5c87e8e3";
+          sha256 = "134bivz4jq5135giirfh9n1isdf4jg2nvmnv5qpa0xspcmbj5s7m";
         };
         libName = "translator_contract";
         dependencies = [
@@ -2951,6 +2956,11 @@ rec {
             packageId = "rkyv";
             usesDefaultFeatures = false;
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "rustix";
+            packageId = "rustix";
+            features = [ "event" "fs" "net" "process" ];
           }
           {
             name = "signal";

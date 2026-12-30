@@ -1,5 +1,6 @@
 //! What the Flow Nexus remembers, in its one Matrix file.
 
+use std::fs::exists;
 use std::io;
 
 use matrix_engine::{
@@ -26,8 +27,10 @@ pub struct Matrix {
     begun: Vec<Begun>,
 }
 
-/// Its file, in the Nexus's place.
-const FILE: &str = "flow.memory";
+/// Its file, in the Nexus's place, and that of each release before 1.16.0,
+/// which is of another form.
+const FILE: &str = "permaflows.matrix";
+const FORMER: &str = "flow.memory";
 
 /// What a table is of.
 trait Tabled: Sized {
@@ -86,6 +89,11 @@ pub trait Remembering: Sized {
 
 impl Remembering for Matrix {
     fn open() -> io::Result<Self> {
+        if exists(FORMER)? && !exists(FILE)? {
+            eprintln!(
+                "{FORMER} is the store of a Flow before 1.16.0: it is not read, and is left as it is. {FILE} is begun beside it, with nothing in it."
+            );
+        }
         let open = EngineOpen::new(FILE, SchemaVersion::new(1))
             .with_family(&Row::table())
             .with_family(&Begun::table());

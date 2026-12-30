@@ -9,7 +9,9 @@ use translator::Worded;
 use crate::Open;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
 use crate::tuned::Declared;
-use crate::tuning::{Carrier, Effect, FlagName, Harness, Held, JsonText, Tuning, Value as Carried};
+use crate::tuning::{
+    Carrier, Effect, FlagName, Harness, Held, JsonText, Telling, Tuning, Value as Carried,
+};
 
 /// The variables of a flow's pane, and the arguments of its harness.
 pub struct Start {
@@ -50,14 +52,9 @@ impl Starting for Open {
                     start.variables[&variable.variable_name.0] = json!(variable.variable_value.0);
                 }
                 Effect::Json(property) => {
-                    let mut value = tuning.held(&property.held)?;
                     let object = objects.entry(&property.carrier).or_default();
-                    let held = object.entry(&property.property_name.0);
-                    let held = held.or_insert_with(|| json!([]));
-                    match (held.as_array_mut(), value.as_array_mut()) {
-                        (Some(held), Some(further)) => held.append(further),
-                        _ => *held = value,
-                    }
+                    let held = object.entry(&property.property_name.0).or_default();
+                    held.join(tuning.held(&property.held)?);
                 }
                 Effect::Parameters(_) => {}
                 Effect::Toml(property) => {
@@ -75,6 +72,25 @@ impl Starting for Open {
             start.carry(carrier, json!(object).to_string());
         }
         Ok(start)
+    }
+}
+
+/// What is declared of one property, with what is declared of it further.
+trait Joining {
+    fn join(&mut self, further: Self);
+}
+
+impl Joining for Value {
+    fn join(&mut self, further: Self) {
+        match (self, further) {
+            (Self::Object(held), Self::Object(further)) => {
+                for (name, value) in further {
+                    held.entry(name).or_insert_with(Self::default).join(value);
+                }
+            }
+            (Self::Array(held), Self::Array(mut further)) => held.append(&mut further),
+            (held, further) => *held = further,
+        }
     }
 }
 
@@ -162,8 +178,14 @@ impl Holding for Tuning {
             Held::Hooks(hooks) => {
                 let mut events = BTreeMap::<&str, Vec<Value>>::new();
                 for hook in hooks {
-                    let told = hook.told.word().replace('\'', r"'\''");
-                    let command = format!("{} '{told}'", self.hook_program.0);
+                    let hooking = &self.hooking;
+                    let telling = Telling {
+                        told: hook.told.clone(),
+                        times: hooking.times,
+                        pause: hooking.pause,
+                    };
+                    let telling = telling.word().replace('\'', r"'\''");
+                    let command = format!("{} '{telling}'", hooking.hook_program.0);
                     let mut called =
                         json!({ "hooks": [{ "type": "command", "command": command }] });
                     if let Some(matcher) = &hook.matcher_option {

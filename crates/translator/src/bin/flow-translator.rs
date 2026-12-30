@@ -1,7 +1,6 @@
 //! The translator, beside the Nexus.
 
-use std::io::{self, Read, Write};
-use std::os::unix::net::UnixStream;
+use std::io;
 
 use flow_emission::tuning::Tuning;
 use flow_emission::{Beginning, Emission, FLOW_ID};
@@ -9,18 +8,24 @@ use rustix::net::sockopt::socket_peercred;
 use signal_flow::{Call, FlowId, Input, Output};
 use translator::{Translating, Worded};
 use translator_contract::{
-    Dialing, NEXUS, NEXUS_META, Serving, TRANSLATOR, TRANSLATOR_META, TUNING,
+    CLASSIC_STOCK_LIMITS as LIMITS, Connection, Dialing, NEXUS, NEXUS_META, Serving, TRANSLATOR,
+    TRANSLATOR_META, TUNING,
 };
 
 fn main() -> io::Result<()> {
-    let served = TRANSLATOR.serve(|stream| match stream.brings_signal()? {
-        true => stream.emit::<Emission>(),
-        false => stream.call(),
-    })?;
-    TRANSLATOR_META.serve(|stream| {
+    let served =
+        TRANSLATOR
+            .with_limits(LIMITS)
+            .serve(|stream| match stream.brings_signal()? {
+                true => stream.emit::<Emission>(),
+                false => stream.call(),
+            })?;
+    TRANSLATOR_META.with_limits(LIMITS).serve(|stream| {
         stream.carry::<meta_signal_flow::Input, meta_signal_flow::Output>(&NEXUS_META)
     })?;
-    TUNING.serve(|stream| stream.tune::<Tuning>())?;
+    TUNING
+        .with_limits(LIMITS)
+        .serve(|stream| stream.tune::<Tuning>())?;
     served.join().map_err(|_| io::Error::other("translator"))
 }
 
@@ -33,7 +38,7 @@ trait Calling {
     fn call(self) -> io::Result<()>;
 }
 
-impl Calling for UnixStream {
+impl Calling for Connection {
     fn flow(&self) -> Option<FlowId> {
         let process = socket_peercred(self).ok()?.pid.as_raw_nonzero();
         let environment = std::fs::read(format!("/proc/{process}/environ")).ok()?;
@@ -43,18 +48,16 @@ impl Calling for UnixStream {
         })
     }
 
-    fn call(mut self) -> io::Result<()> {
+    fn call(self) -> io::Result<()> {
         let flow_id_option = self.flow();
-        let mut text = String::new();
-        self.read_to_string(&mut text)?;
-        let answer = match Input::read(&text) {
+        let answer = match self.read_request::<Input>()? {
             Ok(input) => {
                 let session = match &input {
                     Input::Report(report) => Some(report.session_id.flow()),
                     _ => None,
                 };
                 let flow_id_option = flow_id_option.or(session);
-                let answer = NEXUS.ask::<Output>(&Call {
+                let answer = NEXUS.with_limits(self.limits()).ask::<Output>(&Call {
                     flow_id_option,
                     input,
                 });
@@ -62,6 +65,6 @@ impl Calling for UnixStream {
             }
             Err(error) => error.word(),
         };
-        self.write_all(answer.as_bytes())
+        self.write_text(&answer)
     }
 }

@@ -5,7 +5,6 @@ use std::error::Error;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use datom_codec::OpenEnum;
 use meta_signal_flow::Settings;
 use nexus::Unobserved;
 use nexus_querying::{ExchangeFollowing, Patience, Querying, QueryingConnection};
@@ -31,8 +30,8 @@ impl Composing for Settings {
             modules.partition(|module| self.system_kinds.0.contains(&module.module_kind));
         let asked = self.asked(Call(Input::ComposeStartup(StartupSelection {
             caller_faculty: CallerFaculty {
-                faculty_role: FacultyRole(address.role.variant_name().to_owned()),
-                faculty_domain: FacultyDomain(address.domain.variant_name().to_owned()),
+                faculty_role: FacultyRole(address.role.0.clone()),
+                faculty_domain: FacultyDomain(address.domain.0.clone()),
             },
             target: target.clone(),
             system_modules: SystemModules(system),

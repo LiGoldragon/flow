@@ -2,12 +2,12 @@
   { PLACE/herdr/sessions/t/herdr.sock 30000 120000 1500 }
   PLACE/flows
   PLACE/work
-  flow-hook
+  { flow-hook 20 250 }
   { flow-mcp
     flow
     «The Flow Nexus: one request, as its datom, answered with the answer’s datom. The sender is never written.
 
-An address is { Role Domain }, as { Direction System }; a word that is new begins small, as in { Code example }. A message goes to one with Send:
+An address is { Role Domain }, as { Direction System } or { Code example }. A message goes to one with Send:
 Send.{ { Direction System } Question.«…» } gives Sent.q3w5, the id of what was sent: admitted, not yet read.
 
 What can be sent so:
@@ -32,9 +32,9 @@ AfterHandover.[ … ], in a first prompt: what the flow before yours was given a
 Typed.{ q3w5 «…» }: what the living typed to the flow before yours, which had no time for it. Reminder.{ q3w5 «…» }: a reminder asked for, or that of a Task you gave whose minutes have passed. RefreshFailed.{ q3w5 { Code example } NoHandover }: that one runs on in its old flow, and why. Refused.{ q3w5 UnknownFlow.f58186 }: that flow ended before it was given what you sent by SendFlow; Send reaches the next. Refused.{ q3w5 Gateway.«…» }: its harness would not take what you sent, and says why; it was not read, and nothing is open of it.
 Read.{ Code example } shows its permaflow: last what waits to be put in, and what is still open there.  Metaflows lists every address, MetaflowsWithIds with what runs.
 SendPermaflow.{ k7p2 Notice.«…» } and SendFlow.{ f58186 Notice.«…» } send by ID.
-MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Address.{ Code example } }, and so Model.Opus, Effort.Native.high, Purpose.«…», Modules.[ { Intent chat Single.0 } ], Features.[ NoBashTool ], Root./home/li/primary. StartWith.{ { Code example } None } starts its first flow. After its TakeDown, EditPermaflow.{ k7p2 NoConfiguration }, then NoAddress, gives its address up, for another to take; ReadPermaflow.k7p2 shows what is kept of it.
+MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Address.{ Code example } }, and so Model.Opus, Effort.Native.high, Purpose.«…», Modules.[ { Intent chat Single.0 } ], Features.[ NoBashTool ], Root./home/li/primary. Continuity.Manual has it refreshed by a Refresh alone, however large it is; Continuity.OneShot has it taken down once its work is done: as it rests, with nothing open that it was asked, or asked; Continuity.Maintained is neither. StartWith.{ { Code example } None } starts its first flow. After its TakeDown, EditPermaflow.{ k7p2 NoConfiguration }, then NoAddress, gives its address up, for another to take; ReadPermaflow.k7p2 shows what is kept of it.
 
-Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refused.… says why a request was not done; Refused.Replaced.f58186: the flow after that one is being started; Send reaches it. Refused.Unbegun: the next flow did not say it had its first prompt, and the one before runs on.»
+Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refused.… says why a request was not done; Refused.Replaced.f58186: the flow after that one is being started; Send reaches it. Refused.Unbegun: the next flow did not say it had its first prompt, and the one before runs on. Refused.NotOpen.q3w5: your Result, Done or Withdrawal was not sent: what it names is not open there, for it was never asked, is answered already, or was withdrawn. Refused.AskedBy.{ Direction System }: nor was this: that one asked it, and it goes there. Unsubmitted, alone or in a Refused: nothing was done, for the one that does it was not up: send it again. Unanswered: it may have been done, or not: Read shows it.»
     «One request, as its datom.» }
   [ { Claude
       [ { Flag.--session-id «» Session } ]
@@ -42,7 +42,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
       [ { Flag.--name «» Title } { Flag.--system-prompt-file «» SystemPromptFile } { Flag.--model «» ModelName } { Flag.--effort «» EffortLevel } ]
       [
         Arguments.[ --dangerously-skip-permissions ]
-        Environment.{ CLAUDE_CONFIG_DIR PLACE/claude } Environment.{ ANTHROPIC_BASE_URL http://127.0.0.1:PORT } Environment.{ ANTHROPIC_API_KEY played } Environment.{ DISABLE_AUTOUPDATER 1 } Environment.{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1 }
+        Environment.{ CLAUDE_CONFIG_DIR PLACE/claude } Environment.{ ANTHROPIC_BASE_URL http://127.0.0.1:PORT } Environment.{ ANTHROPIC_API_KEY played } Environment.{ DISABLE_AUTOUPDATER 1 } Environment.{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1 } Environment.{ CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH 8192 }
         Json.{ Flag.--mcp-config mcpServers Server.«{"type":"stdio","alwaysLoad":true}» }
         List.{ --disallowedTools [ AskUserQuestion DesignSync EnterWorktree ExitWorktree Monitor RemoteTrigger LSP NotebookEdit PushNotification ReadNotifications ListAgents SendMessage ] }
         Json.{ Flag.--settings permissions JsonText.«{"defaultMode":"bypassPermissions"}» }

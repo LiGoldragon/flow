@@ -123,6 +123,13 @@ pub struct Investigator(pub signal_flow::Address);
 )]
 pub struct Beginning(pub i64);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Pause(pub i64);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -137,6 +144,7 @@ pub struct Settings {
     pub ahead: Ahead,
     pub investigator_option: core::option::Option<Investigator>,
     pub beginning: Beginning,
+    pub pause: Pause,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -220,7 +228,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-7254711737810655023i64),
+    ::signal::ContractDigest(4918517506709090517i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

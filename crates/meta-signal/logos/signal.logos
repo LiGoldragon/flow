@@ -47,6 +47,11 @@ Signal
   ; The milliseconds a harness may take to say that it has what it was given.
   Beginning.Integer
 
+  ; The milliseconds until its translator, where it is not there, is asked again;
+  ; and until a wait for a flow at rest is, where that failed: it says nothing of
+  ; the flow.
+  Pause.Integer
+
   Settings.{
     Curriculum
     Outsider
@@ -55,4 +60,5 @@ Signal
     ⟦ ModelRecord ⟧
     Ahead
     Option<Investigator>
-    Beginning } ]
+    Beginning
+    Pause } ]

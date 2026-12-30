@@ -12,7 +12,7 @@
   "git+https://github.com/LiGoldragon/signal-matrix.git?rev=70093dda1bba78aea3c0dc09e1096290beac66ce#signal-matrix@0.2.0": "1yy3xdxg9jlyadsqsklmn3qy7m1xvngzbv648x2p48kqcfn10j25",
   "git+https://github.com/LiGoldragon/signal?rev=96e32521f36ea84992d21f12369a21605502f339#20.0.0": "0ri3b87qdwk9jy637i58dbka4dprkshphsa3p0byh3r6ywa4rb69",
   "git+https://github.com/LiGoldragon/translator?rev=62dc649ef128e337daa9808d0ef33bba148018ad#translator-contract@0.9.2": "1z6wwl3v9hs7dja7pk2v4ka87fphh5896724m7mpky42y9fij1xx",
-  "git+https://github.com/LiGoldragon/translator?rev=9c95fb4da3b70ff0a601187263fbf82d5410ebbd#0.1.2": "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f",
-  "git+https://github.com/LiGoldragon/translator?rev=9c95fb4da3b70ff0a601187263fbf82d5410ebbd#translator-contract@0.1.2": "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f",
-  "git+https://github.com/LiGoldragon/translator?rev=a14353a7a592263e852d9ad4f0af588da82e9b62#0.16.0": "0b1x74859y4w682pxgyjlxc6wijv43x8nzaya91f08xb6a3vc902"
+  "git+https://github.com/LiGoldragon/translator?rev=a14353a7a592263e852d9ad4f0af588da82e9b62#0.16.0": "0b1x74859y4w682pxgyjlxc6wijv43x8nzaya91f08xb6a3vc902",
+  "git+https://github.com/LiGoldragon/translator?rev=aa41ab3ec964517acb63ad908359384d5c87e8e3#0.1.5": "134bivz4jq5135giirfh9n1isdf4jg2nvmnv5qpa0xspcmbj5s7m",
+  "git+https://github.com/LiGoldragon/translator?rev=aa41ab3ec964517acb63ad908359384d5c87e8e3#translator-contract@0.1.5": "134bivz4jq5135giirfh9n1isdf4jg2nvmnv5qpa0xspcmbj5s7m"
 }

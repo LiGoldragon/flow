@@ -9,5 +9,6 @@
     { Sol Hermes of-flow/model Native.medium 160000 } ]
   20000
   Some.{ Direction System }
-  5000
+  15000
+  250
 }

@@ -6,11 +6,11 @@
 //! tells something, and when it comes to rest. Nothing looks again by itself.
 
 use std::sync::mpsc::channel;
-use std::thread::spawn;
+use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
 use flow_emission::{
-    Emission, Note, Outcome, Part, Prompt, Put, Reaching, Rest, Seat, Still, Undone,
+    Emission, Note, Outcome, Part, Prompt, Put, Reaching, Rest, Seat, Still, Undone, Untaken,
 };
 use nexus::Unobserved;
 use signal_curriculum_nexus::Target;
@@ -18,7 +18,9 @@ use signal_flow::{
     Address, Current, Delivered, Event, FlowId, Message, Next, Permaflow, PermaflowId,
     RefreshFailed_Data, Refreshing, Refusal, Report_Data, RequestId, Whose,
 };
-use translator_contract::{Dialing, TRANSLATOR};
+use translator_contract::{
+    CLASSIC_STOCK_LIMITS, ConfiguredSocket, Dialing, FirstAnswer, TRANSLATOR,
+};
 
 use crate::index::{By, Chosen, Flows, Indexing, Tabling};
 use crate::launch::Launching;
@@ -74,27 +76,25 @@ impl Delivering for Flows {
                 let letter = message.delivered(&address, || rows.request_id());
                 let id = letter.id().clone();
                 let withdraws = matches!(letter, Delivered::Withdrawal(_));
-                let asked = match (&letter, from) {
-                    (Delivered::Task(task), Some(from)) => {
-                        rows[from].due_vector.push(Due {
-                            request_id: id.clone(),
-                            moment: Moment::after(&task.minutes),
-                            string: task.string.clone(),
-                        });
-                        None
-                    }
-                    (Delivered::Result(_) | Delivered::Done(_), from) => from,
-                    _ => withdraws.then_some(to),
-                };
-                if let Some(asked) = asked
-                    && let Some(mut open) = rows[asked].permaflow.asked(&id)
-                    && let Some(asker) = open.address().cloned()
-                {
-                    let at = &rows[to].permaflow.address_option;
-                    if !withdraws && at.as_ref() != Some(&asker) {
+                if let (Delivered::Task(task), Some(from)) = (&letter, from) {
+                    rows[from].due_vector.push(Due {
+                        request_id: id.clone(),
+                        moment: Moment::after(&task.minutes),
+                        string: task.string.clone(),
+                    });
+                }
+                if letter.replies() {
+                    let asked = if withdraws { Some(to) } else { from };
+                    let open = asked.and_then(|asked| {
+                        let mut open = rows[asked].permaflow.asked(&id)?;
+                        Some((asked, open.address()?.clone(), open))
+                    });
+                    let (asked, asker, open) = open.ok_or(Refusal::NotOpen(id.clone()))?;
+                    let at = rows[to].permaflow.address_option.as_ref();
+                    if Some(&asker) != if withdraws { Some(&address) } else { at } {
                         return Err(Refusal::AskedBy(asker));
                     }
-                    if letter.answers(&open) || withdraws && asker == address {
+                    if letter.answers(&open) {
                         for row in rows.iter_mut() {
                             row.due_vector.retain(|due| due.request_id != id);
                         }
@@ -136,9 +136,8 @@ impl Delivering for Flows {
                 };
                 match report.event {
                     Event::Prompted(whose) => {
-                        let empty = ids(row).is_empty();
                         let given = row.prompted(flow, whose, new);
-                        if empty && !heard.watched {
+                        if !std::mem::replace(&mut heard.turning, true) {
                             heard.began = ids(row);
                         }
                         heard.prompts += 1;
@@ -148,9 +147,10 @@ impl Delivering for Flows {
                     }
                     Event::Stopped(tokens) => {
                         row.sized(flow, |model| settings.large(&tokens, model), new);
-                        let these = |letter: &Delivered| heard.stopped.contains(letter.id());
+                        let these = |letter: &Delivered| heard.began.contains(letter.id());
                         row.over(flow, these, &heard.covered);
-                        heard.stopped = ids(row);
+                        heard.began = ids(row);
+                        heard.turning = !heard.began.is_empty();
                     }
                 }
                 let runs = row.flow(flow);
@@ -175,7 +175,8 @@ pub trait Tending {
     fn tended(&self, id: PermaflowId);
 
     /// Does what there is to do for a permaflow: the refresh that is due once
-    /// its flow rests, or what waits put in its flow.
+    /// its flow rests, a OneShot taken down once its work is done, or what
+    /// waits put in its flow.
     fn tend(&self, id: &PermaflowId);
 
     /// Has what there is then typed in a flow's harness as one prompt, and
@@ -194,7 +195,12 @@ pub trait Tending {
     /// Waits for the end of this flow's turn, and tends its permaflow then.
     fn watch(&self, id: &PermaflowId, flow: &FlowId);
 
+    /// Has the translator do this. Where it is not there, it did nothing of it:
+    /// it is asked again, until it is.
     fn emit(&self, emission: Emission) -> Result<Outcome, Refusal>;
+
+    /// Waits until a thing that was not done is asked again.
+    fn pause(&self);
 
     /// Writes in the journal what was not done, where nobody waits for it.
     fn note(&self, row: &Permaflow, undone: Undone, done: Result<(), Refusal>);
@@ -222,12 +228,14 @@ impl Tending for Flows {
         let Some(flow) = &row.current_option else {
             return;
         };
-        if let Refreshing::Due(using) = &flow.refreshing
-            && !self.in_turn(&flow.flow_id)
-        {
-            let missed = self.launch(&row, using).map(drop);
-            let missed = missed.or_else(|refusal| self.missed(&row, refusal));
-            self.note(&row, Undone::Refreshing(flow.flow_id.clone()), missed);
+        if !self.in_turn(&flow.flow_id) {
+            if let Refreshing::Due(using) = &flow.refreshing {
+                let missed = self.launch(&row, using).map(drop);
+                let missed = missed.or_else(|refusal| self.missed(&row, refusal));
+                self.note(&row, Undone::Refreshing(flow.flow_id.clone()), missed);
+            } else if let Some(shut) = self.finish(&row, flow).transpose() {
+                return self.note(&row, Undone::Closing(flow.pane_id.clone()), shut);
+            }
         }
         let given = self.give_waiting(id);
         self.note(&row, Undone::Delivering(flow.flow_id.clone()), given);
@@ -255,32 +263,41 @@ impl Tending for Flows {
             if parts.is_empty() {
                 return Ok(Put::Submitted);
             }
-            let prompt = Emission::Prompt(Prompt {
+            let prompt = Prompt {
                 seat,
                 reaching: by,
                 part_vector: parts,
-            });
-            let Outcome::Prompting(put) = self.emit(prompt)? else {
-                return Err(Refusal::Unobserved(Unobserved::Unanswered));
             };
-            let put = put?;
-            if put == Put::Received {
-                let received = Report_Data {
-                    session_id: flow.session_id.clone(),
-                    event: Event::Prompted(Whose::Given(given)),
+            loop {
+                // Where the translator ended in it, it may have been put in, or not:
+                // its harness says so, or it is put in again.
+                let answer = match self.emit(Emission::Prompt(prompt.clone())) {
+                    Ok(Outcome::Prompting(put)) => Some(put?),
+                    _ => None,
                 };
-                self.report(&flow.flow_id, received)?;
+                if answer == Some(Put::Received) {
+                    let received = Report_Data {
+                        session_id: flow.session_id.clone(),
+                        event: Event::Prompted(Whose::Given(given.clone())),
+                    };
+                    self.report(&flow.flow_id, received)?;
+                }
+                let end = Instant::now() + settings.beginning();
+                let mut has = matches!(answer, Some(Put::Blocked | Put::Gone));
+                while !has {
+                    let wait = end.saturating_duration_since(Instant::now());
+                    let Ok(ids) = told.recv_timeout(wait) else {
+                        break;
+                    };
+                    left.retain(|id| !ids.contains(id));
+                    has = left.is_empty();
+                }
+                match answer {
+                    None if !has => {}
+                    _ if !has => return Err(Refusal::Unbegun),
+                    answer => return Ok(answer.unwrap_or(Put::Submitted)),
+                }
             }
-            let wait = Duration::from_millis(settings.beginning.0.unsigned_abs());
-            let end = Instant::now() + wait;
-            let mut has = matches!(put, Put::Blocked | Put::Gone);
-            while !has {
-                let wait = end.saturating_duration_since(Instant::now());
-                let ids = told.recv_timeout(wait).map_err(|_| Refusal::Unbegun)?;
-                left.retain(|id| !ids.contains(id));
-                has = left.is_empty();
-            }
-            Ok(put)
         });
         giving(None);
         put
@@ -296,7 +313,9 @@ impl Tending for Flows {
     }
 
     fn in_turn(&self, flow: &FlowId) -> bool {
-        self.heard().get(flow).is_some_and(|heard| heard.watched)
+        let heard = self.heard();
+        let heard = heard.get(flow);
+        heard.is_some_and(|heard| heard.turning || heard.watched)
     }
 
     fn watch(&self, id: &PermaflowId, flow: &FlowId) {
@@ -306,6 +325,7 @@ impl Tending for Flows {
             if std::mem::replace(&mut heard.watched, true) {
                 return;
             }
+            heard.turning = true;
         }
         let (flows, id, flow) = (self.clone(), id.clone(), flow.clone());
         spawn(move || {
@@ -323,10 +343,19 @@ impl Tending for Flows {
     }
 
     fn emit(&self, emission: Emission) -> Result<Outcome, Refusal> {
-        TRANSLATOR
-            .ask::<Result<Outcome, Unobserved>>(&emission)
-            .flatten()
-            .map_err(Refusal::Unobserved)
+        const TRANSLATOR_BOUNDED: ConfiguredSocket = TRANSLATOR.with_limits(CLASSIC_STOCK_LIMITS);
+        loop {
+            let answer = TRANSLATOR_BOUNDED.ask_with(&emission, FirstAnswer::Unbounded);
+            match answer.map_err(Unobserved::from).flatten() {
+                Err(Unobserved::Unsubmitted) => self.pause(),
+                outcome => return outcome.map_err(Refusal::Unobserved),
+            }
+        }
+    }
+
+    fn pause(&self) {
+        let pause = self.settings().pause.0.unsigned_abs();
+        sleep(Duration::from_millis(pause));
     }
 
     fn note(&self, row: &Permaflow, undone: Undone, done: Result<(), Refusal>) {
@@ -367,16 +396,23 @@ impl Tending for Flows {
 
 /// The parts of tending a permaflow.
 trait Caring {
+    /// Takes this flow down, where it is of a OneShot, and its work is done:
+    /// what is sent there from then on is refused, as Down.
+    fn finish(&self, row: &Permaflow, flow: &Current) -> Result<Option<()>, Refusal>;
+
     /// Puts what waits in the running flow. One whose harness is there no more
-    /// is opened again; one the living is asked in is let be until it rests.
+    /// is opened again; one the living is asked in is let be until it rests. Who
+    /// sent what it will not take is told so.
     fn give_waiting(&self, id: &PermaflowId) -> Result<(), Refusal>;
 
     /// Waits until a flow's turn is over, with whatever it is given meanwhile:
-    /// true, where it was asked for its handover in it, and gave none.
+    /// true, where it was asked for its handover in it, and gave none. A wait that
+    /// fails says nothing of the flow: it is asked again.
     fn ended(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal>;
 
-    /// Opens the running flow again, where nobody has since it was in this seat.
-    fn again(&self, id: &PermaflowId, seat: &Seat) -> Result<(), Refusal>;
+    /// Opens the running flow again, whose turn was cut, where nobody has since
+    /// it was so. What was in that waits again, also where it does not open yet.
+    fn again(&self, id: &PermaflowId, was: &Current) -> Result<(), Refusal>;
 
     /// The flow runs on, and the investigator is told, or the journal where
     /// there is none.
@@ -384,21 +420,49 @@ trait Caring {
 }
 
 impl Caring for Flows {
+    fn finish(&self, row: &Permaflow, flow: &Current) -> Result<Option<()>, Refusal> {
+        let kept = self.settings().previous_flows_kept;
+        let finished = self.change(|rows| {
+            let place = rows.place(By::Permaflow(&row.permaflow_id))?;
+            let finished = !rows.asked_by(&row.address_option) && rows[place].permaflow.finished();
+            if finished {
+                rows[place].permaflow.end(kept);
+            }
+            Ok(finished)
+        })?;
+        finished.then(|| self.shut(flow)).transpose()
+    }
+
     fn give_waiting(&self, id: &PermaflowId) -> Result<(), Refusal> {
         let mut reopened = false;
         loop {
             let row = self.row(By::Permaflow(id))?;
             let flow = row.running()?;
             let ready = |row: &Permaflow| row.ready(self.in_turn(&flow.flow_id));
-            let (letters, by) = ready(&row);
+            let (mut letters, by) = ready(&row);
             if letters.is_empty() {
                 return Ok(());
             }
             let put = self.give(flow, || {
                 let (letters, by) = ready(&self.row(By::Permaflow(id))?);
+                if by == Reaching::Interrupting
+                    && let Some(heard) = self.heard().get_mut(&flow.flow_id)
+                {
+                    heard.turning = false;
+                }
                 Ok((letters.into_iter().map(Part::Delivered).collect(), by))
-            })?;
-            match put {
+            });
+            letters.retain_mut(|letter| letter.address().is_some());
+            if let Err(refusal @ Refusal::Untaken(_)) = &put
+                && !letters.is_empty()
+            {
+                let untaken = Untaken {
+                    delivered_vector: letters,
+                    refusal: refusal.clone(),
+                };
+                return self.pass(id, |row| row.refused(&untaken));
+            }
+            match put? {
                 Put::Submitted | Put::Received if by == Reaching::Interrupting => {}
                 Put::Submitted | Put::Received => return Ok(()),
                 Put::Blocked => {
@@ -416,37 +480,49 @@ impl Caring for Flows {
 
     fn ended(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal> {
         let settings = self.settings();
+        let mut failed = None;
         loop {
             let seen = self.heard().get(flow).map(|heard| heard.prompts);
-            let seat = self.row(By::Permaflow(id)).and_then(|mut row| {
-                let there = row.flow(flow);
-                self.seat(there.ok_or_else(|| Refusal::UnknownFlow(flow.clone()))?)
-            });
-            let still = seat.clone();
-            let still = still.and_then(|seat| self.emit(Emission::Rest(Rest(seat))));
+            let mut row = self.row(By::Permaflow(id))?;
+            let Some(there) = row.flow(flow).cloned() else {
+                return Ok(false);
+            };
+            let still =
+                self.seat(&there)
+                    .and_then(|seat| match self.emit(Emission::Rest(Rest(seat)))? {
+                        Outcome::Resting(still) => still,
+                        _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
+                    });
+            let still = match still {
+                Ok(still) => still,
+                Err(refusal) => {
+                    if failed.as_ref() != Some(&refusal) {
+                        self.note(&row, Undone::Watching(flow.clone()), Err(refusal.clone()));
+                        failed = Some(refusal);
+                    }
+                    self.pause();
+                    continue;
+                }
+            };
             // Also where it has begun with more since.
-            if let Ok(Outcome::Resting(Ok(Still::Sized(sized)))) = &still {
+            if let Still::Sized(sized) = &still {
                 for untaken in &sized.untaken_vector {
-                    self.pass(id, |row| row.refused(flow, untaken))?;
+                    self.pass(id, |row| row.refused(untaken))?;
                 }
             }
             let mut all = self.heard();
             let Some(heard) = all.get_mut(flow) else {
                 return Ok(false);
             };
-            if Some(heard.prompts) != seen && still.is_ok() {
+            if Some(heard.prompts) != seen {
                 continue;
             }
-            heard.watched = false;
-            let Outcome::Resting(still) = still? else {
-                return Err(Refusal::Unobserved(Unobserved::Unanswered));
-            };
-            let still = still?;
+            (heard.turning, heard.watched) = (false, false);
             match &still {
                 Still::Gone => return Ok(false),
                 Still::Cut => {
                     drop(all);
-                    return self.again(id, &seat?).map(|()| false);
+                    return self.again(id, &there).map(|()| false);
                 }
                 Still::Resting | Still::Sized(_) => {}
             }
@@ -461,12 +537,15 @@ impl Caring for Flows {
         }
     }
 
-    fn again(&self, id: &PermaflowId, seat: &Seat) -> Result<(), Refusal> {
+    fn again(&self, id: &PermaflowId, was: &Current) -> Result<(), Refusal> {
         let _hands = self.hands(id);
         let row = self.row(By::Permaflow(id))?;
-        let there = |flow: &Current| flow.flow_id == seat.flow_id && flow.pane_id == seat.pane_id;
+        let there = |flow: &Current| flow.flow_id == was.flow_id && flow.pane_id == was.pane_id;
         match row.current_option.as_ref().is_some_and(there) {
-            true => self.reopen(&row).map(drop),
+            true => {
+                self.alter(id, Permaflow::cut)?;
+                self.reopen(&row).map(drop)
+            }
             false => Ok(()),
         }
     }
@@ -500,12 +579,13 @@ impl Caring for Flows {
 
 pub trait Resuming {
     /// Takes up what was there as the Nexus ended. A flow that was to follow,
-    /// and did not yet, is closed.
+    /// and did not yet, is closed. What was being given then waits as all else
+    /// does, until its harness may have said that it has it.
     fn resume(&self) -> Result<(), Refusal>;
 
-    /// Takes up what there is for these flows: what waits, and the turns that
-    /// may be under way.
-    fn take_up(&self, these: impl Fn(&Current) -> bool) -> Vec<FlowId>;
+    /// Takes up what there is for these flows: the turns that may be under way, and
+    /// what waits as they rest; and, after so long, what waits still.
+    fn take_up(&self, after: Duration, these: impl Fn(&Current) -> bool) -> Vec<FlowId>;
 
     /// Those whose harness this is.
     fn harness_up(&self, target: &Target) -> Vec<FlowId>;
@@ -526,24 +606,31 @@ impl Resuming for Flows {
                 self.begin(&flow.flow_id, record)?;
             }
         }
-        self.take_up(|_| true);
+        self.take_up(settings.beginning(), |_| true);
         Ok(())
     }
 
-    fn take_up(&self, these: impl Fn(&Current) -> bool) -> Vec<FlowId> {
-        let mut taken = Vec::new();
-        for Row { permaflow: row, .. } in self.rows() {
-            if let Some(flow) = row.current_option.filter(&these) {
-                self.watch(&row.permaflow_id, &flow.flow_id);
-                self.tended(row.permaflow_id);
-                taken.push(flow.flow_id);
-            }
+    fn take_up(&self, after: Duration, these: impl Fn(&Current) -> bool) -> Vec<FlowId> {
+        let rows = self.rows().into_iter().filter_map(|row| {
+            let flow = row.permaflow.current_option.filter(&these)?;
+            Some((row.permaflow.permaflow_id, flow.flow_id))
+        });
+        let (ids, taken): (Vec<_>, Vec<_>) = rows.collect();
+        for (id, flow) in ids.iter().zip(&taken) {
+            self.watch(id, flow);
         }
+        let flows = self.clone();
+        spawn(move || {
+            sleep(after);
+            for id in ids {
+                flows.tended(id);
+            }
+        });
         taken
     }
 
     fn harness_up(&self, target: &Target) -> Vec<FlowId> {
-        self.take_up(|flow| {
+        self.take_up(self.settings().beginning(), |flow| {
             self.record(flow)
                 .is_ok_and(|record| record.target == *target)
         })

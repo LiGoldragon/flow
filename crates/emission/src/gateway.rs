@@ -270,8 +270,8 @@ trait Asking {
     /// Makes a session, with a title that no other has.
     fn create(&mut self, given: Value, title: &str) -> Result<SessionId, Said>;
 
-    /// Whether the flow's prompt is there for a session: what is wrong with
-    /// the plugin that puts it in is refused.
+    /// Whether the flow's prompt is there for a session. One that will not take
+    /// is Untaken; the gateway refuses it where the plugin is not there.
     fn takes(&mut self, session: &SessionId, there: &Value) -> Result<bool, Refusal>;
 
     fn stop(&mut self, session: &SessionId, there: &Value) -> Result<(), Said>;
@@ -435,10 +435,9 @@ impl Asking for Line {
     fn takes(&mut self, session: &SessionId, there: &Value) -> Result<bool, Refusal> {
         let method = format!("plugin.{FLOW}.takes");
         let model = &there["info"]["model"];
-        match self.ask(&method, json!({ "session_id": session.0, "model": model })) {
-            Ok(takes) => Ok(takes == true),
-            Err(Said::No(why)) => Err(Refusal::Untaken(why)),
-            Err(lost) => Err(lost.into()),
+        match self.ask(&method, json!({ "session_id": session.0, "model": model }))? {
+            Value::String(why) => Err(Refusal::Untaken(why)),
+            takes => Ok(takes == true),
         }
     }
 
@@ -516,7 +515,8 @@ trait Turning {
     /// It is of a turn: what that began with, or how it ended.
     fn turns(&self) -> bool;
 
-    /// It ended, and was a turn of its own: not taken into the one that ran.
+    /// It ended, and was a turn of its own: not taken into the one that ran, nor
+    /// taken back from the queue, as all in it is where that one is cut.
     fn ends(&self) -> bool;
 
     /// The gateway was stopped, and has cut it: it warns whoever began it.
@@ -538,7 +538,8 @@ impl Turning for Value {
     }
 
     fn ends(&self) -> bool {
-        self["type"] == "message.complete" && self["payload"]["outcome"] != "steered"
+        let own = |outcome| self["payload"]["outcome"] == outcome;
+        self["type"] == "message.complete" && !own("steered") && !own("cancelled")
     }
 
     fn cut(&self) -> bool {

@@ -5,9 +5,9 @@ use std::mem::take;
 use flow_emission::{Opened, Reaching, Untaken};
 use meta_signal_flow::PreviousFlowsKept;
 use signal_flow::{
-    Address, Current, Delivered, Delivered_Living_Data, Delivered_Task_Data, FlowId, Handover,
-    Message, Model, Next, Permaflow, PreviousFlow, Refreshing, Refusal, Refused_Data, Reply,
-    RequestId, Said, Typed_Data, Using, Whose,
+    Address, Continuity, Current, Delivered, Delivered_Living_Data, Delivered_Task_Data, FlowId,
+    Handover, Message, Model, Next, Permaflow, PreviousFlow, Refreshing, Refusal, Refused_Data,
+    Reply, RequestId, Said, Typed_Data, Using, Whose,
 };
 
 pub trait Continuing {
@@ -35,8 +35,11 @@ pub trait Continuing {
     fn prompted(&mut self, flow: &FlowId, whose: Whose, id: RequestId) -> Vec<RequestId>;
 
     /// The running flow is asked for its handover once, where it is large for
-    /// its model.
+    /// its model, and is not refreshed by hand alone.
     fn sized(&mut self, flow: &FlowId, large: impl Fn(&Model) -> bool, id: RequestId);
+
+    /// It is a OneShot, and its running flow has nothing left to do.
+    fn finished(&self) -> bool;
 
     /// These, of what the running flow was given, are of a turn that is over.
     /// What its handover covers is held no more, but for what is asked.
@@ -65,13 +68,15 @@ pub trait Continuing {
     /// was not told of waits for it.
     fn follow(&mut self, told: &[Delivered], kept: PreviousFlowsKept) -> Vec<(Address, Delivered)>;
 
-    /// The running flow's harness is opened again: what was of its turn waits
-    /// again.
+    /// The running flow's turn was cut: what was in it waits again.
+    fn cut(&mut self);
+
+    /// The running flow's harness is opened again: its turn was cut.
     fn again(&mut self, opened: Opened);
 
-    /// The harness of this flow would not take these: they are of its turn no
-    /// more. Gives who is told so.
-    fn refused(&mut self, flow: &FlowId, untaken: &Untaken) -> Vec<(Address, Delivered)>;
+    /// Its harness would not take these: it has them no more. Gives who is told
+    /// so.
+    fn refused(&mut self, untaken: &Untaken) -> Vec<(Address, Delivered)>;
 }
 
 /// What is delivered, whatever it is.
@@ -83,6 +88,9 @@ pub trait Lettered {
 
     /// It is open until it is answered.
     fn asks(&self) -> bool;
+
+    /// It names what it is to.
+    fn replies(&self) -> bool;
 
     /// It is the reply that closes that one.
     fn answers(&self, asked: &Self) -> bool;
@@ -138,10 +146,16 @@ impl Lettered for Delivered {
         matches!(self, Self::Question(_) | Self::Task(_))
     }
 
+    fn replies(&self) -> bool {
+        matches!(self, Self::Result(_) | Self::Done(_) | Self::Withdrawal(_))
+    }
+
     fn answers(&self, asked: &Self) -> bool {
         matches!(
             (self, asked),
-            (Self::Result(_), Self::Question(_)) | (Self::Done(_), Self::Task(_))
+            (Self::Result(_), Self::Question(_))
+                | (Self::Done(_), Self::Task(_))
+                | (Self::Withdrawal(_), Self::Question(_) | Self::Task(_))
         )
     }
 
@@ -253,11 +267,22 @@ impl Continuing for Permaflow {
         if let Some(running) = &mut self.current_option
             && running.flow_id == *flow
             && running.refreshing == Refreshing::Unasked
+            && self.configuration.continuity != Continuity::Manual
             && large(&running.model)
         {
             running.refreshing = Refreshing::Asked;
             running.alone.0.push(Delivered::HandoverRequest(id));
         }
+    }
+
+    fn finished(&self) -> bool {
+        let Some(flow) = &self.current_option else {
+            return false;
+        };
+        let given = [&flow.turn.0, &flow.urgent.0, &flow.alone.0, &self.waiting.0];
+        self.configuration.continuity == Continuity::OneShot
+            && given.into_iter().flatten().all(Lettered::requests_handover)
+            && !self.pending.0.iter().any(Lettered::asks)
     }
 
     fn over(&mut self, flow: &FlowId, these: impl Fn(&Delivered) -> bool, covered: &[RequestId]) {
@@ -343,9 +368,8 @@ impl Continuing for Permaflow {
         refused
     }
 
-    fn again(&mut self, opened: Opened) {
+    fn cut(&mut self) {
         if let Some(flow) = &mut self.current_option {
-            (flow.session_id, flow.pane_id) = (opened.session_id, opened.pane_id);
             let cut = take(&mut flow.turn.0).into_iter();
             let (asked, cut): (Vec<_>, Vec<_>) = cut.partition(Lettered::requests_handover);
             flow.alone.0.extend(asked);
@@ -353,10 +377,17 @@ impl Continuing for Permaflow {
         }
     }
 
-    fn refused(&mut self, flow: &FlowId, untaken: &Untaken) -> Vec<(Address, Delivered)> {
+    fn again(&mut self, opened: Opened) {
+        self.cut();
+        if let Some(flow) = &mut self.current_option {
+            (flow.session_id, flow.pane_id) = (opened.session_id, opened.pane_id);
+        }
+    }
+
+    fn refused(&mut self, untaken: &Untaken) -> Vec<(Address, Delivered)> {
         let these = |held: &mut Delivered| untaken.delivered_vector.iter().any(|it| it.is(held));
-        let turn = self.flow(flow).map(|flow| &mut flow.turn.0);
-        let refused = turn.into_iter().flat_map(|turn| turn.extract_if(.., these));
+        let lists = self.lists();
+        let refused = lists.flat_map(|letters| letters.extract_if(.., these));
         refused
             .filter_map(|letter| letter.refused(&untaken.refusal))
             .collect()

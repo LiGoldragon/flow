@@ -85,32 +85,20 @@ Signal
   FlowId.String
   RequestId.Id
 
-  ; Who is spoken to. A word added while it runs begins with a small letter.
-  ; The Matrix knows one of these by its place: a new one comes last, and none
-  ; is taken away, so that what was kept under a former name is still read.
-  Role.( Direction Design Code Audit Operation Assistance Exchange SimpleDesign Outside )
-  Domain.(
-    Accounting Auxiliary Book Buzz Caller Canary Capsule Claude ClaudeDesktop
-    Code Codex CodexServer Commit Communication ContextModules ContextNexus
-    CriomOS Criome Curriculum Design DiskSpace Energy Ethos EthosAdoption
-    EthosSecondEdition EthosZero FirstLabor Flow FlowNexus FlowTranslator
-    FlowZero Gathering General Harness Heartbeat Hermes Implementation
-    Listener Lojix Loom Mail Mapping MediaCenter Messenger ModuleCode
-    ModuleLanding Nexus NexusCore Ontology Opus Orchestrate PageBuilder Relay
-    Research SecondEthos SecondLabor Sema Sol Sonnet System ThirdLabor
-    VideoEditing Vision Visualization Weaving Workspace ZeusScreen
-    Avatar CommunicationAstra ContextModulesAstra CurriculumReview FirstRedraw
-    FirstSpiritual FlowNexusAstra FlowNexusReview ListenerAstra ListenerSol
-    Logos LogosAdoption LogosRenaming LogosZero LogosZeroAstra LojixAstra
-    Network NexusCoreAstra Protos SecondRedraw SecondSpiritual ShellProbe
-    Simple ThirdRedraw ThirdSpiritual TranslatorAstra TranslatorFable
-    WorkTrees )
+  ; Who is spoken to: any two words.
+  Role.String
+  Domain.String
   Address.{ Role Domain }
 
   ; What a permaflow is started with. The modules' own kinds say which of the
   ; two prompts each is in; a Default effort is the model's. What a feature does
   ; to the launch, and the Root of a permaflow that names none, are the
   ; translator's.
+  ;
+  ; Its Continuity is how its flows go on. A Maintained one is asked for its
+  ; handover near its size, and refreshed; a Manual one is refreshed by a Refresh
+  ; alone; a OneShot is taken down where its flow rests and its work is done:
+  ; nothing waits for it, and nothing is open that it was asked, or that it asked.
   Model.[ Fable Opus Sonnet Haiku Astra Sol Luna Terra ]
   Effort.[ Default Native.String ]
   Purpose.String
@@ -118,15 +106,25 @@ Signal
   FeatureName.String
   Features.⟦ FeatureName ⟧
   Root.String
-  Configuration.{ Option<Model> Effort Option<Purpose> Modules Features Option<Root> }
+  Continuity.[ Maintained Manual OneShot ]
+  Configuration.{
+    Option<Model>
+    Effort
+    Option<Purpose>
+    Modules
+    Features
+    Option<Root>
+    Continuity }
   Edit.[
-    Address Model Effort Purpose Modules Features Root
+    Address Model Effort Purpose Modules Features Root Continuity
     NoConfiguration NoAddress ]
 
   ; What is sent. A Reply names what it is to: a Result a Question, a Done a
-  ; Task, and a Withdrawal the one of either that its sender asks no more. A
-  ; reply to what is open goes to whoever asked it: sent elsewhere, it is
-  ; Refused, and AskedBy names the asker by the address it has now.
+  ; Task, and a Withdrawal the one of either that its sender asks no more. What
+  ; it names is open with whoever replies, or, for a Withdrawal, with whoever it
+  ; is sent to: else it is Refused, as NotOpen. A reply goes to whoever asked,
+  ; and a Withdrawal comes from there: else it is Refused, and AskedBy names the
+  ; asker by the address it has now.
   Context.String
   Verbatim.String
   Minutes.Integer
@@ -231,7 +229,7 @@ Signal
   ; prompt its harness did not say it has: it was not up yet, or the living had
   ; a menu open. Gateway is what a harness's gateway said where it did not do
   ; what it was asked. Untaken is a flow that would not have its own system
-  ; prompt there, and why: it is not begun.
+  ; prompt there, and why: it is not begun, or is not given what was sent it.
   MatrixFault.[ Unread Unwritten ]
   Refusal.[
     Down.Address
@@ -260,4 +258,5 @@ Signal
     MatrixFault
     Gateway.String
     Untaken.String
-    Configured.Address ] ]
+    Configured.Address
+    NotOpen.RequestId ] ]

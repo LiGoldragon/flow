@@ -89,7 +89,7 @@ class Flow:
             return {"request": {}}
 
     def takes(self, params, *, session_id, **_):
-        """Whether this session has its flow's prompt here; what does not take is an error."""
+        """Whether this session has its flow's prompt here, or why that will not take."""
         file = self.own(session_id, "md")
         if not file.exists():
             return False
@@ -98,10 +98,10 @@ class Flow:
             for request in requests if prompt else []:
                 tried = apply_llm_request_middleware(request | model, session_id=session_id, api_mode=kind).payload
                 if tried.get("model") == params["model"]:
-                    raise RuntimeError(f"a provider may know {params['model']}, so a request could pass Flow by: the settings are to name it with {self.mark} before it")
+                    return f"a provider may know {params['model']}, so a request could pass Flow by: name it with {self.mark} before it, in the settings, or here by /model"
                 tried = json.dumps(tried)
                 if json.dumps(prompt) not in tried or OWN in tried:
-                    raise RuntimeError(f"the flow's prompt does not take the place of Hermes's in a request of {kind}")
+                    return f"the flow's prompt does not take the place of Hermes's in a request of {kind}"
         return True
 
     def served(self, method, session="", **params):

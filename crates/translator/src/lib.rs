@@ -5,6 +5,6 @@ mod hook;
 mod mcp;
 mod own;
 
-pub use hook::Telling;
+pub use hook::Reporting;
 pub use mcp::{Serving, ToolServer};
 pub use own::{Given, OwnSocket, Reaching};

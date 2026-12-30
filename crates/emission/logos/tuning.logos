@@ -21,12 +21,16 @@ Library
 
   ; What a flow reaches the Nexus with. The hook is a program the harness calls
   ; at an event, or at those of it that match, with what is told there: to the
-  ; Nexus, or, of a conversation Reopened, to its thread. The tool is a program
-  ; that is given the Tool.
+  ; Nexus, or, of a conversation Reopened, to its thread. Where nobody is there to
+  ; be told, it tries again: so often, and so many milliseconds apart. The tool is
+  ; a program that is given the Tool.
   ;
   ; A harness has words of its own in a prompt: a prompt that is its Own begins
   ; with one of them, and so does a line it puts Around what is pasted.
   HookProgram.String
+  Times.Integer
+  Pause.Integer
+  Hooking.{ HookProgram Times Pause }
   EventName.String
   Matcher.String
   Beginning.String
@@ -34,6 +38,7 @@ Library
   Around.⟦ Beginning ⟧
   Told.[ Prompted.{ Own Around } Stopped Reopened.String ]
   Hook.{ EventName Option< Matcher > Told }
+  Telling.{ Told Times Pause }
   ToolProgram.String
   ToolName.String
   ToolDescription.String
@@ -59,7 +64,7 @@ Library
   ; the harness's own then. ToolText is what the tool's program is given. Lists
   ; of one flag are given it once, with their values together, and so are Json
   ; properties of one flag or variable, as one object, where a property that is
-  ; a list has the values of each that is declared of it. A Toml property is
+  ; a list, or an object, has what each that is declared of it holds. A Toml property is
   ; given its flag alone, as name=value.
   FlagName.String
   VariableName.String
@@ -90,7 +95,6 @@ Library
   Before.Keys
   After.Keys
   Attach.⟦ Argument ⟧
-  Pause.Integer
   Way.[ Pane.{ Interrupting Before After } Gateway.{ Attach CallTimeout Pause } ]
   Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Way }
 
@@ -99,7 +103,7 @@ Library
     Herdr
     Directory
     Root
-    HookProgram
+    Hooking
     Tool
     ⟦ Harness ⟧ } ]
 []

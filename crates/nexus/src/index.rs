@@ -5,13 +5,14 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
 
 use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Current, Delivered, Edit, Effort, Features, FlowId, Model, Modules,
-    Next, Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said, Tokens,
-    Waiting,
+    Address, Configuration, Continuity, Current, Delivered, Edit, Effort, Features, FlowId, Model,
+    Modules, Next, Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said,
+    Tokens, Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
@@ -43,6 +44,7 @@ const NO_CONFIGURATION: Configuration = Configuration {
     modules: Modules(Vec::new()),
     features: Features(Vec::new()),
     root_option: None,
+    continuity: Continuity::Maintained,
 };
 
 /// What is heard of a flow while this Nexus runs.
@@ -50,15 +52,16 @@ const NO_CONFIGURATION: Configuration = Configuration {
 pub struct Heard {
     /// How many prompts it has had.
     pub prompts: u64,
-    /// What it had been given when it last stopped. Some of that may have
-    /// waited in its harness for the turn after: at the next stop it is over.
-    pub stopped: Vec<RequestId>,
-    /// What the turn it is in began with.
+    /// What the turn it is in began with, and is over as that stops; once it has
+    /// stopped, what came amid it: some of that may have waited in its harness
+    /// for the turn after, whose beginning is not told then.
     pub began: Vec<RequestId>,
     /// What a turn began with in which it kept its handover: it had read that
     /// as it wrote.
     pub covered: Vec<RequestId>,
-    /// It is in a turn, and somebody waits for its end.
+    /// It may be in a turn, for all that its harness told.
+    pub turning: bool,
+    /// Somebody waits until it rests: a turn may end, and another begin, before.
     pub watched: bool,
     /// The flow that follows it is being started.
     pub replaced: bool,
@@ -258,6 +261,7 @@ impl Indexing for Flows {
                 Edit::Modules(modules) => configuration.modules = modules,
                 Edit::Features(features) => configuration.features = features,
                 Edit::Root(root) => configuration.root_option = Some(root),
+                Edit::Continuity(continuity) => configuration.continuity = continuity,
                 Edit::NoConfiguration => *configuration = NO_CONFIGURATION,
                 Edit::NoAddress => {
                     let had = permaflow.address()?.clone();
@@ -303,6 +307,9 @@ pub trait Tabling {
     /// An id that nothing has.
     fn request_id(&mut self) -> RequestId;
 
+    /// Something that this address asked is open.
+    fn asked_by(&mut self, asker: &Option<Address>) -> bool;
+
     /// What this address asked is asked no more. A flow that has it, or is
     /// being given it, is to be told so: gives the permaflows of those.
     fn withdraw(&mut self, asker: &Address, heard: &HashMap<FlowId, Heard>) -> Vec<PermaflowId>;
@@ -347,6 +354,14 @@ impl Tabling for [Row] {
         }
     }
 
+    fn asked_by(&mut self, asker: &Option<Address>) -> bool {
+        let mut letters = self
+            .iter_mut()
+            .flat_map(|row| row.permaflow.lists())
+            .flatten();
+        letters.any(|letter| letter.asks() && letter.address().as_deref() == asker.as_ref())
+    }
+
     fn withdraw(&mut self, asker: &Address, heard: &HashMap<FlowId, Heard>) -> Vec<PermaflowId> {
         let (mut withdrawn, mut told) = (Vec::new(), Vec::new());
         for Row { permaflow: row, .. } in self.iter_mut() {
@@ -387,6 +402,9 @@ pub trait Chosen {
 
     /// Whether a flow of this size is to be asked for its handover.
     fn large(&self, size: &Tokens, model: &Model) -> bool;
+
+    /// How long a harness may take to say that it has what it was given.
+    fn beginning(&self) -> Duration;
 }
 
 impl Chosen for Settings {
@@ -401,6 +419,10 @@ impl Chosen for Settings {
         let ahead = size.0.saturating_add(self.ahead.0.0);
         let chosen = self.chosen(model);
         chosen.is_ok_and(|chosen| ahead >= chosen.refresh_size.0.0)
+    }
+
+    fn beginning(&self) -> Duration {
+        Duration::from_millis(self.beginning.0.unsigned_abs())
     }
 }
 

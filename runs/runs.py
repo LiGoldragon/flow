@@ -238,6 +238,7 @@ def menu(place, system, code):
         time.sleep(3)
         system.send(code, f"Notice.«waits {at}: for him.»")
         task = system.send(code, f"Task.{{ 30 «undone {at}: paint it.» }}")
+        time.sleep(1)  # it is not being put in any more
         system.send(code, f"Withdrawal.{{ {task} «never mind {at}.» }}")
         time.sleep(12)
         assert not code.given(f"waits {at}:"), place.screen(code.pane)
@@ -337,7 +338,7 @@ def held(place, system, code):
     system.takes(f"Refused.{{ {back[-4:]} UnknownFlow.{before} }}")
     system.send(code, "Notice.«welcome: to the next.»")
     code.takes("welcome:")
-    code.rests()
+    code.settles()
     return asked
 
 
@@ -393,7 +394,7 @@ def typed(place, system, code):
     code.follows(before)
     system.send(code, "Notice.«again: welcome.»")
     code.takes("again:")
-    code.rests()
+    code.settles()
 
     say("at rest, as the next one starts")
     before, pane = code.id, code.pane
@@ -409,7 +410,7 @@ def typed(place, system, code):
     code.takes("fourth:")
     assert code.given("third:")[code.id] == 1, code.given("third:")
     code.stops()
-    code.rests()
+    code.settles()
 
     say("a next flow that does not start")
     before = code.id

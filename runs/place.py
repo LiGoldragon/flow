@@ -401,7 +401,7 @@ class Thread:
     def settles(self):
         """Waits until the Nexus has seen it at rest too, a little later."""
         self.rests()
-        time.sleep(3)
+        time.sleep(6)
 
     def works(self):
         self.place.until(lambda: self.current[5] != "[]", 20, f"{self.address} works")

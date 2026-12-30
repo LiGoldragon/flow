@@ -6,12 +6,12 @@ use flow_emission::tuning::{Beginning, Prompted_Data, Told};
 use serde_json::Value;
 use signal_flow::{Delivered, Event, Report_Data, SessionId, Tokens, Verbatim, Whose};
 
-pub trait Telling {
+pub trait Reporting {
     /// What the Nexus is told.
     fn report(&self, told: &Told) -> Option<Report_Data>;
 }
 
-impl Telling for Value {
+impl Reporting for Value {
     fn report(&self, told: &Told) -> Option<Report_Data> {
         let event = match told {
             Told::Prompted(harness) => {
@@ -20,9 +20,10 @@ impl Telling for Value {
                 let prompt = prompt.or_else(|| self["extra"]["user_message"].as_str());
                 Event::Prompted(harness.whose(prompt.unwrap_or_default()))
             }
-            // Hermes tells it so also where its gateway was stopped: that turn
-            // is cut, and not over. Which it is, the gateway says.
+            // Hermes tells it so also where its gateway was stopped, or a request
+            // failed: that turn may be cut, and not over. Which it is, the gateway says.
             Told::Stopped if self["extra"]["interrupted"] == true => return None,
+            Told::Stopped if self["extra"]["failed"] == true => return None,
             Told::Stopped => {
                 let transcript = self["transcript_path"]
                     .as_str()

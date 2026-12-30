@@ -1,15 +1,15 @@
 //! A flow's own way to its translator, over the link made for the flow.
 
 use std::env;
-use std::io::{self, Read, Write};
-use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
+use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 
 use flow_emission::tuning::Directory;
 use flow_emission::{Beginning, FLOW_DIRECTORY, FLOW_SOCKET, Linking};
+use nexus::Unobserved;
 use signal_flow::SessionId;
 use translator::Worded;
+use translator_contract::{CLASSIC_STOCK_LIMITS, Connection, FirstAnswer};
 
 /// The translator's socket, as this process's environment names it.
 pub struct OwnSocket(PathBuf);
@@ -20,7 +20,8 @@ pub trait Reaching: Sized {
     /// That of this session's flow, where it is in a harness with many others.
     fn of_session(session: &SessionId) -> io::Result<Self>;
 
-    /// What a request is answered.
+    /// What a request is answered: Unsubmitted, where nobody was there to be
+    /// asked, or whoever was closed without having read it.
     fn answered(&self, request: &str) -> io::Result<String>;
 }
 
@@ -38,13 +39,19 @@ impl Reaching for OwnSocket {
     }
 
     fn answered(&self, request: &str) -> io::Result<String> {
-        let mut stream = UnixStream::connect(&self.0)?;
-        stream.write_all(request.as_bytes())?;
-        stream.shutdown(Shutdown::Write)?;
-        let mut answer = String::new();
-        match stream.read_to_string(&mut answer)? {
-            0 => Err(io::Error::other("no answer came")),
-            _ => Ok(answer),
+        let answered = Connection::connect(&self.0, FirstAnswer::Unbounded, CLASSIC_STOCK_LIMITS)
+            .and_then(|translator| {
+                translator.submit_text(request)?;
+                translator.read_text()
+            });
+        match answered.as_ref().map_err(io::Error::kind) {
+            Err(
+                ErrorKind::NotFound
+                | ErrorKind::ConnectionRefused
+                | ErrorKind::BrokenPipe
+                | ErrorKind::ConnectionReset,
+            ) => Ok(Unobserved::Unsubmitted.word()),
+            _ => answered,
         }
     }
 }

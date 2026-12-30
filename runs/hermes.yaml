@@ -21,10 +21,10 @@ hooks:
   pre_llm_call:
     - command: >-
         sh -c 'if [ "$FLOW_DIRECTORY" ]; then exec flow-hook "$1"; else echo "$2"; fi' -
-        'Prompted.{ [ «[IMPORTANT: Background process » ] [] }'
+        '{ Prompted.{ [ «[IMPORTANT: Background process » ] [] } 20 250 }'
         '{"action":"block","message":"Flow’s plugin is not here, so this is not given to the model. What you typed, type again once it is."}'
   on_session_end:
-    - command: flow-hook Stopped
+    - command: flow-hook '{ Stopped 20 250 }'
 
 # A thread's conversation is its own: Hermes puts nothing in it, makes it no
 # shorter, asks its model nothing beside it, and does not end it. It installs

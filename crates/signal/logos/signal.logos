@@ -24,7 +24,8 @@
 ;
 ; A permaflow that is wanted no more gives up its address, for another to
 ; take: once nothing runs there, and its Configuration has been taken away. What
-; it asked is asked no more. All else of it is kept, and ReadPermaflow shows it.
+; it asked is asked no more: a flow that has it is given its Withdrawal, with no
+; words. All else of it is kept, and ReadPermaflow shows it.
 Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference Target ]

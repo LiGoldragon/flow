@@ -10,11 +10,12 @@ use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
     Address, Configuration, Delivered, Edit, Effort, Features, FlowId, Model, Modules, Next,
-    Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Waiting,
+    Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said, Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
 
+use crate::mail::Tending;
 use crate::matrix::{Matrix, Remembering, Row};
 use crate::permaflow::{Continuing, Lettered};
 use crate::reminder::Reminding;
@@ -192,8 +193,10 @@ impl Indexing for Flows {
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal> {
         // Nobody starts a flow there meanwhile.
-        let _hands = (edit == Edit::NoAddress).then(|| self.hands(id));
-        self.change(|rows| {
+        let takes_away = matches!(edit, Edit::NoConfiguration | Edit::NoAddress);
+        let _hands = takes_away.then(|| self.hands(id));
+        let heard = self.heard();
+        let told = self.change(|rows| {
             let place = rows.place(By::Permaflow(id))?;
             if let Edit::Address(address) = &edit {
                 let taken = rows.place(By::Address(address));
@@ -212,6 +215,9 @@ impl Indexing for Flows {
                 }
             }
             let permaflow = &mut rows[place].permaflow;
+            if takes_away && permaflow.current_option.is_some() {
+                return Err(Refusal::Running(permaflow.address()?.clone()));
+            }
             let configuration = &mut permaflow.configuration;
             match edit {
                 Edit::Address(_) => {}
@@ -224,23 +230,20 @@ impl Indexing for Flows {
                 Edit::NoConfiguration => *configuration = NO_CONFIGURATION,
                 Edit::NoAddress => {
                     let had = permaflow.address()?.clone();
-                    if permaflow.current_option.is_some() {
-                        return Err(Refusal::Running(had));
-                    }
                     if permaflow.configuration != NO_CONFIGURATION {
                         return Err(Refusal::Configured(had));
                     }
                     permaflow.address_option = None;
-                    let asked = |letter: &mut Delivered| {
-                        letter.asks() && letter.address().as_deref() == Some(&had)
-                    };
-                    for letters in rows.iter_mut().flat_map(|row| row.permaflow.lists()) {
-                        letters.retain_mut(|letter| !asked(letter));
-                    }
+                    return Ok(rows.withdraw(&had, &heard));
                 }
             }
-            Ok(())
-        })
+            Ok(Vec::new())
+        })?;
+        drop(heard);
+        for told in told {
+            self.tended(told);
+        }
+        Ok(())
     }
 
     fn change<Answer>(
@@ -268,6 +271,10 @@ pub trait Tabling {
 
     /// An id that nothing has.
     fn request_id(&mut self) -> RequestId;
+
+    /// What this address asked is asked no more. A flow that has it, or is
+    /// being given it, is to be told so: gives the permaflows of those.
+    fn withdraw(&mut self, asker: &Address, heard: &HashMap<FlowId, Heard>) -> Vec<PermaflowId>;
 }
 
 impl Tabling for [Row] {
@@ -307,6 +314,39 @@ impl Tabling for [Row] {
                 return id;
             }
         }
+    }
+
+    fn withdraw(&mut self, asker: &Address, heard: &HashMap<FlowId, Heard>) -> Vec<PermaflowId> {
+        let (mut withdrawn, mut told) = (Vec::new(), Vec::new());
+        for Row { permaflow: row, .. } in self.iter_mut() {
+            let letters = row.lists().flatten();
+            let asked = letters.filter_map(|letter| {
+                let asked = letter.asks() && letter.address().as_deref() == Some(asker);
+                asked.then(|| letter.id().clone())
+            });
+            for id in asked.collect::<Vec<_>>() {
+                let waited = row.close(&id);
+                if let Some(flow) = &row.current_option
+                    && (!waited
+                        || heard
+                            .get(&flow.flow_id)
+                            .is_some_and(|flow| flow.giver.is_some()))
+                {
+                    row.waiting.0.push(Delivered::Withdrawal(Said {
+                        address: asker.clone(),
+                        request_id: id.clone(),
+                        string: String::new(),
+                    }));
+                    told.push(row.permaflow_id.clone());
+                }
+                withdrawn.push(id);
+            }
+        }
+        for row in self {
+            row.due_vector
+                .retain(|due| !withdrawn.contains(&due.request_id));
+        }
+        told
     }
 }
 

@@ -98,17 +98,20 @@ def day(place, system, code):
     unanswered = other.send(code, "Question.«tenth: LATER whose wall?»")
     code.takes("tenth:")
     place.flow(f"Keep.{{ {had} Text.«the first one's own» }}", other)
-    assert place.flow(gives_up) == f"Refused.Running.{had}"
+    undefines = gives_up.replace("NoAddress", "NoConfiguration")
+    for edit in [undefines, gives_up]:
+        assert place.flow(edit) == f"Refused.Running.{had}"
     place.flow(f"TakeDown.{had}")
     assert place.flow(gives_up) == f"Refused.Configured.{had}"
-    place.flow(f"EditPermaflow.{{ {other.permaflow} NoConfiguration }}")
-    assert place.flow(gives_up) == f"Edited.{other.permaflow}"
+    for edit in [undefines, gives_up]:
+        assert place.flow(edit) == f"Edited.{other.permaflow}"
+    code.takes(f"Withdrawal.{{ {had} {unanswered} «» }}")
     assert place.flow(f"Read.{had}") == f"Refused.UnknownAddress.{had}"
     system.moves(had)
     code.send(system, "Notice.«eleventh: it is yours.»")
     system.takes("eleventh:")
     assert "the first one's own" in place.flow(f"ReadPermaflow.{other.permaflow}")
-    assert unanswered not in "".join(code.row[4:]), "nobody asks it now"
+    assert f"Question.{{ {had} {unanswered}" not in "".join(code.row[4:]), "nobody asks it now"
     code.rests()
 
     say("near its size")

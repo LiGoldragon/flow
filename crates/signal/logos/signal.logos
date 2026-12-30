@@ -21,6 +21,9 @@
 ;
 ; HarnessReset ends a flow's harness and opens it again, on the same
 ; conversation. So does a message to a flow whose harness is there no more.
+; HarnessUp is told by a harness that many flows are in, as it starts: each flow
+; in it is opened again there, and given what waits for it, and what it was
+; given in a turn that was cut.
 Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference Target ]
@@ -44,7 +47,8 @@ Signal
   Read.Address
   Metaflows
   MetaflowsWithIds
-  Report.{ SessionId Event } ]
+  Report.{ SessionId Event }
+  HarnessUp.Target ]
 [ Minted.PermaflowId
   Edited.PermaflowId
   Sent.RequestId
@@ -64,6 +68,7 @@ Signal
   Listed.⟦ Address ⟧
   ListedWithIds.⟦ Listing ⟧
   Reported.FlowId
+  Resumed.⟦ FlowId ⟧
   Down.Address
   NoHandover
   NoHandoverFile.Path
@@ -136,7 +141,8 @@ Signal
   ; one asked for, or that of a Task whose minutes have passed, under the
   ; Task's id; a HandoverRequest comes to a flow near its size; a RefreshFailed
   ; tells the investigator; a Refused tells who sent this to one flow alone that
-  ; it ended without it. Typed is what the living typed in a flow himself.
+  ; it ended without it, or who sent it to one whose harness would not take it.
+  ; Typed is what the living typed in a flow himself.
   Said.{ Address RequestId String }
   Delivered.[
     Order.Said
@@ -170,7 +176,9 @@ Signal
 
   ; A flow owns its handover, current or in the retained previous flows. Its
   ; Session is the name its harness has for the conversation, and its Model the
-  ; one it was started with.
+  ; one it was started with. Its Pane is where its harness is; where that has
+  ; none, and is reached by a gateway, it is the life of that gateway in which the
+  ; flow was opened: in another, what was of its Turn was cut.
   Text.String
   Path.String
   Handover.[ Text Path ]

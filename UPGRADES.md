@@ -1,4 +1,4 @@
-# Flow 1.14.0 — made again
+# Flow 1.14.1 — made again
 
 The store of 1.10.4, and of each release since, is kept: see below what is
 otherwise since each. After any Flow before that, the store starts empty, with
@@ -71,6 +71,22 @@ there is a fourth harness, Hermes, by `Gateway`: see below. An answer may be
 Refused.Gateway or Refused.Untaken, so the digests of the two signals are
 others. The store and `settings.signal` are kept.
 
+From 1.14.1 signal-curriculum-nexus is 0.23.3 (`e664b78`), whose Target has the
+word Hermes, after all it had. Its digest is another: the Curriculum that this
+asks is 0.8.12 (`4ae2b38`), or a later one on the same contract. There is one
+signal more, HarnessUp, so the digest of the ordinary signal is another too.
+Hermes goes by its own name in both datoms, where 1.14.0 had `Pi`, and its
+`Gateway` says one number more: how many events of a session are looked at again
+once it rests, 16.
+
+From 1.14.1 a flow keeps the harness it was started in, whatever Configure gives
+its Model since: it is reached, refreshed and taken down there, also where the
+settings hold nothing for that Model any more. That is in a second table of
+`flow.memory`; the first is as it was, and a release before this reads it still.
+Of the flows that run as this release first starts, the settings of that moment
+say the harness. So it is started with the settings as they were, and Configure
+moves a Model after.
+
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:
 
@@ -141,21 +157,33 @@ Its threads are in one gateway of Hermes 1.0.6, which has a home of its own and
 runs by itself, as Herdr does; Flow attaches to it. `runs/hermes.yaml` is that
 home's `config.yaml`, whole, but for the model, the place, and the words of the
 tool, which are those of the tuning. The folder `hermes/` is linked there as
-`plugins/flow`: it puts the flow's prompt into each request, and gives the tool.
-No `FLOW_` variable is in the gateway's environment: it is that of all its
-threads.
+`plugins/flow`: it puts the flow's prompt into each request, gives the tool, and
+tells Flow that the gateway is up. It is started as `hermes gateway run`: with
+`--listen` it would open a web page too. In its PATH are `sh`, `env`, `flow`,
+`flow-hook` and `flow-mcp`. No `FLOW_` variable is in its environment: that is
+the one of all its threads.
 
 - There is no pane. He opens a window on a thread wherever he likes, with the
   session that Read shows: `hermes --tui --resume <session>`. What he has open
   there, or has half typed, holds no message back.
 - Before each prompt the plugin is asked whether the flow's prompt takes. Where
   it does not, a start is Refused.Untaken; for a flow that runs, the message
-  waits for the next one, and the journal says why.
+  waits, and the journal says why.
+- Where Hermes comes up without the plugin, the hook forbids each turn: no
+  model is asked with Hermes's own prompt. What Flow had given is given again
+  once the plugin is there; what he typed himself, he is told to type again.
+- A stop of the gateway cuts each turn in it, as a kill does. Once it is up
+  again, what was given in such a turn is given again, and what was sent
+  meanwhile is given, with nobody sending anything.
+- Hermes reads `@file:`, `@folder:`, `@diff`, `@staged`, `@git:` and `@url:` in
+  a message, and adds what they name. Where that is more than half of what the
+  model holds, it refuses the turn: each who sent something in it is told
+  Refused, under its id, with what Hermes said.
+- The link of a flow that has ended stays in the directory: what he types in a
+  window on it is told to Flow by that, and is for the next flow.
 - A thread there calls Flow by its tool alone: in a shell of Hermes the `flow`
   command is refused.
 - The one provider of its home is that of all its threads.
-- Hermes goes by the word `Pi` in both datoms, until the Target of
-  signal-curriculum-nexus has its own.
 
 # The runs
 

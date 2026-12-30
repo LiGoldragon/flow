@@ -2,7 +2,7 @@
 
 use std::mem::take;
 
-use flow_emission::{Opened, Reaching};
+use flow_emission::{Opened, Reaching, Refused_Data as Untaken};
 use meta_signal_flow::PreviousFlowsKept;
 use signal_flow::{
     Address, Current, Delivered, Delivered_Living_Data, Delivered_Task_Data, FlowId, Handover,
@@ -68,6 +68,10 @@ pub trait Continuing {
     /// The running flow's harness is opened again: what was of its turn waits
     /// again.
     fn again(&mut self, opened: Opened);
+
+    /// The harness of this flow would not take these: they are of its turn no
+    /// more. Gives who is told so.
+    fn refused(&mut self, flow: &FlowId, untaken: &Untaken) -> Vec<(Address, Delivered)>;
 }
 
 /// What is delivered, whatever it is.
@@ -87,6 +91,11 @@ pub trait Lettered {
     fn is(&self, other: &Self) -> bool;
 
     fn requests_handover(&self) -> bool;
+
+    /// That it is refused, and who is told so.
+    fn refused(self, refusal: &Refusal) -> Option<(Address, Self)>
+    where
+        Self: Sized;
 }
 
 impl Lettered for Delivered {
@@ -142,6 +151,14 @@ impl Lettered for Delivered {
 
     fn requests_handover(&self) -> bool {
         matches!(self, Self::HandoverRequest(_))
+    }
+
+    fn refused(mut self, refusal: &Refusal) -> Option<(Address, Self)> {
+        let refused = Self::Refused(Refused_Data {
+            request_id: self.id().clone(),
+            refusal: refusal.clone(),
+        });
+        Some((self.address()?.clone(), refused))
     }
 }
 
@@ -299,13 +316,9 @@ impl Continuing for Permaflow {
         let cut = flow.turn.0.into_iter().chain(flow.urgent.0);
         let cut = cut.filter(|letter| !letter.requests_handover());
         self.waiting.0.splice(0..0, cut);
-        let refused = flow.alone.0.into_iter().filter_map(|mut letter| {
-            let refused = Delivered::Refused(Refused_Data {
-                request_id: letter.id().clone(),
-                refusal: Refusal::UnknownFlow(flow.flow_id.clone()),
-            });
-            Some((letter.address()?.clone(), refused))
-        });
+        let refusal = Refusal::UnknownFlow(flow.flow_id.clone());
+        let refused = flow.alone.0.into_iter();
+        let refused = refused.filter_map(|letter| letter.refused(&refusal));
         let refused = refused.collect();
         let previous = &mut self.previous_flows.0;
         previous.insert(
@@ -338,6 +351,15 @@ impl Continuing for Permaflow {
             flow.alone.0.extend(asked);
             self.waiting.0.splice(0..0, cut);
         }
+    }
+
+    fn refused(&mut self, flow: &FlowId, untaken: &Untaken) -> Vec<(Address, Delivered)> {
+        let these = |held: &mut Delivered| untaken.delivered_vector.iter().any(|it| it.is(held));
+        let turn = self.flow(flow).map(|flow| &mut flow.turn.0);
+        let refused = turn.into_iter().flat_map(|turn| turn.extract_if(.., these));
+        refused
+            .filter_map(|letter| letter.refused(&untaken.refusal))
+            .collect()
     }
 }
 

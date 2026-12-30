@@ -4,15 +4,21 @@ use std::env;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 
-use flow_emission::FLOW_SOCKET;
+use flow_emission::tuning::Directory;
+use flow_emission::{Beginning, FLOW_DIRECTORY, FLOW_SOCKET, Linking};
+use signal_flow::SessionId;
 use translator::Worded;
 
 /// The translator's socket, as this process's environment names it.
-pub struct OwnSocket(String);
+pub struct OwnSocket(PathBuf);
 
 pub trait Reaching: Sized {
     fn of_process() -> io::Result<Self>;
+
+    /// That of this session's flow, where it is in a harness with many others.
+    fn of_session(session: &SessionId) -> io::Result<Self>;
 
     /// What a request is answered.
     fn answered(&self, request: &str) -> io::Result<String>;
@@ -21,8 +27,14 @@ pub trait Reaching: Sized {
 impl Reaching for OwnSocket {
     fn of_process() -> io::Result<Self> {
         env::var(FLOW_SOCKET)
-            .map(Self)
+            .map(|path| Self(path.into()))
             .map_err(|error| io::Error::other(format!("{FLOW_SOCKET}: {error}")))
+    }
+
+    fn of_session(session: &SessionId) -> io::Result<Self> {
+        env::var(FLOW_DIRECTORY)
+            .map(|directory| Self(Directory(directory).socket_link(&session.flow())))
+            .map_err(|error| io::Error::other(format!("{FLOW_DIRECTORY}: {error}")))
     }
 
     fn answered(&self, request: &str) -> io::Result<String> {

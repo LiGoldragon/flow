@@ -16,8 +16,9 @@ fn main() -> io::Result<()> {
     }
     let harness: Value = serde_json::from_reader(io::stdin())?;
     if let Some(report) = harness.report(&told) {
-        let report = Input::Report(report).word();
-        eprintln!("{}", OwnSocket::of_process()?.answered(&report)?);
+        let own = OwnSocket::of_process();
+        let own = own.or_else(|_| OwnSocket::of_session(&report.session_id))?;
+        eprintln!("{}", own.answered(&Input::Report(report).word())?);
     }
     Ok(())
 }

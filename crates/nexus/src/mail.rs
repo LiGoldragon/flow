@@ -13,9 +13,10 @@ use flow_emission::{
     Emission, Note, Outcome, Part, Prompt, Put, Reaching, Rest, Seat, Still, Undone,
 };
 use nexus::Unobserved;
+use signal_curriculum_nexus::Target;
 use signal_flow::{
-    Current, Delivered, Event, FlowId, Message, Next, Permaflow, PermaflowId, RefreshFailed_Data,
-    Refreshing, Refusal, Report_Data, RequestId, Whose,
+    Address, Current, Delivered, Event, FlowId, Message, Next, Permaflow, PermaflowId,
+    RefreshFailed_Data, Refreshing, Refusal, Report_Data, RequestId, Whose,
 };
 use translator_contract::{Dialing, TRANSLATOR};
 
@@ -197,6 +198,14 @@ pub trait Tending {
 
     /// Writes in the journal what was not done, where nobody waits for it.
     fn note(&self, row: &Permaflow, undone: Undone, done: Result<(), Refusal>);
+
+    /// Changes one permaflow, and tells whoever sent it what it will not be
+    /// given.
+    fn pass(
+        &self,
+        id: &PermaflowId,
+        change: impl FnOnce(&mut Permaflow) -> Vec<(Address, Delivered)>,
+    ) -> Result<(), Refusal>;
 }
 
 impl Tending for Flows {
@@ -279,7 +288,7 @@ impl Tending for Flows {
 
     fn seat(&self, flow: &Current) -> Result<Seat, Refusal> {
         Ok(Seat {
-            target: self.settings().chosen(&flow.model)?.target.clone(),
+            target: self.record(flow)?.target,
             flow_id: flow.flow_id.clone(),
             session_id: flow.session_id.clone(),
             pane_id: flow.pane_id.clone(),
@@ -329,6 +338,31 @@ impl Tending for Flows {
             }));
         }
     }
+
+    fn pass(
+        &self,
+        id: &PermaflowId,
+        change: impl FnOnce(&mut Permaflow) -> Vec<(Address, Delivered)>,
+    ) -> Result<(), Refusal> {
+        let told = self.change(|rows| {
+            let place = rows.place(By::Permaflow(id))?;
+            let refused = change(&mut rows[place].permaflow).into_iter();
+            let told = refused.filter_map(|(sender, refused)| {
+                for row in rows.iter_mut() {
+                    row.due_vector.retain(|due| due.request_id != *refused.id());
+                }
+                let place = rows.place(By::Address(&sender)).ok()?;
+                let sender = &mut rows[place].permaflow;
+                sender.waiting.0.push(refused);
+                Some(sender.permaflow_id.clone())
+            });
+            Ok(told.collect::<Vec<_>>())
+        })?;
+        for sender in told {
+            self.tended(sender);
+        }
+        Ok(())
+    }
 }
 
 /// The parts of tending a permaflow.
@@ -340,6 +374,9 @@ trait Caring {
     /// Waits until a flow's turn is over, with whatever it is given meanwhile:
     /// true, where it was asked for its handover in it, and gave none.
     fn ended(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal>;
+
+    /// Opens the running flow again, where nobody has since it was in this seat.
+    fn again(&self, id: &PermaflowId, seat: &Seat) -> Result<(), Refusal>;
 
     /// The flow runs on, and the investigator is told, or the journal where
     /// there is none.
@@ -381,33 +418,51 @@ impl Caring for Flows {
         let settings = self.settings();
         loop {
             let seen = self.heard().get(flow).map(|heard| heard.prompts);
-            let still = self.row(By::Permaflow(id)).and_then(|mut row| {
+            let seat = self.row(By::Permaflow(id)).and_then(|mut row| {
                 let there = row.flow(flow);
-                let there = there.ok_or_else(|| Refusal::UnknownFlow(flow.clone()))?;
-                self.emit(Emission::Rest(Rest(self.seat(there)?)))
+                self.seat(there.ok_or_else(|| Refusal::UnknownFlow(flow.clone()))?)
             });
-            let mut heard = self.heard();
-            let Some(heard) = heard.get_mut(flow) else {
+            let still = seat.clone();
+            let still = still.and_then(|seat| self.emit(Emission::Rest(Rest(seat))));
+            let mut all = self.heard();
+            let Some(heard) = all.get_mut(flow) else {
                 return Ok(false);
             };
-            if Some(heard.prompts) == seen || still.is_err() {
-                heard.watched = false;
-                return match still? {
-                    Outcome::Resting(Ok(Still::Gone)) => Ok(false),
-                    Outcome::Resting(still) => {
-                        let still = still?;
-                        self.change(|rows| {
-                            let (new, place) = (rows.request_id(), rows.place(By::Permaflow(id))?);
-                            let row = &mut rows[place].permaflow;
-                            if let Still::Sized(size) = &still {
-                                row.sized(flow, |model| settings.large(size, model), new);
-                            }
-                            Ok(row.rested(flow, &heard.covered))
-                        })
-                    }
-                    _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
-                };
+            if Some(heard.prompts) != seen && still.is_ok() {
+                continue;
             }
+            heard.watched = false;
+            let Outcome::Resting(still) = still? else {
+                return Err(Refusal::Unobserved(Unobserved::Unanswered));
+            };
+            let still = still?;
+            match &still {
+                Still::Gone => return Ok(false),
+                Still::Cut => {
+                    drop(all);
+                    return self.again(id, &seat?).map(|()| false);
+                }
+                Still::Refused(refused) => self.pass(id, |row| row.refused(flow, refused))?,
+                Still::Resting | Still::Sized(_) => {}
+            }
+            return self.change(|rows| {
+                let (new, place) = (rows.request_id(), rows.place(By::Permaflow(id))?);
+                let row = &mut rows[place].permaflow;
+                if let Still::Sized(size) = &still {
+                    row.sized(flow, |model| settings.large(size, model), new);
+                }
+                Ok(row.rested(flow, &heard.covered))
+            });
+        }
+    }
+
+    fn again(&self, id: &PermaflowId, seat: &Seat) -> Result<(), Refusal> {
+        let _hands = self.hands(id);
+        let row = self.row(By::Permaflow(id))?;
+        let there = |flow: &Current| flow.flow_id == seat.flow_id && flow.pane_id == seat.pane_id;
+        match row.current_option.as_ref().is_some_and(there) {
+            true => self.reopen(&row).map(drop),
+            false => Ok(()),
         }
     }
 
@@ -439,10 +494,16 @@ impl Caring for Flows {
 }
 
 pub trait Resuming {
-    /// Takes up what was there as the Nexus ended: what waits, and the turns
-    /// that may be under way. A flow that was to follow, and did not yet, is
-    /// closed.
+    /// Takes up what was there as the Nexus ended. A flow that was to follow,
+    /// and did not yet, is closed.
     fn resume(&self) -> Result<(), Refusal>;
+
+    /// Takes up what there is for these flows: what waits, and the turns that
+    /// may be under way.
+    fn take_up(&self, these: impl Fn(&Current) -> bool) -> Vec<FlowId>;
+
+    /// Those whose harness this is.
+    fn harness_up(&self, target: &Target) -> Vec<FlowId>;
 }
 
 impl Resuming for Flows {
@@ -454,10 +515,29 @@ impl Resuming for Flows {
                 self.note(&row, undone, self.shut(next));
             }
             if let Some(flow) = &row.current_option {
-                self.watch(&row.permaflow_id, &flow.flow_id);
-                self.tended(row.permaflow_id);
+                let _ = self.begin(flow);
             }
         }
+        self.take_up(|_| true);
         Ok(())
+    }
+
+    fn take_up(&self, these: impl Fn(&Current) -> bool) -> Vec<FlowId> {
+        let mut taken = Vec::new();
+        for Row { permaflow: row, .. } in self.rows() {
+            if let Some(flow) = row.current_option.filter(&these) {
+                self.watch(&row.permaflow_id, &flow.flow_id);
+                self.tended(row.permaflow_id);
+                taken.push(flow.flow_id);
+            }
+        }
+        taken
+    }
+
+    fn harness_up(&self, target: &Target) -> Vec<FlowId> {
+        self.take_up(|flow| {
+            self.record(flow)
+                .is_ok_and(|record| record.target == *target)
+        })
     }
 }

@@ -3,8 +3,12 @@ each request is the flow's own, and the tool its calls to Flow.
 
 Where a plugin fails at a request, Hermes sends that with its own prompt, and
 says nothing. So a request of a flow that cannot be given the flow's prompt is
-emptied here, and fails; and Flow asks, before each prompt, whether it takes."""
+emptied here, and fails; and Flow asks, before each prompt, whether it takes.
+Where a plugin fails as it is loaded, Hermes goes on without it. So the hooks,
+which it runs all the same, find Flow by what is set here last, and forbid the
+turn where it is not."""
 
+import itertools
 import json
 import os
 import pathlib
@@ -34,10 +38,27 @@ def anthropic_messages(request, prompt):
 
 
 def codex_responses(request, prompt):
-    return {"instructions": prompt}
+    """A model from GPT-6.2 on has it in a message: the first, but for what was compacted."""
+    items = request.get("input") or []
+    compacted = list(itertools.takewhile(lambda item: item.get("type") == "compaction", items))
+    first, *rest = items[len(compacted):] or [{}]
+    if first.get("role") != "developer":
+        return {"instructions": prompt}
+    ours = first | {"content": [{"type": "input_text", "text": prompt}]}
+    return {"input": [*compacted, ours, *rest]} | {name: prompt for name in ["instructions"] if name in request}
 
 
 KINDS = {kind.__name__: kind for kind in (chat_completions, anthropic_messages, codex_responses)}
+
+# Where Hermes puts its own prompt, in a request of each kind.
+OWN = "what Hermes would have said"
+BLOCKS = [{"type": "text", "text": OWN}]
+DEVELOPER = [{"role": "developer", "content": [{"type": "input_text", "text": OWN}]}]
+REQUESTS = {
+    "chat_completions": [{"messages": [{"role": role, "content": own}]} for role in ("system", "developer") for own in (OWN, BLOCKS)],
+    "anthropic_messages": [{"system": OWN}, {"system": BLOCKS}],
+    "codex_responses": [{"instructions": OWN}, {"input": DEVELOPER}, {"instructions": OWN, "input": DEVELOPER}],
+}
 
 
 class Flow:
@@ -69,10 +90,11 @@ class Flow:
         if not file.exists():
             return False
         prompt = file.read_text()
-        for kind in KINDS:
-            tried = apply_llm_request_middleware({"messages": []}, session_id=session_id, api_mode=kind).payload
-            if json.dumps(prompt) not in json.dumps(tried) and prompt:
-                raise RuntimeError(f"the flow's prompt is not in a request of {kind}")
+        for kind, requests in REQUESTS.items():
+            for request in requests if prompt else []:
+                tried = json.dumps(apply_llm_request_middleware(request, session_id=session_id, api_mode=kind).payload)
+                if json.dumps(prompt) not in tried or OWN in tried:
+                    raise RuntimeError(f"the flow's prompt does not take the place of Hermes's in a request of {kind}")
         return True
 
     def served(self, method, session="", **params):
@@ -95,3 +117,5 @@ def register(ctx):
     schema = {"name": tool["name"], "description": tool["description"], "parameters": tool["inputSchema"]}
     ctx.register_tool(tool["name"], "flow", schema, flow.answers)
     ctx.register_rpc("takes", flow.takes)
+    subprocess.Popen(ctx.get_config("up"))
+    os.environ["FLOW_DIRECTORY"] = str(flow.directory)

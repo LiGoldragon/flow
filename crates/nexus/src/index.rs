@@ -9,13 +9,13 @@ use std::sync::mpsc::{Sender, channel};
 use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Edit, Effort, Features, FlowId, Model, Modules, Next, Pending,
+    Address, Configuration, Current, Edit, Effort, Features, FlowId, Model, Modules, Next, Pending,
     Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Tokens, Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
 
-use crate::matrix::{Matrix, Remembering, Row};
+use crate::matrix::{Begun, Matrix, Remembering, Row};
 use crate::permaflow::{Continuing, Lettered};
 use crate::reminder::Reminding;
 
@@ -101,6 +101,15 @@ pub trait Indexing {
     /// Written before they are held.
     fn set(&self, settings: &Settings) -> io::Result<()>;
 
+    /// Keeps what the settings hold for this flow's model, where nothing is kept
+    /// of it yet: that it is started with.
+    fn begin(&self, flow: &Current) -> Result<(), Refusal>;
+
+    /// What a flow runs with: what the settings hold for its model now, where
+    /// that is in the harness it was started in, and else what it was started
+    /// with.
+    fn record(&self, flow: &Current) -> Result<ModelRecord, Refusal>;
+
     fn mint(&self) -> Result<PermaflowId, Refusal>;
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal>;
@@ -152,6 +161,29 @@ impl Indexing for Flows {
         SETTINGS.write(settings)?;
         *held = settings.clone();
         Ok(())
+    }
+
+    fn begin(&self, flow: &Current) -> Result<(), Refusal> {
+        let settings = self.settings();
+        let mut matrix = self.0.matrix.blocking_lock();
+        match matrix.begun(&flow.flow_id) {
+            Some(_) => Ok(()),
+            None => matrix.begin(Begun {
+                flow_id: flow.flow_id.clone(),
+                model_record: settings.chosen(&flow.model)?.clone(),
+            }),
+        }
+    }
+
+    fn record(&self, flow: &Current) -> Result<ModelRecord, Refusal> {
+        let settings = self.settings();
+        let matrix = self.0.matrix.blocking_lock();
+        let (begun, now) = (matrix.begun(&flow.flow_id), settings.chosen(&flow.model));
+        let other =
+            |begun: &&ModelRecord| !now.as_ref().is_ok_and(|now| now.target == begun.target);
+        begun
+            .filter(other)
+            .map_or(now.cloned(), |begun| Ok(begun.clone()))
     }
 
     fn mint(&self) -> Result<PermaflowId, Refusal> {

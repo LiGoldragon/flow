@@ -6,14 +6,13 @@ use flow_emission::{
 };
 use nexus::Unobserved;
 use signal_flow::{
-    Address, Alone, Current, Delivered, Effort, FlowId, Next, Permaflow, Refreshing, Refusal, Turn,
-    Urgent, Using,
+    Alone, Current, Effort, FlowId, Next, Permaflow, Refreshing, Refusal, Turn, Urgent, Using,
 };
 
 use crate::curriculum::Composing;
-use crate::index::{By, Chosen, Flows, Indexing, Tabling};
+use crate::index::{Chosen, Flows, Indexing};
 use crate::mail::Tending;
-use crate::permaflow::{Continuing, Lettered};
+use crate::permaflow::Continuing;
 
 /// Each is done by whoever has the permaflow in hand.
 pub trait Launching {
@@ -60,7 +59,7 @@ impl Launching for Flows {
     fn end(&self, row: &Permaflow) -> Result<FlowId, Refusal> {
         let (flow, kept) = (row.running()?, self.settings().previous_flows_kept);
         self.shut(flow)?;
-        self.pass(row, |row| row.end(kept))?;
+        self.pass(&row.permaflow_id, |row| row.end(kept))?;
         Ok(flow.flow_id.clone())
     }
 
@@ -78,14 +77,6 @@ impl Launching for Flows {
 trait Opening {
     /// Starts the flow that follows, and puts it in the running one's place.
     fn follow(&self, row: &Permaflow, using: &Using) -> Result<FlowId, Refusal>;
-
-    /// Ends the running flow in its row, and tells whoever sent it what it was
-    /// not given.
-    fn pass(
-        &self,
-        row: &Permaflow,
-        end: impl FnOnce(&mut Permaflow) -> Vec<(Address, Delivered)>,
-    ) -> Result<(), Refusal>;
 
     /// Opens a harness in a pane of its own, for a new flow, or in the place
     /// of this one's, on its conversation, and gives what a new flow is told
@@ -118,6 +109,7 @@ impl Opening for Flows {
                 (row.handover(using), row.pending.0.clone())
             })
             .and_then(|(handover, pending)| {
+                self.begin(&next)?;
                 let after = Some(pending.clone()).filter(|pending| !pending.is_empty());
                 let before = handover?.map(Part::Handover).into_iter();
                 let before = before.chain(after.map(AfterHandover).map(Part::AfterHandover));
@@ -130,7 +122,7 @@ impl Opening for Flows {
         let kept = self.settings().previous_flows_kept;
         let before = match &begun {
             Ok(told) => {
-                self.pass(row, |row| row.follow(told, kept))?;
+                self.pass(id, |row| row.follow(told, kept))?;
                 row.current_option.as_ref()
             }
             Err(_) => {
@@ -145,31 +137,6 @@ impl Opening for Flows {
         begun.map(|_| next.flow_id)
     }
 
-    fn pass(
-        &self,
-        row: &Permaflow,
-        end: impl FnOnce(&mut Permaflow) -> Vec<(Address, Delivered)>,
-    ) -> Result<(), Refusal> {
-        let told = self.change(|rows| {
-            let place = rows.place(By::Permaflow(&row.permaflow_id))?;
-            let refused = end(&mut rows[place].permaflow).into_iter();
-            let told = refused.filter_map(|(sender, refused)| {
-                for row in rows.iter_mut() {
-                    row.due_vector.retain(|due| due.request_id != *refused.id());
-                }
-                let place = rows.place(By::Address(&sender)).ok()?;
-                let sender = &mut rows[place].permaflow;
-                sender.waiting.0.push(refused);
-                Some(sender.permaflow_id.clone())
-            });
-            Ok(told.collect::<Vec<_>>())
-        })?;
-        for sender in told {
-            self.tended(sender);
-        }
-        Ok(())
-    }
-
     fn open(
         &self,
         row: &Permaflow,
@@ -177,10 +144,12 @@ impl Opening for Flows {
     ) -> Result<(Opened, Vec<Part>), Refusal> {
         let settings = self.settings();
         let address = row.address()?;
-        let model = again.map(|flow| &flow.model);
-        let model = model.or(row.configuration.model_option.as_ref());
-        let model = model.ok_or_else(|| Refusal::NoModel(row.permaflow_id.clone()))?;
-        let record = settings.chosen(model)?;
+        let model = row.configuration.model_option.as_ref();
+        let record = match (again, model) {
+            (Some(flow), _) => self.record(flow)?,
+            (None, Some(model)) => settings.chosen(model)?.clone(),
+            (None, None) => return Err(Refusal::NoModel(row.permaflow_id.clone())),
+        };
         let effort = match &row.configuration.effort {
             Effort::Default => &record.effort,
             effort => effort,

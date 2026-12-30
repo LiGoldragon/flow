@@ -13,9 +13,11 @@ use translator_contract::TRANSLATOR;
 
 use crate::tuning::Directory;
 
-/// The variables a flow is told its identifier and its link by.
+/// The variables a flow is told its identifier and its link by. A harness that
+/// many flows are in is told the directory that the link of each is in.
 pub const FLOW_ID: &str = "FLOW_ID";
 pub const FLOW_SOCKET: &str = "FLOW_SOCKET";
+pub const FLOW_DIRECTORY: &str = "FLOW_DIRECTORY";
 
 pub trait Linking {
     fn socket_link(&self, flow: &FlowId) -> PathBuf;
@@ -26,6 +28,9 @@ pub trait Linking {
 
     /// Takes away what the flow had, where it is still there.
     fn clear(&self, flow: &FlowId);
+
+    /// Takes away its system prompt alone.
+    fn unprompt(&self, flow: &FlowId);
 }
 
 impl Linking for Directory {
@@ -44,8 +49,11 @@ impl Linking for Directory {
     }
 
     fn clear(&self, flow: &FlowId) {
-        for file in [self.socket_link(flow), self.system_prompt(flow)] {
-            let _ = fs::remove_file(file);
-        }
+        let _ = fs::remove_file(self.socket_link(flow));
+        self.unprompt(flow);
+    }
+
+    fn unprompt(&self, flow: &FlowId) {
+        let _ = fs::remove_file(self.system_prompt(flow));
     }
 }

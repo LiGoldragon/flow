@@ -117,10 +117,22 @@ pub struct Rest(pub Seat);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Refused_Data {
+    pub delivered_vector: alloc::vec::Vec<signal_flow::Delivered>,
+    pub refusal: signal_flow::Refusal,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Still {
     Resting,
     Sized(signal_flow::Tokens),
     Gone,
+    Cut,
+    Refused(Refused_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

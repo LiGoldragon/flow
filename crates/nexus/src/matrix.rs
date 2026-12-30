@@ -6,29 +6,60 @@ use matrix_engine::{
     CommitRequest, Engine, EngineOpen, EngineRecord, FamilyName, QueryPlan, RecordIdentifier,
     RecordKey, SchemaHash, SchemaVersion, TableDescriptor, TableName, TableReference,
 };
-use signal_flow::{MatrixFault, Refusal};
+use meta_signal_flow::ModelRecord;
+use signal_flow::{FlowId, MatrixFault, Refusal};
+
+use crate::index::{By, Tabling};
 
 #[rustfmt::skip]
 #[path = "generated/matrix.rs"]
 mod generated;
 
-pub use generated::{Due, Moment, Row};
+pub use generated::{Begun, Due, Moment, Row};
 
-/// The Matrix, open, and its rows as they are kept there.
+/// The Matrix, open, and what is kept there.
 pub struct Matrix {
     engine: Engine,
     table: TableReference<Row>,
     rows: Vec<Row>,
+    begun_table: TableReference<Begun>,
+    begun: Vec<Begun>,
 }
 
 /// Its file, in the Nexus's place.
 const FILE: &str = "flow.memory";
-const TABLE: &str = "permaflows";
+
+/// What a table is of.
+trait Tabled: Sized {
+    const TABLE: &str;
+
+    fn table() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            TableName::new(Self::TABLE),
+            FamilyName::new(Self::TABLE),
+            SchemaHash::for_label(Self::TABLE),
+        )
+    }
+}
+
+impl Tabled for Row {
+    const TABLE: &str = "permaflows";
+}
+
+impl Tabled for Begun {
+    const TABLE: &str = "begun";
+}
 
 impl EngineRecord for Row {
     fn record_key(&self) -> RecordKey {
         let id = self.permaflow.permaflow_id.0;
         RecordKey::identifier(RecordIdentifier::new(id.0.into()))
+    }
+}
+
+impl EngineRecord for Begun {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(&self.flow_id.0)
     }
 }
 
@@ -44,31 +75,35 @@ pub trait Remembering: Sized {
         &mut self,
         change: impl FnOnce(&mut Vec<Row>) -> Result<Answer, Refusal>,
     ) -> Result<Answer, Refusal>;
+
+    /// What this flow was started with, where that was kept.
+    fn begun(&self, flow: &FlowId) -> Option<&ModelRecord>;
+
+    /// Keeps what a flow is started with, and what others were that run no more
+    /// no longer.
+    fn begin(&mut self, begun: Begun) -> Result<(), Refusal>;
 }
 
 impl Remembering for Matrix {
     fn open() -> io::Result<Self> {
-        let descriptor = || {
-            TableDescriptor::new(
-                TableName::new(TABLE),
-                FamilyName::new(TABLE),
-                SchemaHash::for_label(TABLE),
-            )
-        };
-        let open = EngineOpen::new(FILE, SchemaVersion::new(1)).with_family(&descriptor());
+        let open = EngineOpen::new(FILE, SchemaVersion::new(1))
+            .with_family(&Row::table())
+            .with_family(&Begun::table());
         let mut engine = Engine::open(open).map_err(io::Error::other)?;
-        let table = engine
-            .register_table(descriptor())
-            .map_err(io::Error::other)?;
-        let rows = engine
-            .match_records(QueryPlan::all(table))
-            .map_err(io::Error::other)?
-            .records()
-            .to_vec();
+        let table = engine.register_table(Row::table());
+        let table = table.map_err(io::Error::other)?;
+        let rows = engine.match_records(QueryPlan::all(table));
+        let rows = rows.map_err(io::Error::other)?.records().to_vec();
+        let begun_table = engine.register_table(Begun::table());
+        let begun_table = begun_table.map_err(io::Error::other)?;
+        let begun = engine.match_records(QueryPlan::all(begun_table));
+        let begun = begun.map_err(io::Error::other)?.records().to_vec();
         Ok(Self {
             engine,
             table,
             rows,
+            begun_table,
+            begun,
         })
     }
 
@@ -96,5 +131,25 @@ impl Remembering for Matrix {
         }
         self.rows = rows;
         Ok(answer)
+    }
+
+    fn begun(&self, flow: &FlowId) -> Option<&ModelRecord> {
+        let mut begun = self.begun.iter();
+        let begun = begun.find(|begun| begun.flow_id == *flow);
+        begun.map(|begun| &begun.model_record)
+    }
+
+    fn begin(&mut self, begun: Begun) -> Result<(), Refusal> {
+        let held = |begun: &Begun| self.rows.place(By::AnyFlow(&begun.flow_id)).is_ok();
+        let (mut held, over): (Vec<_>, Vec<_>) = self.begun.iter().cloned().partition(held);
+        let mut commit = CommitRequest::new(self.begun_table).assert(begun.clone());
+        for over in over {
+            commit = commit.retract(over.record_key());
+        }
+        let kept = self.engine.commit(commit);
+        kept.map_err(|_| Refusal::MatrixFault(MatrixFault::Unwritten))?;
+        held.push(begun);
+        self.begun = held;
+        Ok(())
     }
 }

@@ -10,6 +10,22 @@ use crate::{Part, Prompt};
 /// type.
 pub struct Shown(pub Part);
 
+pub trait Reading: Sized {
+    /// What is delivered in a prompt, where that is one of the Nexus's.
+    fn shown(text: &str) -> Option<Self>;
+}
+
+impl Reading for Vec<Delivered> {
+    fn shown(text: &str) -> Option<Self> {
+        let parts = Vec::<Shown>::read(&format!("[ {text} ]")).ok()?;
+        let delivered = parts.into_iter().filter_map(|Shown(part)| match part {
+            Part::Delivered(letter) => Some(letter),
+            _ => None,
+        });
+        Some(delivered.collect())
+    }
+}
+
 pub trait Showing {
     fn text(&self) -> Result<String, Refusal>;
 }

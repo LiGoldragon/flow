@@ -28,6 +28,6 @@ mod shown;
 pub use gateway::Beginning;
 pub use generated::*;
 #[cfg(feature = "emit")]
-pub use link::{FLOW_ID, FLOW_SOCKET};
+pub use link::{FLOW_DIRECTORY, FLOW_ID, FLOW_SOCKET, Linking};
 #[cfg(feature = "emit")]
-pub use shown::Shown;
+pub use shown::Reading;

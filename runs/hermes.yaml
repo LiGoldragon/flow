@@ -1,5 +1,6 @@
 # The home of the gateway that Flow's threads in Hermes are in: their prompt
-# and their tool by Flow's plugin, what they tell by the hooks.
+# and their tool by Flow's plugin, which also tells Flow that it is up; what they
+# tell by the hooks, which forbid a turn where the plugin is not there.
 model:
   provider: custom
   base_url: http://127.0.0.1:PORT/v1
@@ -13,13 +14,16 @@ plugins:
       settings:
         directory: PLACE/flows
         tool: [flow-mcp, TOOL]
+        up: [env, FLOW_SOCKET=PLACE/place/translator, flow, HarnessUp.Hermes]
 hooks_auto_accept: true
 hooks:
   pre_llm_call:
     - command: >-
-        env FLOW_SOCKET=PLACE/place/translator flow-hook 'Prompted.{ [ «[IMPORTANT: Background process » ] [] }'
+        sh -c 'if [ "$FLOW_DIRECTORY" ]; then exec flow-hook "$1"; else echo "$2"; fi' -
+        'Prompted.{ [ «[IMPORTANT: Background process » ] [] }'
+        '{"action":"block","message":"Flow’s plugin is not here, so this is not given to the model. What you typed, type again once it is."}'
   on_session_end:
-    - command: env FLOW_SOCKET=PLACE/place/translator flow-hook Stopped
+    - command: flow-hook Stopped
 
 # A thread's conversation is its own: Hermes puts nothing in it, makes it no
 # shorter, asks its model nothing beside it, and does not end it.
@@ -34,6 +38,8 @@ compression:
   enabled: false
 curator:
   enabled: false
+display:
+  prompt_suggestions: false
 memory:
   memory_enabled: false
   user_profile_enabled: false

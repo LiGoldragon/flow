@@ -167,7 +167,7 @@ trust_level = "trusted"
         (home / "plugins/flow").unlink(missing_ok=True)
         (home / "plugins/flow").symlink_to(HERE.parent / "hermes")
         self.environment["HERMES_HOME"] = str(home)
-        self.gateway = self.serve(["hermes", "gateway", "run", "--listen", f"127.0.0.1:{self.port + 20000}"])
+        self.gateway = self.serve(["hermes", "gateway", "run"])
         there = lambda: subprocess.run(["hermes", "gateway", "attach"], env=self.environment, capture_output=True).returncode == 0
         self.until(there, 30, "the gateway")
 

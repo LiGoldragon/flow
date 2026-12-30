@@ -6,7 +6,7 @@
 set -e
 here=$(dirname "$(readlink -f "$0")")
 FLOW=${FLOW:-$(nix build --no-link --print-out-paths "$here/..")/bin}
-curriculum=github:LiGoldragon/curriculum/bdfd6f75
+curriculum=github:LiGoldragon/curriculum/4ae2b382
 pair="let flake = builtins.getFlake \"$curriculum\"; in
   (flake.inputs.base.lib.workspace.x86_64-linux { cargoNix = \"\${flake}/Cargo.nix\"; }).binaries \"curriculum\" [ \"text\" ]"
 export PATH="$FLOW:$(nix build --impure --no-link --print-out-paths --expr "$pair")/bin:$PATH"

@@ -455,6 +455,10 @@ def storm(place, system, code):
     for writer in writers:
         writer.join()
     place.until(lambda: code.row[7] == "[]" and code.current[5] == "[]", 120, "all of it is taken")
+    # What an Escape took back before its model had read it, the next one is told.
+    last = code.id
+    say("Refresh", place.flow(f"RefreshWith.{{ {code.address} None }}"), "after", last)
+    code.follows(last)
     assert len(sent) > 40, "they write all the while"
     # Given again, what was of a turn that was cut. Its model had it shortly
     # before, or, where its harness had it alone, both times shortly after.
@@ -462,7 +466,6 @@ def storm(place, system, code):
     again = 0
     for at, word, sender, message, kind in sent:
         times = sum(code.given(word).values())
-        # An Escape can come before its model has read it: the next flow is told.
         assert times == 1 or times and cut(at, word) or not times and code.told(word), (word, message, times, "times")
         again += times > 1
         if kind == "Q":

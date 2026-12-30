@@ -1,12 +1,10 @@
 //! What a harness tells its hook, as what it is to the Nexus. The names here
 //! are the harness's own.
 
-use flow_emission::Part;
-use flow_emission::Shown;
+use flow_emission::Reading;
 use flow_emission::tuning::{Beginning, Prompted_Data, Told};
 use serde_json::Value;
-use signal_flow::{Event, Report_Data, SessionId, Tokens, Verbatim, Whose};
-use translator::Worded;
+use signal_flow::{Delivered, Event, Report_Data, SessionId, Tokens, Verbatim, Whose};
 
 pub trait Telling {
     /// What the Nexus is told.
@@ -22,6 +20,9 @@ impl Telling for Value {
                 let prompt = prompt.or_else(|| self["extra"]["user_message"].as_str());
                 Event::Prompted(harness.whose(prompt.unwrap_or_default()))
             }
+            // Hermes tells it so also where its gateway was stopped: that turn
+            // is cut, and not over. Which it is, the gateway says.
+            Told::Stopped if self["extra"]["interrupted"] == true => return None,
             Told::Stopped => {
                 let transcript = self["transcript_path"]
                     .as_str()
@@ -58,14 +59,10 @@ impl Judging for Prompted_Data {
         if typed.is_empty() || begins(&typed, &self.own.0) {
             return Whose::Own;
         }
-        let Ok(parts) = Vec::<Shown>::read(&format!("[ {typed} ]")) else {
-            return Whose::Typed(Verbatim(typed));
-        };
-        let letters = parts.into_iter().filter_map(|Shown(part)| match part {
-            Part::Delivered(letter) => Some(letter),
-            _ => None,
-        });
-        Whose::Given(letters.collect())
+        match Vec::<Delivered>::shown(&typed) {
+            Some(letters) => Whose::Given(letters),
+            None => Whose::Typed(Verbatim(typed)),
+        }
     }
 }
 

@@ -1,8 +1,11 @@
 ; What the Flow Nexus remembers: each permaflow, with what it is to be
-; reminded of.
+; reminded of; and of each flow that runs, what the settings held for its model
+; as it was started, for it keeps the harness it was started in.
 Matrix
-[ :signal_flow:[ Permaflow RequestId ] ]
-[ Row.{ Permaflow ⟦ Due ⟧ } ]
+[ :signal_flow:[ Permaflow RequestId FlowId ]
+  :meta_signal_flow:[ ModelRecord ] ]
+[ Row.{ Permaflow ⟦ Due ⟧ }
+  Begun.{ FlowId ModelRecord } ]
 []
 []
 [ Moment.Integer

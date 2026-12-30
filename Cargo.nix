@@ -665,7 +665,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.14.0";
+        version = "1.14.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -748,7 +748,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.14.0";
+        version = "1.14.1";
         edition = "2024";
         crateBin = [
           {
@@ -826,7 +826,7 @@ rec {
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.14.0";
+        version = "1.14.1";
         edition = "2024";
         crateBin = [
           {
@@ -1456,7 +1456,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.14.0";
+        version = "1.14.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -2511,13 +2511,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.23.2";
+        version = "0.23.3";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "032a06e8bb1b294773e1115fd9a088092db3d750";
-          sha256 = "0sf0cnbyqf8c3a6jqpl8yhdjx72g9mqz4zv3231gvsn5wkf3gdh2";
+          rev = "e664b78957c4682562ed54e63f86739e710257bf";
+          sha256 = "1rf76z86ljhbyckq1l1plk90jryixpvxfnaq3w7sqxca3gb06rkd";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -2568,7 +2568,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.14.0";
+        version = "1.14.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";

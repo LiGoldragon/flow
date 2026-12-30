@@ -13,7 +13,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, from_slice, from_str, json};
-use signal_flow::{Effort, FlowId, PaneId, Refusal, SessionId, Tokens};
+use signal_flow::{Delivered, Effort, FlowId, PaneId, Refusal, SessionId, Tokens};
 use translator::Worded;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket, client};
@@ -22,8 +22,9 @@ use crate::emit::Harnessing;
 use crate::harness::Declaring;
 use crate::herdr::Drawing;
 use crate::link::Linking;
+use crate::shown::Reading;
 use crate::tuning::{Effect, Gateway_Data, Harness, Tuning};
-use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Still};
+use crate::{Open, Opened, Prompt, Put, Reaching, Refused_Data, Seat, Still};
 
 /// The name Flow has there: its plugin's, and that of who made a session of a
 /// flow, or gave it a message.
@@ -40,15 +41,15 @@ pub struct Gated<'tuning> {
 }
 
 impl Harnessing for Gated<'_> {
+    /// What was there is settled only once the flow's prompt takes: what waits
+    /// behind it in the queue begins then.
     fn open(&self, open: &Open) -> Result<Opened, Refusal> {
         let mut line = self.gateway.attached()?;
         let session_id = match &open.current_option {
-            Some(current) => {
-                line.free(&current.session_id)?;
-                current.session_id.clone()
-            }
+            Some(current) => current.session_id.clone(),
             None => line.create(self.session(open)?, &open.address.word())?,
         };
+        let pane_id = line.there(&session_id)?.life();
         let flow_id = session_id.flow();
         let directory = &self.tuning.directory;
         directory.clear(&flow_id);
@@ -56,28 +57,30 @@ impl Harnessing for Gated<'_> {
             .keep(&flow_id, &open.system_text)
             .map_err(|error| Refusal::Unmade(error.to_string()));
         let taken = kept.and_then(|()| match line.takes(&session_id)? {
-            true => Ok(()),
+            true => Ok(line.free(&session_id)?),
             false => Err(Refusal::Untaken("the plugin does not find it".to_owned())),
         });
-        taken.inspect_err(|_| {
+        if taken.is_err() && open.current_option.is_none() {
             directory.clear(&flow_id);
             let _ = line.end(&session_id);
-        })?;
+        }
+        taken?;
         Ok(Opened {
             flow_id,
             session_id,
-            pane_id: PaneId(String::new()),
+            pane_id,
         })
     }
 
-    /// Where a crash has cut its turn, or its prompt is not there any more, it
-    /// is opened again first. What a new one is told at its start is not kept
-    /// before it begins with it, which the hook tells; all else is in the queue.
+    /// Where the gateway was started anew since, or the flow's prompt is not
+    /// there any more, it is opened again first. What a new one is told at its
+    /// start is not kept before it begins with it, which the hook tells; all
+    /// else is in the queue.
     fn prompt(&self, prompt: &Prompt, text: String) -> Result<Put, Refusal> {
         let mut line = self.gateway.attached()?;
         let session = &prompt.seat.session_id;
         let there = line.there(session)?;
-        if there.cut() || !line.takes(session)? {
+        if there.life() != prompt.seat.pane_id || !line.takes(session)? {
             return Ok(Put::Gone);
         }
         let interrupts = prompt.reaching == Reaching::Interrupting;
@@ -98,32 +101,18 @@ impl Harnessing for Gated<'_> {
     }
 
     fn rest(&self, seat: &Seat) -> Result<Still, Refusal> {
-        let mut line = self.gateway.attached()?;
-        let session = &seat.session_id;
-        loop {
-            let there = match line.there(session) {
-                Err(Said::Lost(_)) => return Ok(Still::Gone),
-                there => there?,
-            };
-            if there.cut() {
-                return Ok(Still::Gone);
-            }
-            if !there.works() && there.waiting().next().is_none() {
-                let size = there["info"]["usage"]["context_used"].as_i64();
-                return Ok(Still::Sized(Tokens(size.unwrap_or_default())));
-            }
-            match line.stirs(session) {
-                Err(Said::Lost(_)) => return Ok(Still::Gone),
-                stirs => stirs?,
-            }
+        match self.gateway.attached()?.rests(seat) {
+            Err(Said::Lost(_)) => Ok(Still::Gone),
+            still => Ok(still?),
         }
     }
 
-    /// What he has typed there and it has not begun with yet is left: it fails,
-    /// for want of its prompt, and the hook has told the Nexus of it by then.
+    /// What he typed there and it has not begun with yet, and what he types
+    /// there still, fails for want of its prompt. The hook tells the Nexus of
+    /// it before, by the flow's link: so that stays.
     fn close(&self, seat: &Seat) -> Result<(), Refusal> {
         let mut line = self.gateway.attached()?;
-        self.tuning.directory.clear(&seat.flow_id);
+        self.tuning.directory.unprompt(&seat.flow_id);
         line.free(&seat.session_id)?;
         Ok(line.end(&seat.session_id)?)
     }
@@ -188,6 +177,7 @@ impl From<Said> for Refusal {
 struct Line {
     socket: WebSocket<TcpStream>,
     within: Duration,
+    looked_back: i64,
     told: VecDeque<Value>,
 }
 
@@ -232,6 +222,7 @@ impl Attaching for Gateway_Data {
         let mut line = Line {
             socket,
             within,
+            looked_back: self.looked_back.0,
             told: VecDeque::new(),
         };
         let named = json!({ "client": { "name": FLOW }, "server_requests": false });
@@ -255,6 +246,12 @@ trait Asking {
 
     /// Waits until a session is told to be otherwise.
     fn stirs(&mut self, session: &SessionId) -> Result<(), Said>;
+
+    /// Waits until a flow's session rests, in the life it was opened in.
+    fn rests(&mut self, seat: &Seat) -> Result<Still, Said>;
+
+    /// How a session that rests now came to: by what it was told of last.
+    fn rested(&mut self, session: &SessionId, there: &Value) -> Result<Still, Said>;
 
     /// Makes a session, with a title that no other has.
     fn create(&mut self, given: Value, title: &str) -> Result<SessionId, Said>;
@@ -335,6 +332,50 @@ impl Asking for Line {
         }
     }
 
+    fn rests(&mut self, seat: &Seat) -> Result<Still, Said> {
+        loop {
+            let there = self.there(&seat.session_id)?;
+            if there.life() != seat.pane_id {
+                return Ok(Still::Cut);
+            }
+            if !there.works() && there.waiting().next().is_none() {
+                return self.rested(&seat.session_id, &there);
+            }
+            self.stirs(&seat.session_id)?;
+        }
+    }
+
+    fn rested(&mut self, session: &SessionId, there: &Value) -> Result<Still, Said> {
+        let last = there["last_sequence"].as_i64().unwrap_or_default();
+        let since = json!({
+            "session_id": session.0,
+            "replay_epoch": there["replay_epoch"],
+            "last_sequence": last.saturating_sub(self.looked_back).max(0),
+        });
+        let told = self.ask("session.events.since", since)?;
+        let told = || told["events"].as_array().into_iter().flatten();
+        let ends = || told().filter(|told| told["type"] == "message.complete");
+        if ends().next_back().is_some_and(Ending::cut) {
+            return Ok(Still::Gone);
+        }
+        let refused = || ends().filter(|end| end.refused());
+        if let Some(end) = refused().next_back() {
+            // A turn begins with all that is queued then.
+            let of =
+                |told: &&Value| refused().any(|end| end["admission_id"] == told["admission_id"]);
+            let given = told().filter(of).flat_map(|told| told["payload"].waiting());
+            let given = given.filter(|one| one["status"] == "started" && one["steering"] == false);
+            let given = given.filter_map(|one| Vec::<Delivered>::shown(one["text"].as_str()?));
+            let why = end["payload"]["text"].as_str().unwrap_or_default();
+            return Ok(Still::Refused(Refused_Data {
+                delivered_vector: given.flatten().collect(),
+                refusal: Refusal::Gateway(why.to_owned()),
+            }));
+        }
+        let size = there["info"]["usage"]["context_used"].as_i64();
+        Ok(Still::Sized(Tokens(size.unwrap_or_default())))
+    }
+
     fn create(&mut self, given: Value, title: &str) -> Result<SessionId, Said> {
         let made = self.ask("session.create", given)?;
         let session = SessionId(made["session_id"].as_str().unwrap_or_default().to_owned());
@@ -400,7 +441,8 @@ trait Standing {
     /// What is before it: queued, begun with, or cut by a crash.
     fn waiting(&self) -> impl Iterator<Item = &Value>;
 
-    fn cut(&self) -> bool;
+    /// Which life of the gateway it is in: each start is another.
+    fn life(&self) -> PaneId;
 }
 
 impl Standing for Value {
@@ -412,7 +454,29 @@ impl Standing for Value {
         self["pending"].as_array().into_iter().flatten()
     }
 
+    fn life(&self) -> PaneId {
+        PaneId(self["authority_epoch"].to_string())
+    }
+}
+
+/// How a turn ended, as that is told.
+trait Ending {
+    /// The gateway was stopped, and has cut it: it warns whoever began it.
+    fn cut(&self) -> bool;
+
+    /// It would not take what it was given, and its model was not asked: what
+    /// it says is why.
+    fn refused(&self) -> bool;
+}
+
+impl Ending for Value {
     fn cut(&self) -> bool {
-        self.waiting().any(|given| given["status"] == "unknown")
+        let end = &self["payload"];
+        end["status"] == "interrupted" && !end["warning"].is_null()
+    }
+
+    fn refused(&self) -> bool {
+        let end = &self["payload"];
+        end["status"] == "complete" && end["usage"].is_null() && end["persisted_turn"].is_null()
     }
 }

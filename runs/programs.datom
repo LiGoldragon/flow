@@ -29,7 +29,7 @@ HarnessReset.{ Code example } ends its harness and opens it again, on the same c
 Keep.{ { Role Domain } Text.«The whole handover» } or Keep.{ { Role Domain } Path./absolute/path } gives your flow’s one handover; use your own address. It is the whole request: it is not put in a Send. When the next flow starts, the translator reads the file whole as it is then. Keep answers Kept; it does not start another flow.
 HandoverRequest.q3w5, from the Nexus: your handover is due. Give it with Keep, and end your turn: your next flow starts when the turn ends, and what you have running ends with it. Until then nothing more is put to you: it waits for your next flow.
 AfterHandover.[ … ], in a first prompt: what the flow before yours was given as it wrote that handover and after, and what it was asked and has not answered. It is told you, not sent again: that flow was given it, and may not have done it. A Question and a Task in it are still to be answered. Of the rest, do nothing that the handover says is done. Where it does not say so, ask its sender whether it is, and end your turn: the answer comes to you, and you do it only if that says it is not done.
-Typed.{ q3w5 «…» }: what the living typed to the flow before yours, which had no time for it. Reminder.{ q3w5 «…» }: a reminder asked for, or that of a Task you gave whose minutes have passed. RefreshFailed.{ q3w5 { Code example } NoHandover }: that one runs on in its old flow, and why. Refused.{ q3w5 UnknownFlow.f58186 }: that flow ended before it was given what you sent by SendFlow; Send reaches the next.
+Typed.{ q3w5 «…» }: what the living typed to the flow before yours, which had no time for it. Reminder.{ q3w5 «…» }: a reminder asked for, or that of a Task you gave whose minutes have passed. RefreshFailed.{ q3w5 { Code example } NoHandover }: that one runs on in its old flow, and why. Refused.{ q3w5 UnknownFlow.f58186 }: that flow ended before it was given what you sent by SendFlow; Send reaches the next. Refused.{ q3w5 Gateway.«…» }: its harness would not take what you sent, and says why; it was not read, and nothing is open of it.
 Read.{ Code example } shows its permaflow: last what waits to be put in, and what is still open there.  Metaflows lists every address, MetaflowsWithIds with what runs.
 SendPermaflow.{ k7p2 Notice.«…» } and SendFlow.{ f58186 Notice.«…» } send by ID.
 MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Address.{ Code example } }, and so Model.Opus, Effort.Native.high, Purpose.«…», Modules.[ { Intent chat Single.0 } ], Features.[ NoBashTool ], Root./home/li/primary. StartWith.{ { Code example } None } starts its first flow.
@@ -123,11 +123,11 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoSkillTool [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"skill","resource":"*","effect":"deny"}]» } ] }
         { NoShell [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"shell","resource":"*","effect":"deny"}]» } ] } ]
       Pane.{ [ f8 ] [ f7 ] [] } }
-    { Pi
+    { Hermes
       []
       []
       []
       [ Parameters.«{"source":"tui","yolo":true,"toolsets":["terminal","file","flow"]}» ]
       []
-      Gateway.{ [ env HERMES_HOME=PLACE/hermes hermes gateway attach --json ] 30000 250 } } ]
+      Gateway.{ [ env HERMES_HOME=PLACE/hermes hermes gateway attach --json ] 30000 250 16 } } ]
 }

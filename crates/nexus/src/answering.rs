@@ -5,6 +5,7 @@ use std::slice::from_ref;
 
 use flow_emission::Reaching;
 use meta_signal_flow::Settings;
+use signal_curriculum_nexus::Target;
 use signal_flow::{
     Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, MatrixFault, Message,
     Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal, Remind_Data,
@@ -14,7 +15,7 @@ use signal_flow::{
 
 use crate::index::{By, Flows, Indexing, Tabling};
 use crate::launch::Launching;
-use crate::mail::{Delivering, Tending};
+use crate::mail::{Delivering, Resuming, Tending};
 use crate::matrix::{Due, Moment, Row};
 use crate::permaflow::Continuing;
 use crate::reminder::{Reminding, Timing};
@@ -250,6 +251,10 @@ impl signal_flow::Answering for Asked {
         let caller = self.caller()?;
         self.flows.report(caller, report.clone())?;
         Ok(caller.clone())
+    }
+
+    fn harness_up(&self, target: &Target) -> Result<Vec<FlowId>, Output> {
+        Ok(self.flows.harness_up(target))
     }
 }
 

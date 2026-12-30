@@ -936,6 +936,7 @@ pub enum Input {
     Metaflows,
     MetaflowsWithIds,
     Report(Report_Data),
+    HarnessUp(signal_curriculum_nexus::Target),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -963,6 +964,7 @@ pub enum Output {
     Listed(alloc::vec::Vec<Address>),
     ListedWithIds(alloc::vec::Vec<Listing>),
     Reported(FlowId),
+    Resumed(alloc::vec::Vec<FlowId>),
     Down(Address),
     NoHandover,
     NoHandoverFile(Path),
@@ -1014,6 +1016,10 @@ pub trait Answering {
         &self,
     ) -> core::result::Result<alloc::vec::Vec<Listing>, Output>;
     fn report(&self, report: &Report_Data) -> core::result::Result<FlowId, Output>;
+    fn harness_up(
+        &self,
+        target: &signal_curriculum_nexus::Target,
+    ) -> core::result::Result<alloc::vec::Vec<FlowId>, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -1102,12 +1108,15 @@ impl Answerable for Input {
             Input::Report(carried) => {
                 nexus.report(carried).map_or_else(|refusal| refusal, Output::Reported)
             }
+            Input::HarnessUp(carried) => {
+                nexus.harness_up(carried).map_or_else(|refusal| refusal, Output::Resumed)
+            }
         }
     }
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(1586260348918542786i64),
+    ::signal::ContractDigest(8316453929803796231i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

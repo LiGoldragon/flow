@@ -21,6 +21,10 @@
 ;
 ; HarnessReset ends a flow's harness and opens it again, on the same
 ; conversation. So does a message to a flow whose harness is there no more.
+;
+; A permaflow that is wanted no more gives up its address, for another to
+; take: once nothing runs there, and its Configuration has been taken away. What
+; it asked is asked no more. All else of it is kept, and ReadPermaflow shows it.
 Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference Target ]
@@ -42,6 +46,7 @@ Signal
   HarnessReset.Address
   Keep.{ Address Handover }
   Read.Address
+  ReadPermaflow.PermaflowId
   Metaflows
   MetaflowsWithIds
   Report.{ SessionId Event } ]
@@ -61,6 +66,7 @@ Signal
   Reopened.FlowId
   Kept
   Permaflow
+  PermaflowRead.Permaflow
   Listed.⟦ Address ⟧
   ListedWithIds.⟦ Listing ⟧
   Reported.FlowId
@@ -107,7 +113,9 @@ Signal
   Features.⟦ FeatureName ⟧
   Root.String
   Configuration.{ Option<Model> Effort Option<Purpose> Modules Features Option<Root> }
-  Edit.[ Address Model Effort Purpose Modules Features Root ]
+  Edit.[
+    Address Model Effort Purpose Modules Features Root
+    NoConfiguration NoAddress ]
 
   ; What is sent. A Reply names what it is to: a Result a Question, a Done a
   ; Task, and a Withdrawal the one of either that its sender asks no more. A
@@ -237,4 +245,5 @@ Signal
     Herdr.String
     CurriculumRefusal
     CurriculumUnread.String
-    MatrixFault ] ]
+    MatrixFault
+    Configured.Address ] ]

@@ -9,8 +9,8 @@ use std::sync::mpsc::{Sender, channel};
 use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Edit, Effort, Features, FlowId, Model, Modules, Next, Pending,
-    Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Waiting,
+    Address, Configuration, Delivered, Edit, Effort, Features, FlowId, Model, Modules, Next,
+    Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
@@ -32,6 +32,16 @@ struct Held {
     /// Rung where a reminder may have been added.
     bell: Sender<()>,
 }
+
+/// That of a permaflow as it is minted: with it, it cannot be started.
+const NO_CONFIGURATION: Configuration = Configuration {
+    model_option: None,
+    effort: Effort::Default,
+    purpose_option: None,
+    modules: Modules(Vec::new()),
+    features: Features(Vec::new()),
+    root_option: None,
+};
 
 /// What is heard of a flow while this Nexus runs.
 #[derive(Default)]
@@ -163,14 +173,7 @@ impl Indexing for Flows {
             let permaflow = Permaflow {
                 permaflow_id: id.clone(),
                 address_option: None,
-                configuration: Configuration {
-                    model_option: None,
-                    effort: Effort::Default,
-                    purpose_option: None,
-                    modules: Modules(Vec::new()),
-                    features: Features(Vec::new()),
-                    root_option: None,
-                },
+                configuration: NO_CONFIGURATION,
                 handover_option: None,
                 current_option: None,
                 next_option: None,
@@ -188,6 +191,8 @@ impl Indexing for Flows {
     }
 
     fn edit(&self, id: &PermaflowId, edit: Edit) -> Result<(), Refusal> {
+        // Nobody starts a flow there meanwhile.
+        let _hands = (edit == Edit::NoAddress).then(|| self.hands(id));
         self.change(|rows| {
             let place = rows.place(By::Permaflow(id))?;
             if let Edit::Address(address) = &edit {
@@ -206,7 +211,8 @@ impl Indexing for Flows {
                     named.for_each(|named| *named = address.clone());
                 }
             }
-            let configuration = &mut rows[place].permaflow.configuration;
+            let permaflow = &mut rows[place].permaflow;
+            let configuration = &mut permaflow.configuration;
             match edit {
                 Edit::Address(_) => {}
                 Edit::Model(model) => configuration.model_option = Some(model),
@@ -215,6 +221,23 @@ impl Indexing for Flows {
                 Edit::Modules(modules) => configuration.modules = modules,
                 Edit::Features(features) => configuration.features = features,
                 Edit::Root(root) => configuration.root_option = Some(root),
+                Edit::NoConfiguration => *configuration = NO_CONFIGURATION,
+                Edit::NoAddress => {
+                    let had = permaflow.address()?.clone();
+                    if permaflow.current_option.is_some() {
+                        return Err(Refusal::Running(had));
+                    }
+                    if permaflow.configuration != NO_CONFIGURATION {
+                        return Err(Refusal::Configured(had));
+                    }
+                    permaflow.address_option = None;
+                    let asked = |letter: &mut Delivered| {
+                        letter.asks() && letter.address().as_deref() == Some(&had)
+                    };
+                    for letters in rows.iter_mut().flat_map(|row| row.permaflow.lists()) {
+                        letters.retain_mut(|letter| !asked(letter));
+                    }
+                }
             }
             Ok(())
         })

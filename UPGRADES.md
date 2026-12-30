@@ -1,4 +1,4 @@
-# Flow 1.12.2 — made again
+# Flow 1.13.0 — made again
 
 The store of 1.10.4, and of each release since, is kept: see below what is
 otherwise since each. After any Flow before that, the store starts empty, with
@@ -64,6 +64,19 @@ before the switch each address with an added word is given, by EditPermaflow, a
 former name that nothing has; after it, its own again. An added word in the
 settings, of the Outsider or the Investigator, is another in the same way:
 ReadSettings shows it, and Configure sets it again.
+
+From 1.13.0 a permaflow can give up its address, for another to take:
+
+    EditPermaflow.{ k7p2 NoConfiguration }
+    EditPermaflow.{ k7p2 NoAddress }
+
+The second is Refused.Running where a flow runs there, and Refused.Configured
+where the first was not done, each with the address. What it asked and has no
+answer to is asked no more; its last handover, its previous flows and what was
+asked of it are kept, and ReadPermaflow.k7p2 shows them. Its ID is what is left
+to find it by: Read of the address gives it before. Given an address and a
+configuration again, it is as it was. The store is kept. The digests of the
+ordinary signal and of the meta signal are others.
 
 What the tuning says otherwise than for 1.7.1; `runs/programs.datom` is one,
 whole, and its text of the tool is to be taken over:

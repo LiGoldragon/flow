@@ -93,6 +93,24 @@ def day(place, system, code):
     code.rests()
     assert task not in code.row[8].replace("eighth", ""), code.row[8]
 
+    say("an address given up, and taken by another")
+    had, gives_up = other.address, f"EditPermaflow.{{ {other.permaflow} NoAddress }}"
+    unanswered = other.send(code, "Question.«tenth: LATER whose wall?»")
+    code.takes("tenth:")
+    place.flow(f"Keep.{{ {had} Text.«the first one's own» }}", other)
+    assert place.flow(gives_up) == f"Refused.Running.{had}"
+    place.flow(f"TakeDown.{had}")
+    assert place.flow(gives_up) == f"Refused.Configured.{had}"
+    place.flow(f"EditPermaflow.{{ {other.permaflow} NoConfiguration }}")
+    assert place.flow(gives_up) == f"Edited.{other.permaflow}"
+    assert place.flow(f"Read.{had}") == f"Refused.UnknownAddress.{had}"
+    system.moves(had)
+    code.send(system, "Notice.«eleventh: it is yours.»")
+    system.takes("eleventh:")
+    assert "the first one's own" in place.flow(f"ReadPermaflow.{other.permaflow}")
+    assert unanswered not in "".join(code.row[4:]), "nobody asks it now"
+    code.rests()
+
     say("near its size")
     system.send(code, "Order.«SIZE:150000 WORK:3 read it all.»")
     code.follows(first)
@@ -101,7 +119,7 @@ def day(place, system, code):
     assert later in code.row[8], code.row[8]
     system.send(code, "Notice.«ninth: welcome.»")
     code.takes("ninth:")
-    assert len(place.panes()) == 3, place.panes()
+    assert len(place.panes()) == 2, place.panes()
 
 
 def ends(place, system, code):

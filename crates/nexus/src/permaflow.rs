@@ -234,18 +234,22 @@ impl Continuing for Permaflow {
 
     fn prompted(&mut self, flow: &FlowId, given: Vec<Delivered>) -> Vec<RequestId> {
         let ids = given.iter().map(|letter| letter.id().clone()).collect();
-        if self.flow(flow).is_none() {
-            let mut held = |letter: &Delivered| self.lists().flatten().any(|held| held.is(letter));
-            let typed = |letter: &Delivered| matches!(letter, Delivered::Typed(_));
-            let given = given.into_iter();
-            let untold: Vec<_> = given.filter(|it| typed(it) && !held(it)).collect();
-            self.waiting.0.extend(untold);
-            return ids;
-        }
+        let is_gone = self.flow(flow).is_none();
         let mut turn = Vec::new();
         for letter in given {
+            // The id he typed under is not known to be of that alone: only of
+            // what waits does it tell which it is.
+            let waits = self.waiting.0.iter().any(|held| held.is(&letter));
+            let is_new = matches!(letter, Delivered::Typed(_)) && !waits;
+            let is_it = |held: &Delivered| held.is(&letter) && (!is_new || *held == letter);
+            if is_gone {
+                if is_new && !self.lists().flatten().any(|held| is_it(held)) {
+                    self.waiting.0.push(letter);
+                }
+                continue;
+            }
             let held = self.lists().find_map(|letters| {
-                let place = letters.iter().position(|held| held.is(&letter))?;
+                let place = letters.iter().position(is_it)?;
                 Some(letters.remove(place))
             });
             turn.extend(held.or_else(|| Some(letter).filter(|letter| !letter.asks())));

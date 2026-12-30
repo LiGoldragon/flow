@@ -50,13 +50,29 @@ Library
   ; every launch has, and what each feature a permaflow may name adds to it.
   ; Then the way it is reached.
   ;
-  ; In its pane in Herdr, that is by keys: those that interrupt it, those before
-  ; every message, which set aside what the living has half typed, and those
-  ; after it, which bring that back. By a gateway of its own, it is by a program
-  ; that attaches to that one, the milliseconds a call to it may take, and those
-  ; until one that is not there is tried again. Then there is no pane, and of all
-  ; that is said of a launch only Parameters are told: members of the request
-  ; that creates its session, as a JSON object.
+  ; In its pane in Herdr, that is by keys, and all of a message is one write, so
+  ; that nothing the living types comes between: the keys Before it, which set
+  ; aside what he has half typed; the message, as a paste, and Enter; and those
+  ; After it, which bring that back. The keys that interrupt it are pressed Within
+  ; that, next to those before it, or Ahead of all of it, and it rests then.
+  ;
+  ; Where what he has half typed is brought back only some moments later, what he
+  ; types until then is kept in the terminal, and read after it. Its window is
+  ; looked at every so many milliseconds, each a Look, and only those count at
+  ; which the harness has done with all it read. It is over once the window has
+  ; shown this Sign, that something is set aside, and then shows it no more at so
+  ; many Times on end; or after the Most looks at which nothing changes. Where the
+  ; Sign is there before a message, or after that, the keys that Gather come: they
+  ; make one line again of what is set aside and what is typed since.
+  ;
+  ; Where a flow is over, and its pane closed, the program that is run then, if
+  ; any, has one word more: the session.
+  ;
+  ; By a gateway of its own, it is by a program that attaches to that one, the
+  ; milliseconds a call to it may take, and those until one that is not there is
+  ; tried again. Then there is no pane, and of all that is said of a launch only
+  ; Parameters are told: members of the request that creates its session, as a
+  ; JSON object.
   ;
   ; A harness is told a thing by a flag, or by a variable of its pane. A Word is
   ; that, then a prefix and the value as one text. Left out are an effort that
@@ -87,15 +103,26 @@ Library
     Toml.{ FlagName PropertyName Held }
     Parameters.JsonText ]
   Feature.{ FeatureName ⟦ Effect ⟧ }
-  Key.String
+  ; A key is what a terminal sends for it, as it stands in a JSON string, and how
+  ; many times.
+  Pressed.String
+  Key.{ Times Pressed }
   Keys.⟦ Key ⟧
   New.⟦ Word ⟧
   Again.⟦ Word ⟧
-  Interrupting.Keys
+  Interrupting.[ Ahead.Keys Within.Keys ]
   Before.Keys
   After.Keys
+  Look.Integer
+  Most.Integer
+  Sign.String
+  Gather.Keys
+  Holding.{ Look Times Most Sign Gather }
+  Over.⟦ Argument ⟧
   Attach.⟦ Argument ⟧
-  Way.[ Pane.{ Interrupting Before After } Gateway.{ Attach CallTimeout Pause } ]
+  Way.[
+    Pane.{ Interrupting Before After Option< Holding > Over }
+    Gateway.{ Attach CallTimeout Pause } ]
   Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Way }
 
   ; The Root is where a flow works, where its permaflow names none.

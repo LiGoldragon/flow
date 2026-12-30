@@ -2,12 +2,20 @@
 //! socket of its session. The words here are Herdr's own: its methods, their
 //! parameters, and what it answers.
 
-use std::fs::read_link;
+use std::fs::{read_link, read_to_string};
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
+use std::process::Command;
+use std::thread::sleep;
 use std::time::Duration;
 
 use nexus::Unobserved;
+use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
+use rustix::io::ioctl_fionread;
+use rustix::termios::{
+    LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
+};
 use serde_json::{Value, from_str, json};
 use signal_flow::{FlowId, PaneId, Refusal};
 use translator::Worded;
@@ -16,16 +24,22 @@ use crate::emit::Harnessing;
 use crate::harness::Starting;
 use crate::link::Linking;
 use crate::session::Beginning;
-use crate::tuning::{Herdr, Key, Keys, Pane_Data, Tuning};
+use crate::tuning::{Herdr, Holding, Interrupting, Keys, Pane_Data, Sign, Tuning};
 use crate::{Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
 /// What it says of a harness the living is asked something in, or has a menu
 /// open in.
 const BLOCKED: &str = "agent_blocked";
 
-/// What is said here of one whose pane another program has: he writes his line
-/// in his own editor. No key is pressed there.
+/// What is said here of one whose harness reads no keys: he writes his line in
+/// his own editor. No key is pressed there.
 const LENT: &str = "pane_lent";
+
+/// What it says of a pane where only the shell is left.
+const GONE: &str = "agent_not_running";
+
+/// A paste, as a terminal sends it, and Enter.
+const PASTE: [&str; 2] = ["\u{1b}[200~", "\u{1b}[201~\r"];
 
 /// A harness reached in its pane, by these keys.
 pub struct Paned<'tuning> {
@@ -76,29 +90,20 @@ impl Harnessing for Paned<'_> {
     }
 
     fn prompt(&self, prompt: &Prompt, text: String) -> Result<Put, Refusal> {
-        let (herdr, flow) = (&self.tuning.herdr, &prompt.seat.flow_id);
-        let text = json!({ "target": flow.agent(), "text": text });
-        let (free, press) = (
-            || herdr.free(flow),
-            |keys: &Keys| herdr.press(flow, &keys.0),
-        );
-        let keys = self.keys;
-        let [cut, before, after] = [&keys.interrupting.0, &keys.before.0, &keys.after.0];
-        let ready = match (&prompt.reaching, free()) {
-            (Reaching::Sending, free) => free.and_then(|()| press(before)),
-            (_, Err(said)) if !said.is(BLOCKED) => Err(said),
-            // Cut before its model has said a word, a harness gives back what
-            // it had been given, to be edited: it goes in again with this.
-            (_, menu) => menu
-                .or_else(|_| press(cut))
-                .and_then(|()| press(before))
-                .and_then(|()| press(cut))
-                .and_then(|()| free()),
+        let (herdr, seat) = (&self.tuning.herdr, &prompt.seat);
+        let (flow, pane) = (&seat.flow_id, self.pane(&seat.flow_id, &seat.pane_id));
+        let free = herdr.free(flow);
+        let menu = free.as_ref().is_err_and(|said| said.is(BLOCKED));
+        let ready = match (&prompt.reaching, &self.keys.interrupting) {
+            (Reaching::Interrupting, Interrupting::Within(cut)) if free.is_ok() => Ok(cut.typed()),
+            (Reaching::Interrupting, Interrupting::Within(cut) | Interrupting::Ahead(cut))
+                if free.is_ok() || menu =>
+            {
+                herdr.stop(flow, &pane, &cut.typed())
+            }
+            _ => free,
         };
-        let prompted = ready
-            .and_then(|()| herdr.call("agent.prompt", text))
-            .and_then(|_| press(after));
-        match prompted {
+        match ready.and_then(|within| self.tell(&pane, &within, &text)) {
             Ok(()) => Ok(Put::Submitted),
             Err(said) if said.gone() => Ok(Put::Gone),
             Err(said) if said.is(BLOCKED) || said.is(LENT) => Ok(Put::Blocked),
@@ -114,6 +119,9 @@ impl Harnessing for Paned<'_> {
     fn rest(&self, seat: &Seat) -> Result<Still, Refusal> {
         let (herdr, flow) = (&self.tuning.herdr, &seat.flow_id);
         let still = herdr.stillness.0;
+        // A terminal that a translator which ended had kept is let go by this,
+        // also where the turn goes on.
+        let _ = herdr.free(flow);
         loop {
             let idle = json!({ "target": flow.agent(), "until": ["idle", "done"] });
             let stirs = json!({
@@ -141,24 +149,238 @@ impl Harnessing for Paned<'_> {
     }
 
     fn close(&self, seat: &Seat) -> Result<(), Refusal> {
-        self.shut(&seat.flow_id, &seat.pane_id)
+        self.shut(&seat.flow_id, &seat.pane_id)?;
+        let mut words = self.keys.over.0.iter().map(|word| &word.0);
+        if let Some(program) = words.next() {
+            let mut program = Command::new(program);
+            let done = program.args(words).arg(&seat.session_id.0).status();
+            if !done.is_ok_and(|done| done.success()) {
+                eprintln!("{} is over, and {program:?} is not done", seat.flow_id.0);
+            }
+        }
+        Ok(())
+    }
+}
+
+trait Told {
+    /// Types a message in a pane, with these keys next to those before it.
+    fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said>;
+}
+
+impl Told for Paned<'_> {
+    fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said> {
+        let (herdr, keys, [open, enter]) = (&self.tuning.herdr, self.keys, PASTE);
+        let (before, after) = (keys.before.0.typed(), keys.after.0.typed());
+        let (before, after) = (format!("{before}{within}{open}"), format!("{enter}{after}"));
+        let Some(holding) = &keys.holding_option else {
+            return herdr.write(pane, &format!("{before}{text}{after}"));
+        };
+        let terminal = herdr.reads(&pane.0)?;
+        // The key of his editor lends the terminal only some moments later: so
+        // it is kept as the harness has nothing of his in hand.
+        let (gather, kept) = loop {
+            let gather = holding.gathers(herdr, pane, &terminal)?;
+            let kept = terminal.keep()?;
+            if terminal.is_done() {
+                break (gather, kept);
+            }
+        };
+        herdr.write(
+            pane,
+            &[&(gather + &before), text, &after]
+                .map(Parted::parted)
+                .concat(),
+        )?;
+        // It is told by now, whatever else becomes of the pane.
+        let _ = holding.waits(herdr, pane, &terminal);
+        drop(kept);
+        let gather = holding.gathers(herdr, pane, &terminal);
+        let _ = gather.and_then(|gather| herdr.write(pane, &gather));
+        Ok(())
+    }
+}
+
+/// What ends a part of a line, in a terminal that gives whole lines: it is not
+/// given itself. No key of a keyboard sends it to a harness, nor is it one that
+/// a terminal acts on by itself.
+const PART: u8 = 0x1e;
+
+/// The letters of a part: such a terminal takes 4,095 bytes of one line.
+const LETTERS: usize = 1000;
+
+trait Parted {
+    /// What such a terminal gives as this text. After the end of a line there is
+    /// nothing left to end: that would be the end of all that is typed.
+    fn parted(self) -> String;
+}
+
+impl Parted for &str {
+    fn parted(self) -> String {
+        let letters: Vec<char> = self.chars().collect();
+        let parts = letters.chunks(LETTERS).map(String::from_iter);
+        let ended = |part: String| match part.ends_with('\n') {
+            true => part,
+            false => part + &char::from(PART).to_string(),
+        };
+        parts.map(ended).collect()
+    }
+}
+
+/// The terminal of a harness, and the process that reads it.
+struct Terminal {
+    file: OwnedFd,
+    harness: u64,
+}
+
+/// For as long as what is typed in a terminal is kept in it: the harness is
+/// given only what is parted. All else it reads afterwards, each key as it was
+/// pressed. The terminal is locked as long: where one is kept and not locked, a
+/// translator ended in the midst.
+struct Kept<'terminal>(&'terminal Terminal);
+
+trait Keeping {
+    /// How it is, while the harness reads its keys.
+    fn modes(&self) -> Result<Termios, Said>;
+
+    fn keep(&self) -> Result<Kept<'_>, Said>;
+
+    /// Whether the harness has read all that it is given, and done with it: it
+    /// sleeps. One that waits for a processor does not.
+    fn is_done(&self) -> bool;
+}
+
+impl Keeping for Terminal {
+    fn modes(&self) -> Result<Termios, Said> {
+        let gone = |_| GONE.said("the harness is gone");
+        let modes = tcgetattr(&self.file).map_err(gone)?;
+        match modes.is_lined() && !modes.is_kept() {
+            true => Err(LENT.said("the harness reads no keys")),
+            false => Ok(modes),
+        }
+    }
+
+    fn keep(&self) -> Result<Kept<'_>, Said> {
+        let gone = |_| GONE.said("the harness is gone");
+        flock(&self.file, FlockOperation::LockExclusive).map_err(gone)?;
+        let mut modes = self.modes()?;
+        modes.local_modes |= LocalModes::ICANON;
+        for index in [
+            SpecialCodeIndex::VERASE,
+            SpecialCodeIndex::VKILL,
+            SpecialCodeIndex::VEOL,
+            SpecialCodeIndex::VEOL2,
+        ] {
+            modes.special_codes[index] = 0;
+        }
+        modes.special_codes[SpecialCodeIndex::VEOF] = PART;
+        tcsetattr(&self.file, OptionalActions::Now, &modes).map_err(gone)?;
+        Ok(Kept(self))
+    }
+
+    fn is_done(&self) -> bool {
+        let state = read_to_string(format!("/proc/{}/stat", self.harness));
+        let sleeps = |state: String| state.contains(") S ");
+        ioctl_fionread(&self.file).is_ok_and(|left| left == 0) && state.map_or(true, sleeps)
+    }
+}
+
+impl Drop for Kept<'_> {
+    fn drop(&mut self) {
+        let file = &self.0.file;
+        if let Ok(mut modes) = tcgetattr(file)
+            && modes.is_kept()
+        {
+            modes.local_modes -= LocalModes::ICANON;
+            let _ = tcsetattr(file, OptionalActions::Now, &modes);
+        }
+    }
+}
+
+trait Moded {
+    /// It gives whole lines: his editor has it, or another program, or it is
+    /// kept.
+    fn is_lined(&self) -> bool;
+
+    fn is_kept(&self) -> bool;
+}
+
+impl Moded for Termios {
+    fn is_lined(&self) -> bool {
+        self.local_modes.contains(LocalModes::ICANON)
+    }
+
+    fn is_kept(&self) -> bool {
+        self.is_lined() && self.special_codes[SpecialCodeIndex::VEOF] == PART
+    }
+}
+
+trait Held {
+    /// Whether the pane shows the Sign, at the next look at which its harness is
+    /// done with what it was given.
+    fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said>;
+
+    /// The keys that gather what is set aside, where something is.
+    fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said>;
+
+    /// Waits until what was set aside is back.
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said>;
+}
+
+impl Held for Holding {
+    fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said> {
+        loop {
+            sleep(Duration::from_millis(self.look.0.unsigned_abs()));
+            if terminal.is_done() {
+                return herdr.shows(pane, &self.sign);
+            }
+        }
+    }
+
+    fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said> {
+        for _ in 0..self.times.0 {
+            if self.is_aside(herdr, pane, terminal)? {
+                return Ok(self.gather.0.typed());
+            }
+        }
+        Ok(String::new())
+    }
+
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said> {
+        let (mut left, mut was_aside, mut back) = (self.most.0, false, 0);
+        while left > 0 && back < self.times.0 {
+            let is_aside = self.is_aside(herdr, pane, terminal)?;
+            left = if is_aside && !was_aside {
+                self.most.0
+            } else {
+                left - 1
+            };
+            was_aside |= is_aside;
+            back = if was_aside && !is_aside { back + 1 } else { 0 };
+        }
+        Ok(())
     }
 }
 
 trait Shutting {
-    /// Closes the pane that is kept for this flow, or else the one it is said to
-    /// be in, if any, and takes away what it had.
+    /// The pane that is kept for a flow, or else the one it is said to be in.
+    fn pane(&self, flow: &FlowId, said: &PaneId) -> PaneId;
+
+    /// Closes the pane of this flow, if any, and takes away what it had.
     fn shut(&self, flow: &FlowId, said: &PaneId) -> Result<(), Refusal>;
 }
 
 impl Shutting for Paned<'_> {
+    fn pane(&self, flow: &FlowId, said: &PaneId) -> PaneId {
+        let kept = self.tuning.directory.pane(flow);
+        kept.unwrap_or_else(|| said.clone())
+    }
+
     fn shut(&self, flow: &FlowId, said: &PaneId) -> Result<(), Refusal> {
-        let (herdr, directory) = (&self.tuning.herdr, &self.tuning.directory);
-        let pane = directory.pane(flow).unwrap_or_else(|| said.clone());
+        let pane = self.pane(flow, said);
         if !pane.0.is_empty() {
-            herdr.close(&pane)?;
+            self.tuning.herdr.close(&pane)?;
         }
-        directory.clear(flow);
+        self.tuning.directory.clear(flow);
         Ok(())
     }
 }
@@ -174,10 +396,45 @@ impl Named for FlowId {
     }
 }
 
+/// What is written in the tuning as the inside of a JSON string: what a terminal
+/// sends for these keys, or a window shows.
+trait Typed {
+    fn typed(&self) -> String;
+}
+
+impl Typed for str {
+    fn typed(&self) -> String {
+        from_str(&format!("\"{self}\"")).unwrap_or_else(|_| self.to_owned())
+    }
+}
+
+impl Typed for Keys {
+    fn typed(&self) -> String {
+        let times = |times: i64| usize::try_from(times).unwrap_or_default();
+        let keys = self.0.iter();
+        keys.map(|key| key.pressed.0.typed().repeat(times(key.times.0)))
+            .collect()
+    }
+}
+
 /// What Herdr says where it does not do what it is asked.
 enum Said {
     No { code: String, message: String },
     Unobserved(Unobserved),
+}
+
+trait Saying {
+    /// The same, said here.
+    fn said(&self, message: &str) -> Said;
+}
+
+impl Saying for str {
+    fn said(&self, message: &str) -> Said {
+        Said::No {
+            code: self.to_owned(),
+            message: message.to_owned(),
+        }
+    }
 }
 
 trait Judged {
@@ -193,7 +450,7 @@ impl Judged for Said {
     }
 
     fn gone(&self) -> bool {
-        ["agent_not_running", "agent_not_found", "pane_not_found"]
+        [GONE, "agent_not_found", "pane_not_found"]
             .iter()
             .any(|code| self.is(code))
     }
@@ -221,13 +478,22 @@ trait Calling {
     /// Starts this agent in that pane, and waits until it is up.
     fn start(&self, pane: &PaneId, agent: Value) -> Result<(), Said>;
 
-    fn press(&self, flow: &FlowId, keys: &[Key]) -> Result<(), Said>;
+    /// Types this in a pane, as one write: nothing else comes between.
+    fn write(&self, pane: &PaneId, text: &str) -> Result<(), Said>;
 
-    /// Whether a prompt can be typed there.
-    fn free(&self, flow: &FlowId) -> Result<(), Said>;
+    /// Whether a pane's window has this in it.
+    fn shows(&self, pane: &PaneId, sign: &Sign) -> Result<bool, Said>;
 
-    /// Whether another program than the harness reads this pane's terminal.
-    fn lent(&self, pane: &Value) -> Result<bool, Said>;
+    /// Presses what interrupts a harness until it rests, or closes the menu
+    /// that is open in it.
+    fn stop(&self, flow: &FlowId, pane: &PaneId, cut: &str) -> Result<String, Said>;
+
+    /// Whether a prompt can be typed there: then with no keys more.
+    fn free(&self, flow: &FlowId) -> Result<String, Said>;
+
+    /// Whether the harness of this pane is there, and reads its keys: gives its
+    /// terminal.
+    fn reads(&self, pane: &str) -> Result<Terminal, Said>;
 
     /// Closes a pane, where it is still there.
     fn close(&self, pane: &PaneId) -> Result<(), Said>;
@@ -284,48 +550,75 @@ impl Calling for Herdr {
             .map(drop)
     }
 
-    fn press(&self, flow: &FlowId, keys: &[Key]) -> Result<(), Said> {
-        if keys.is_empty() {
+    fn write(&self, pane: &PaneId, text: &str) -> Result<(), Said> {
+        if text.is_empty() {
             return Ok(());
         }
-        let keys: Vec<&str> = keys.iter().map(|key| &*key.0).collect();
-        let keys = json!({ "target": flow.agent(), "keys": keys });
-        self.call("agent.send_keys", keys).map(drop)
+        let text = json!({ "pane_id": pane.0, "text": text });
+        self.call("pane.send_text", text).map(drop)
     }
 
-    fn free(&self, flow: &FlowId) -> Result<(), Said> {
-        let there = self.call("agent.get", json!({ "target": flow.agent() }))?;
-        let agent = &there["agent"];
-        let said = |code: &str, message: &str| {
-            Err(Said::No {
-                code: code.to_owned(),
-                message: message.to_owned(),
-            })
-        };
-        if self.lent(&agent["pane_id"])? {
-            said(LENT, "another program has the pane")
-        } else if agent["agent_status"] == "blocked" {
-            said(BLOCKED, "the harness is blocked")
-        } else {
-            Ok(())
+    fn shows(&self, pane: &PaneId, sign: &Sign) -> Result<bool, Said> {
+        let window = json!({ "pane_id": pane.0, "source": "detection" });
+        let shown = self.call("pane.read", window)?;
+        let shown = shown["read"]["text"].as_str().unwrap_or_default();
+        Ok(shown.contains(&sign.0.typed()))
+    }
+
+    fn stop(&self, flow: &FlowId, pane: &PaneId, cut: &str) -> Result<String, Said> {
+        let rests = json!({
+            "target": flow.agent(),
+            "until": ["idle", "done"],
+            "timeout_ms": self.stillness.0,
+        });
+        loop {
+            self.write(pane, cut)?;
+            match self.waited("agent.wait", rests.clone(), self.stillness.0) {
+                Err(said) if said.is("timeout") => drop(self.free(flow)?),
+                other => return other.and_then(|_| self.free(flow)),
+            }
         }
     }
 
-    fn lent(&self, pane: &Value) -> Result<bool, Said> {
+    fn free(&self, flow: &FlowId) -> Result<String, Said> {
+        let there = self.call("agent.get", json!({ "target": flow.agent() }))?;
+        let agent = &there["agent"];
+        self.reads(agent["pane_id"].as_str().unwrap_or_default())?;
+        if agent["agent_status"] == "blocked" {
+            return Err(BLOCKED.said("the harness is blocked"));
+        }
+        Ok(String::new())
+    }
+
+    /// While it does not, its terminal gives whole lines, or another program
+    /// reads that too. Where it is gone, only the shell is left.
+    fn reads(&self, pane: &str) -> Result<Terminal, Said> {
         let there = self.call("pane.process_info", json!({ "pane_id": pane }))?;
         let there = &there["process_info"];
-        let reads = |process: &Value| read_link(format!("/proc/{process}/fd/0")).ok();
-        let harness = &there["foreground_process_group_id"];
-        let terminal = reads(harness);
-        let mut processes = there["foreground_processes"]
-            .as_array()
-            .into_iter()
-            .flatten();
-        Ok(terminal.is_some()
-            && processes.any(|process| {
-                let process = &process["pid"];
-                process != harness && reads(process) == terminal
-            }))
+        let (harness, shell) = (&there["foreground_process_group_id"], &there["shell_pid"]);
+        if harness == shell {
+            return Err(GONE.said("the harness is gone"));
+        }
+        let terminal = |process: &Value| format!("/proc/{process}/fd/0");
+        let own = read_link(terminal(harness)).ok();
+        let others = there["foreground_processes"].as_array().into_iter();
+        let mut others = others.flatten().map(|process| &process["pid"]);
+        let is_shared = own.is_some()
+            && others.any(|other| other != harness && read_link(terminal(other)).ok() == own);
+        let flags = OFlags::RDONLY | OFlags::NOCTTY | OFlags::CLOEXEC;
+        let gone = |_| GONE.said("the harness is gone");
+        let file = open(terminal(harness), flags, Mode::empty()).map_err(gone)?;
+        let harness = harness.as_u64().unwrap_or_default();
+        let terminal = Terminal { file, harness };
+        if is_shared {
+            return Err(LENT.said("the harness reads no keys"));
+        }
+        let is_left = terminal.modes()?.is_kept()
+            && flock(&terminal.file, FlockOperation::NonBlockingLockExclusive).is_ok();
+        if is_left {
+            drop(Kept(&terminal));
+        }
+        Ok(terminal)
     }
 
     fn close(&self, pane: &PaneId) -> Result<(), Said> {

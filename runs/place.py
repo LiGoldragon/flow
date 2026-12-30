@@ -406,7 +406,14 @@ class Thread:
     def works(self):
         self.place.until(lambda: self.current[5] != "[]", 20, f"{self.address} works")
 
+    def archived(self, flow):
+        """Whether Claude's session of this flow is marked so that his app shows it no more."""
+        return any((self.place.root / "claude/projects").glob(f"*/{flow}*/archived.json"))
+
     def follows(self, before, seconds=90):
         """Waits until another flow runs there, with the pane of the one before closed."""
         self.place.until(lambda: self.id != before, seconds, f"the next of {before}")
+        if self.model == "Haiku":
+            self.place.until(lambda: self.archived(before), 20, f"the mark of {before}")
+            assert not self.archived(self.id), "the session that runs is marked as over"
         say("the next flow", self.id, "after", before)

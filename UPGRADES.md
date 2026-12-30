@@ -1,4 +1,4 @@
-# Flow 1.16.3 — made again
+# Flow 1.17.0 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -53,7 +53,12 @@ settings, as `openai/gpt-6-luna`.
 
 From 1.14.0 each harness says the way it is reached, after all else: what was
 `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
-a `Gateway`: see below. In the settings a model in Hermes has a name that no
+a `Gateway`: see below. From 1.17.0 each `Pane` is another, and is to be taken
+over from `runs/programs.datom`, whole; so is `-c disable_paste_burst=true` of
+Codex, with which an Enter that comes right after a message is an Enter. What
+stands last in Claude's marks a session as archived: the directory in it is that
+of Claude, as `$HOME/.claude`, and `sh`, `mkdir` and `date` are in the
+translator's PATH. In the settings a model in Hermes has a name that no
 provider knows, `of-flow/` before its own. With its own name alone no flow of it
 starts.
 
@@ -161,6 +166,20 @@ What is otherwise than before, to who uses it:
   turn stopped: a harness that ends a second later is not given it again.
 - A flow whose modules give no system prompt has the harness's own. Codex did
   not start with an empty one.
+- From 1.17.0 what he types is neither lost, nor sent with a message, nor sent
+  half, whenever a message comes, an Interrupt too. A message is one write into
+  the pane, with the keys that put his line aside and those that bring it back.
+  What he types in Claude until his line is back is kept in the terminal, and
+  shows some tenths of a second later; so does what he presses, his Enter and
+  the key of his editor. His cursor is at the end of his line then. In Codex his
+  line is also in the history that Up goes through. Where he had set a line
+  aside himself in Claude, it is before what he has typed since.
+- From 1.17.0 a line of his that the hook gives an id another has is held, and
+  told to the next flow, as every other.
+- From 1.17.0 the session of a Claude flow that is over is archived: after a
+  Refresh, a TakeDown, or as a OneShot is done. His app shows it no more beside
+  the new one. A prompt to it later brings it back. A session that goes on after
+  a kill, a boot or a HarnessReset is not marked.
 
 In OpenCode a thread has its own session alone, whatever its window shows. One
 he begins there with `/new`, or opens from the list, is his: Flow puts nothing

@@ -71,7 +71,15 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoToolSearch [ List.{ --disallowedTools [ ToolSearch ] } ] }
         { NoBashTool [ List.{ --disallowedTools [ Bash ] } ] }
         { NoArtifactTool [ List.{ --disallowedTools [ Artifact ArtifactComments ArtifactData ArtifactCheck ] } ] } ]
-      Pane.{ [ esc ] [ ctrl+s ] [] } }
+      Pane.{
+        Within.[ { 1 «\u001b[27u» } ]
+        [ { 1 «\u001b[115;5u» } ]
+        []
+        Some.{ 5 10 50 «draft stashed\n─» [ { 1 «\u001b[101;5u » } { 40 «\u001b[117;5u» } { 1 «\u001b[115;5u\u001b[121;5u\u001b[127u» } ] }
+        [ sh -c «for told in PLACE/claude/projects/*/"$0".jsonl; do
+          mark=${told%.jsonl}/archived.json
+          if [ -f "$told" ]; then mkdir -p "${mark%/*}" && printf '{"archived":true,"at":"%s","by":"flow"}' "$(date -u +%FT%TZ)" > "$mark"; fi
+        done» ] } }
     { Codex
       []
       [ { Flag.resume «» Session } ]
@@ -84,7 +92,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
           { Stop None Stopped }
           { SessionStart Some.resume Reopened.«Your harness had ended, and is open again on this same conversation: what it had running in the background is gone.» } ] }
         Toml.{ -c mcp_servers Server.«{"env_vars":["FLOW_ID","FLOW_SOCKET"],"omit_tools_from":["deferred"]}» }
-        Arguments.[ -c features.apps=false ] ]
+        Arguments.[ -c features.apps=false -c disable_paste_burst=true ] ]
       [
         { NoAgentsMd [ Arguments.[ -c project_doc_max_bytes=0 ] ] }
         { NoSkillListing [ Arguments.[ -c skills.include_instructions=false ] ] }
@@ -93,7 +101,12 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoPermissions [ Arguments.[ -c include_permissions_instructions=false ] ] }
         { NoDeveloperInstructions [ Arguments.[ -c developer_instructions="" ] Arguments.[ -c features.multi_agent_v2.root_agent_usage_hint_text="" ] Arguments.[ -c features.multi_agent_v2.multi_agent_mode_hint_text="" ] ] }
         { NoShell [ Arguments.[ -c features.shell_tool=false ] Arguments.[ -c features.shell_snapshot=false ] Arguments.[ -c features.multi_agent=false ] Arguments.[ -c features.multi_agent_v2.disable_native_tools=true ] ] } ]
-      Pane.{ [ esc ] [ ctrl+e space ctrl+u ] [ ctrl+y backspace ] } }
+      Pane.{
+        Ahead.[ { 1 «\u001b[27u» } ]
+        [ { 200 \u0005 } { 1 «\u001b[200~ \u001b[201~\u0003» } ]
+        [ { 2 «\u001b[A» } { 1 \u007f } ]
+        None
+        [] } }
     { OpenCode
       [ { Variable.FLOW_SESSION ses_ Session } ]
       [ { Variable.FLOW_SESSION «» Session } ]
@@ -122,7 +135,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoWebTools [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"}]» } ] }
         { NoSkillTool [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"skill","resource":"*","effect":"deny"}]» } ] }
         { NoShell [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"shell","resource":"*","effect":"deny"}]» } ] } ]
-      Pane.{ [ f8 ] [ f7 ] [] } }
+      Pane.{ Within.[ { 1 «\u001b[19~» } ] [ { 1 «\u001b[18~» } ] [] None [] } }
     { Hermes
       []
       []

@@ -1,4 +1,4 @@
-# Flow 1.17.3 — made again
+# Flow 1.17.4 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -28,7 +28,9 @@ Both programs run in one directory, their place, and take no argument:
 nothing: those of the release before are taken away first. A unit takes away
 its own sockets before each start. The two may start in any order, after
 Herdr: the Nexus waits for its translator, and what it is asked meanwhile waits
-for its answer. The two, and every Nexus that calls this one, are of one
+for its answer. The unit of the Nexus has `MALLOC_ARENA_MAX=1` in its environment:
+otherwise each heap of the C library, eight for each processor, comes to hold
+copies of all rows, and 21 MB held took 1.3 GB. The two, and every Nexus that calls this one, are of one
 release: the digests of both signals are others with each.
 
 Of the tuning, what `runs/programs.datom` says of the tool is to be taken over.
@@ -53,12 +55,12 @@ settings, as `openai/gpt-6-luna`.
 
 From 1.14.0 each harness says the way it is reached, after all else: what was
 `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
-a `Gateway`: see below. From 1.17.0 each `Pane` is another, and is to be taken
-over from `runs/programs.datom`, whole; so is `-c disable_paste_burst=true` of
-Codex, with which an Enter that comes right after a message is an Enter. What
-stands last in Claude's marks a session as archived: the directory in it is that
-of Claude, as `$HOME/.claude`, and `sh`, `mkdir` and `date` are in the
-translator's PATH. In the settings a model in Hermes has a name that no
+a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.4 that
+of Claude once more: it is to be taken over from `runs/programs.datom`, whole; so
+is `-c disable_paste_burst=true` of Codex, with which an Enter that comes right
+after a message is an Enter. What stands last in Claude's marks a session as
+archived: the directory in it is that of Claude, as `$HOME/.claude`, and `sh`,
+`mkdir` and `date` are in the translator's PATH. In the settings a model in Hermes has a name that no
 provider knows, `of-flow/` before its own. With its own name alone no flow of it
 starts.
 
@@ -174,13 +176,25 @@ What is otherwise than before, to who uses it:
   the key of his editor. His cursor is at the end of his line then. In Codex his
   line is also in the history that Up goes through. Where he had set a line
   aside himself in Claude, it is before what he has typed since.
-- A paste of his is whole, of any length, but for two cases, from 1.17.3. One of
+- A paste of his is whole, of any length, but for one case, from 1.17.3. One of
   4,095 bytes or more that comes while a message goes in, mostly 20 to 40 ms,
   the terminal cannot hold: all of it is taken away, with what he types behind
   it in that time; nothing of the paste stands there half or is sent, and he
-  pastes it again. And where he has set a line aside himself, with ctrl+s, and
-  has pasted since, a message makes one line of both: Claude then shows that
-  paste as `[Pasted text]`, but has its content no more.
+  pastes it again. From 1.17.4 one is whole too where he had set a line aside
+  himself before it, with ctrl+s: a message makes one line of both, as of any
+  other. Where something waits in Claude just then, that message waits until
+  Claude has begun on it.
+- Where the disk of the machine stands still, under heavy builds, Claude brings his
+  line back late. From 1.17.4 what he types is kept two seconds at most until then:
+  before, it was a quarter of a second, and a line could go without its last
+  letters, or a long paste in it without its content. It still can where Claude
+  stands still for longer.
+- From 1.17.4 an Interrupt is read about a second later also where messages wait
+  in Claude, and so is a second one. It comes behind them there, and Claude begins
+  on them as it is stopped: so it is stopped once more, right after that. Before,
+  the Interrupt was read once all of them were done. What waited is with the model
+  all the same, a line of his too, as an order that was cut. Interrupted says that
+  the flow is stopped, and not that the Interrupt is read: Read shows that.
 - From 1.17.0 a line of his that the hook gives an id another has is held, and
   told to the next flow, as every other.
 - From 1.17.0 the session of a Claude flow that is over is archived: after a

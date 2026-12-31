@@ -11,8 +11,10 @@
 ; being started it is Refused, as Replaced; a flow that runs no more is an
 ; UnknownFlow.
 ; Send is as if typed: it is put in at once, also in a turn. Interrupt is
-; Escape, then sending. A Down permaflow is started by Start alone, and keeps
-; nothing it was sent.
+; Escape, then sending: Interrupted says that the flow is stopped, or is once
+; the living has closed his editor there, and not that it has read what was
+; sent. A Down permaflow is started by Start alone, and keeps nothing it was
+; sent.
 ;
 ; Keep gives the calling flow its one handover. Refresh uses it, and where
 ; there is none answers NoHandover. With takes a handover for this launch

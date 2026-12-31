@@ -20,7 +20,7 @@ What you send is put in at once, also where the one it is for is at work.
 
 What reaches you has its sender first, then its id: Question.{ { Direction System } q3w5 «…» } is asked by Direction System. You answer it by calling this tool with Send.{ { Direction System } Result.{ q3w5 «…» } }, before your turn ends: what you say in chat reaches no thread. A Task is answered in the same way with its Done; the others take no answer.
 
-Interrupt.{ { Code example } Order.«…» } stops it, then sends.
+Interrupt.{ { Code example } Order.«…» } stops it, then sends. Interrupted.q3w5: it is stopped, or is once the living has closed the editor he has open there; what you sent comes next, and is not yet read.
 SendSeveral.[ ToOne.{ { Code example } Order.«…» } ToSeveral.{ [ { Code example } { Direction System } ] Notice.«…» } ]
 Remind.{ { Direction System } 30 «…» } reminds that address in 30 minutes.
 Start.{ Code example } starts it from its last flow’s handover; StartWith.{ { Code example } None } starts it without one. TakeDown.{ Code example } ends it.
@@ -72,13 +72,17 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoBashTool [ List.{ --disallowedTools [ Bash ] } ] }
         { NoArtifactTool [ List.{ --disallowedTools [ Artifact ArtifactComments ArtifactData ArtifactCheck ] } ] } ]
       Pane.{
-        Within.[ { 1 «\u001b[27u» } ]
+        Repeated.{ [ { 1 «\u001b[27u» } ] «⎿  Queued · ctrl+enter to send now» }
         [ { 1 «\u001b[115;5u» } ]
         []
         Some.{
-          5 10 50 «draft stashed\n─»
+          5 10 50 400 «draft stashed\n─»
           [ { 200 «\u001b[F» } { 1 « » } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u\u001b[121;5u\u001b[127u» } ]
-          [ { 1 «\u001b[201~\u001b[127u» } ] }
+          [ { 1 «\u001b[201~\u001b[127u» } ]
+          { { ❯ \n─ }
+            «[Pasted text»
+            [ { 200 «\u001b[H» } { 1 «\u001b[A» } ]
+            [ { 200 «\u001b[F» } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u» } { 200 «\u001b[F» } { 400 «\u001b[117;5u» } { 1 «\u001b[B» } { 200 «\u001b[H» } { 1 «\u001b[121;5u» } ] } }
         [ sh -c «for told in PLACE/claude/projects/*/"$0".jsonl; do
           mark=${told%.jsonl}/archived.json
           if [ -f "$told" ]; then mkdir -p "${mark%/*}" && printf '{"archived":true,"at":"%s","by":"flow"}' "$(date -u +%FT%TZ)" > "$mark"; fi

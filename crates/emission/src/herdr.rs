@@ -24,7 +24,9 @@ use crate::emit::Harnessing;
 use crate::harness::Starting;
 use crate::link::Linking;
 use crate::session::Beginning;
-use crate::tuning::{Herdr, Holding, HookProgram, Interrupting, Keys, Pane_Data, Sign, Tuning};
+use crate::tuning::{
+    Herdr, Holding, HookProgram, Interrupting, Keys, Line, Pane_Data, Repeated_Data, Sign, Tuning,
+};
 use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
 /// What it says of a harness the living is asked something in, or has a menu
@@ -34,6 +36,10 @@ const BLOCKED: &str = "agent_blocked";
 /// What is said here of one whose harness reads no keys: he writes his line in
 /// his own editor. No key is pressed there.
 const LENT: &str = "pane_lent";
+
+/// What is said here of one whose harness has something that waits, where the keys
+/// that the message needs would take that.
+const TAKEN: &str = "pane_taken";
 
 /// What it says of a pane where only the shell is left.
 const GONE: &str = "agent_not_running";
@@ -94,19 +100,39 @@ impl Harnessing for Paned<'_> {
         let (flow, pane) = (&seat.flow_id, self.pane(&seat.flow_id, &seat.pane_id));
         let free = herdr.free(flow);
         let menu = free.as_ref().is_err_and(|said| said.is(BLOCKED));
-        let ready = match (&prompt.reaching, &self.keys.interrupting) {
-            (Reaching::Interrupting, Interrupting::Within(cut)) if free.is_ok() => Ok(cut.typed()),
-            (Reaching::Interrupting, Interrupting::Within(cut) | Interrupting::Ahead(cut))
-                if free.is_ok() || menu =>
-            {
-                herdr.stop(flow, &pane, &cut.typed())
+        let (cut, is_ahead) = match &self.keys.interrupting {
+            Interrupting::Ahead(cut) => (cut, true),
+            Interrupting::Within(cut) | Interrupting::Repeated(Repeated_Data { keys: cut, .. }) => {
+                (cut, false)
             }
+        };
+        let ready = match prompt.reaching {
+            Reaching::Interrupting if free.is_ok() && !is_ahead => Ok(cut.typed()),
+            Reaching::Interrupting if free.is_ok() || menu => herdr.stop(flow, &pane, &cut.typed()),
             _ => free,
         };
-        match ready.and_then(|within| self.tell(&pane, &within, &text)) {
+        let told = ready.and_then(|within| {
+            let tell = || self.tell(&pane, &within, &text);
+            if within.is_empty() {
+                return tell();
+            }
+            match tell() {
+                Err(said) if said.is(TAKEN) => {
+                    self.stop_waiting(&pane)?;
+                    tell()
+                }
+                told => {
+                    let _ = self.stop_waiting(&pane);
+                    told
+                }
+            }
+        });
+        match told {
             Ok(()) => Ok(Put::Submitted),
             Err(said) if said.gone() => Ok(Put::Gone),
-            Err(said) if said.is(BLOCKED) || said.is(LENT) => Ok(Put::Blocked),
+            Err(said) if [BLOCKED, LENT, TAKEN].iter().any(|code| said.is(code)) => {
+                Ok(Put::Blocked)
+            }
             Err(said) => Err(said.into()),
         }
     }
@@ -169,6 +195,19 @@ impl Harnessing for Paned<'_> {
 trait Told {
     /// Types a message in a pane, with these keys next to those before it.
     fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said>;
+
+    /// Types this in a terminal that is kept, all of it given at once.
+    fn give(&self, pane: &PaneId, holding: &Holding, parts: &[&str]) -> Result<(), Said>;
+
+    /// Puts his line away where a long paste is in it, and gives the keys that make
+    /// one line then of that and what is set aside; or else those that Gather.
+    fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<String, Said>;
+
+    /// Interrupts the harness where something waits in it: that is what it begins on
+    /// then. It may have begun on what waited there before, and the message waits
+    /// behind that; while the hook of a prompt runs, all of it would be put into his
+    /// line. That stays as it is.
+    fn stop_waiting(&self, pane: &PaneId) -> Result<(), Said>;
 }
 
 impl Told for Paned<'_> {
@@ -187,7 +226,7 @@ impl Told for Paned<'_> {
         let hook = &self.tuning.hooking.hook_program;
         let is_ready =
             || terminal.settles(holding.lasts()) && (within.is_empty() || !terminal.is_in(hook));
-        let (gather, kept) = loop {
+        let (mut gather, kept) = loop {
             let gather = holding.gathers(herdr, pane, &terminal)?;
             if !is_ready() {
                 continue;
@@ -198,22 +237,99 @@ impl Told for Paned<'_> {
             }
             holding.dams(herdr, pane, &terminal)?;
         };
-        let given = [
-            SPARE,
-            &holding.torn.0.typed(),
-            &(gather + &before),
-            text,
-            &after,
-        ]
-        .map(Parted::parted)
-        .concat();
-        herdr.write(pane, &given)?;
+        if !gather.is_empty() {
+            gather = self.join(pane, holding, &terminal).or_else(|said| {
+                holding.dams(herdr, pane, &terminal)?;
+                Err(said)
+            })?;
+        }
+        self.give(pane, holding, &[&(gather + &before), text, &after])?;
         // It is told by now, whatever else becomes of the pane.
         let _ = holding.waits(herdr, pane, &kept);
         drop(kept);
         let gather = holding.gathers(herdr, pane, &terminal);
         let _ = gather.and_then(|gather| herdr.write(pane, &gather));
         Ok(())
+    }
+
+    fn give(&self, pane: &PaneId, holding: &Holding, parts: &[&str]) -> Result<(), Said> {
+        let torn = holding.torn.0.typed();
+        let parts = [SPARE, &torn].into_iter().chain(parts.iter().copied());
+        let parts: String = parts.map(Parted::parted).collect();
+        self.tuning.herdr.write(pane, &parts)
+    }
+
+    fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<String, Said> {
+        let (herdr, pasted) = (&self.tuning.herdr, &holding.pasted);
+        let window = herdr.window(pane)?;
+        let his = pasted.line.shown(&window);
+        if !pasted.name.0.is_in(&his) {
+            return Ok(holding.gather.0.typed());
+        }
+        if self.keys.interrupting.waits_in(&window) {
+            return Err(TAKEN.said("something waits in the harness"));
+        }
+        self.give(pane, holding, &[&pasted.away.0.typed()])?;
+        for _ in 0..holding.longest.0 {
+            if pasted.line.shown(&holding.sees(herdr, pane, terminal)?) != his {
+                return Ok(pasted.join.0.typed());
+            }
+        }
+        Ok(holding.gather.0.typed())
+    }
+
+    fn stop_waiting(&self, pane: &PaneId) -> Result<(), Said> {
+        let (herdr, interrupting) = (&self.tuning.herdr, &self.keys.interrupting);
+        let (Interrupting::Repeated(repeated), Some(holding)) =
+            (interrupting, &self.keys.holding_option)
+        else {
+            return Ok(());
+        };
+        let terminal = herdr.reads(&pane.0)?;
+        let hook = &self.tuning.hooking.hook_program;
+        let waits = || holding.shows(herdr, pane, &terminal, &repeated.sign);
+        if waits()? {
+            terminal.passes(hook, holding.lasts_at_most());
+            if waits()? {
+                herdr.write(pane, &repeated.keys.typed())?;
+                terminal.passes(hook, holding.lasts_at_most());
+            }
+        }
+        Ok(())
+    }
+}
+
+trait Windowed {
+    /// His line, as far as this window shows it.
+    fn shown(&self, window: &str) -> String;
+}
+
+impl Windowed for Line {
+    fn shown(&self, window: &str) -> String {
+        let (opens, closes) = (self.opens.0.0.typed(), self.closes.0.0.typed());
+        let line = window.rsplit(&opens).next().unwrap_or_default();
+        line.split(&closes).next().unwrap_or_default().to_owned()
+    }
+}
+
+trait Signed {
+    fn is_in(&self, window: &str) -> bool;
+}
+
+impl Signed for Sign {
+    fn is_in(&self, window: &str) -> bool {
+        window.contains(&self.0.typed())
+    }
+}
+
+trait Waited {
+    /// This window shows that something waits in the harness.
+    fn waits_in(&self, window: &str) -> bool;
+}
+
+impl Waited for Interrupting {
+    fn waits_in(&self, window: &str) -> bool {
+        matches!(self, Self::Repeated(repeated) if repeated.sign.is_in(window))
     }
 }
 
@@ -302,6 +418,10 @@ trait Keeping {
 
     /// Whether the harness runs this program.
     fn is_in(&self, hook: &HookProgram) -> bool;
+
+    /// Waits so long at most until it runs this program, and then until it does no
+    /// more.
+    fn passes(&self, hook: &HookProgram, lasts: Duration);
 }
 
 impl Keeping for Terminal {
@@ -370,6 +490,12 @@ impl Keeping for Terminal {
             words.is_ok_and(begins)
         })
     }
+
+    fn passes(&self, hook: &HookProgram, lasts: Duration) {
+        let told = Instant::now();
+        while told.elapsed() < lasts && !self.is_in(hook) {}
+        while self.is_in(hook) {}
+    }
 }
 
 impl Drop for Kept<'_> {
@@ -411,6 +537,22 @@ trait Held {
     /// How long a look lasts.
     fn lasts(&self) -> Duration;
 
+    /// How long the Most of them last.
+    fn lasts_at_most(&self) -> Duration;
+
+    /// Whether the window shows this at so many Times on end.
+    fn shows(
+        &self,
+        herdr: &Herdr,
+        pane: &PaneId,
+        terminal: &Terminal,
+        sign: &Sign,
+    ) -> Result<bool, Said>;
+
+    /// What the window shows, at the next look at which its harness is done with
+    /// what it was given.
+    fn sees(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said>;
+
     /// Whether the pane shows the Sign, at the next look at which its harness is
     /// done with what it was given.
     fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said>;
@@ -431,13 +573,36 @@ impl Held for Holding {
         Duration::from_millis(self.look.0.unsigned_abs())
     }
 
-    fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said> {
+    fn lasts_at_most(&self) -> Duration {
+        Duration::from_millis((self.look.0 * self.most.0).unsigned_abs())
+    }
+
+    fn shows(
+        &self,
+        herdr: &Herdr,
+        pane: &PaneId,
+        terminal: &Terminal,
+        sign: &Sign,
+    ) -> Result<bool, Said> {
+        for _ in 0..self.times.0 {
+            if !sign.is_in(&self.sees(herdr, pane, terminal)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn sees(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said> {
         loop {
             sleep(self.lasts());
             if terminal.is_done() {
-                return herdr.shows(pane, &self.sign);
+                return herdr.window(pane);
             }
         }
+    }
+
+    fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said> {
+        Ok(self.sign.is_in(&self.sees(herdr, pane, terminal)?))
     }
 
     fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said> {
@@ -459,7 +624,7 @@ impl Held for Holding {
                 self.dams(herdr, pane, kept.0)?;
             }
             left = if is_aside && !was_aside {
-                self.most.0
+                self.longest.0
             } else {
                 left - 1
             };
@@ -597,8 +762,8 @@ trait Calling {
     /// Types this in a pane, as one write: nothing else comes between.
     fn write(&self, pane: &PaneId, text: &str) -> Result<(), Said>;
 
-    /// Whether a pane's window has this in it.
-    fn shows(&self, pane: &PaneId, sign: &Sign) -> Result<bool, Said>;
+    /// What a pane's window shows.
+    fn window(&self, pane: &PaneId) -> Result<String, Said>;
 
     /// Presses what interrupts a harness until it rests, or closes the menu
     /// that is open in it.
@@ -674,11 +839,11 @@ impl Calling for Herdr {
         self.call("pane.send_text", text).map(drop)
     }
 
-    fn shows(&self, pane: &PaneId, sign: &Sign) -> Result<bool, Said> {
+    fn window(&self, pane: &PaneId) -> Result<String, Said> {
         let window = json!({ "pane_id": pane.0, "source": "detection" });
         let shown = self.call("pane.read", window)?;
         let shown = shown["read"]["text"].as_str().unwrap_or_default();
-        Ok(shown.contains(&sign.0.typed()))
+        Ok(shown.to_owned())
     }
 
     fn stop(&self, flow: &FlowId, pane: &PaneId, cut: &str) -> Result<String, Said> {

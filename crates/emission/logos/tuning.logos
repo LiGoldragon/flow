@@ -69,15 +69,16 @@ Library
   ; wait for it to go: a harness whose disk stands still can take so long, and he
   ; would type into another line till then. Rows of a paste of his may come in
   ; ahead of what is set aside, and it stays aside then: that is seen by what an
-  ; Empty line shows, with its colours, no longer being there, or by his line no more
-  ; having the message, nor the name of a paste in place of it. Some lines a harness
-  ; does not bring back by itself. His line, which is what the window has between one Edge and the next,
-  ; Stays aside where it has the Sign of one of these, or the last lines with their
-  ; colours do. Once the message is taken, which so many Empty looks on end tell,
-  ; it is brought back by the keys that Restore it, with what is typed since; or,
-  ; where nothing could be set aside, by those that bring Back the first of these
-  ; that was there. Where the Sign is there before a message, or after that, the
-  ; keys that Gather come: they put what is in his line behind what is set aside.
+  ; Empty line shows, with its colours, no longer being there, or by his line no
+  ; more having the message, nor the name of a paste in place of it. Some lines a
+  ; harness does not bring back by itself. His line, which is what the window has
+  ; between one Edge and the next, Stays aside where it has the Sign of one of
+  ; these, or the last lines with their colours do. Once the message is taken,
+  ; which so many Empty looks on end tell, it is brought back by the keys that
+  ; Restore it, with what is typed since; or, where nothing could be set aside, by
+  ; those that bring Back the first of these that was there. Where the Sign is
+  ; there before a message, or after that, the keys that Gather come: they put
+  ; what is in his line behind what is set aside.
   ;
   ; The end of a paste of his can still be on its way as a message is put in, which
   ; would be of that paste then: so before all keys come those by which it is
@@ -91,14 +92,17 @@ Library
   ;
   ; A harness can have two ways to take his keys, as letters and as orders. It has
   ; this Sign under his line while it takes letters: what interrupts it only ends
-  ; that then. So the keys that Leave it come before those, and after them the keys
-  ; that Enter it again. Around all of them come those that Shut a menu, for that
-  ; would take the key, and that Reopen it: they type what is in no menu, and take
-  ; it away. That row is Shown where it has the Sign or one of these. Else something
-  ; stands in its place, until he types, or for some seconds after a long paste.
-  ; What does so over an Empty line the keys that Wake it take away, and what does
-  ; over another those that Stir it. They change nothing there, but the latter do
-  ; where something is set aside. All other keys here do the same in both ways.
+  ; that then. So the keys that Leave it come before those, and after them the
+  ; keys that Enter it again. Around all of them come those that Shut a menu, for
+  ; that would take the key, and that Reopen it: they type what is in no menu, and
+  ; take it away. So the line is not empty either: in one that is, what interrupts
+  ; opens another window where it comes twice, and his own may have come just
+  ; before. That row is Shown where it has the Sign or one of these. Else
+  ; something stands in its place, until he types, or for some seconds after a
+  ; long paste. What does so over an Empty line the keys that Wake it take away,
+  ; and what does over another those that Stir it. They change nothing there, but
+  ; the latter do where something is set aside. All other keys here do the same in
+  ; both ways.
   ;
   ; The keys that Gather would leave the name of a long paste in his line, and not
   ; what is in it. Where his line has one of these Names, or what shows that some of

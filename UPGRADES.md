@@ -1,4 +1,4 @@
-# Flow 1.17.7 — made again
+# Flow 1.17.8 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -55,7 +55,7 @@ settings, as `openai/gpt-6-luna`.
 
 From 1.14.0 each harness says the way it is reached, after all else: what was
 `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
-a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.7 that
+a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.8 that
 of Claude once more: it is to be taken over from `runs/programs.datom`, whole; so
 is `-c disable_paste_burst=true` of Codex, with which an Enter that comes right
 after a message is an Enter. What stands last in Claude's marks a session as
@@ -217,6 +217,10 @@ What is otherwise than before, to who uses it:
 - From 1.17.7 his Enter stays an Enter where he pastes right behind a message on a
   machine under load. What he had before the message stayed aside then, his keys were
   kept half a minute for it, and each Enter of that time became a new line.
+- From 1.17.8 no Interrupt comes late where he presses Escape himself right beside it,
+  with the keys of vim. In 1.17.7 Claude could take the two for one, and open its
+  list of what was said: the message went in there. Flow said Interrupted, and the
+  model was given it only with the next one, or with his next line.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

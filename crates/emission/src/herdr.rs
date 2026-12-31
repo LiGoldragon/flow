@@ -221,9 +221,24 @@ trait Told {
     /// one line then of that and what is set aside; or else those that Gather.
     fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<(), Said>;
 
+    /// Gives what he has typed since by itself, and dams the terminal again.
+    fn lets(&self, holding: &Holding, terminal: &Terminal) -> Result<Left, Said>;
+
     /// These keys, which interrupt the harness, and those around them that leave it
-    /// taking letters where it did.
+    /// taking letters where it did: as it does once he has typed nothing for a while,
+    /// and that is given with them. He may have ended a prompt, and it waits for the
+    /// hook of it, as Keep. One who types on and on has so many Times.
     fn cuts(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+        cut: &str,
+        has_aside: bool,
+    ) -> Result<String, Said>;
+
+    /// The same, as it does now.
+    fn cuts_now(
         &self,
         pane: &PaneId,
         holding: &Holding,
@@ -266,7 +281,7 @@ impl Told for Paned<'_> {
             true => (String::new(), Since::Ahead),
             false => {
                 let cut = self.cuts(pane, holding, &terminal, within, false)?;
-                (cut, Since::AheadOfCut)
+                (cut, Since::With)
             }
         };
         let first = if is_hidden { &gather } else { "" };
@@ -325,29 +340,10 @@ impl Told for Paned<'_> {
         parts: &[&str],
         since: Since,
     ) -> Result<(), Said> {
-        let hook = &self.tuning.hooking.hook_program;
-        // His Enter has that hook run some moments later: so there has to be a while in
-        // which he types nothing, and one who types on and on has so many Times.
-        let (mut left, mut whiles) = match since {
-            Since::Ahead => (terminal.dam(holding.lasts())?, 0),
-            Since::AheadOfCut => (terminal.dam(holding.lasts())?, holding.times.0),
-            Since::With => (Left::Nothing, 0),
+        let left = match since {
+            Since::Ahead => self.lets(holding, terminal)?,
+            Since::With => Left::Nothing,
         };
-        loop {
-            match left {
-                Left::Some => {
-                    terminal.free()?;
-                    while !terminal.settles(holding.lasts()) {}
-                    left = terminal.dam(holding.lasts())?;
-                }
-                Left::Nothing if whiles > 0 => {
-                    terminal.passes(hook, holding.lasts_at_times());
-                    left = terminal.dam(holding.lasts())?;
-                    whiles = if let Left::Some = left { whiles - 1 } else { 0 };
-                }
-                Left::Nothing | Left::Cut => break,
-            }
-        }
         terminal.hold()?;
         // A paste that comes just now fills it: the first of these is lost then, but
         // for the end of its part, and what is behind that is not.
@@ -379,7 +375,42 @@ impl Told for Paned<'_> {
         self.give(pane, holding, terminal, &[&gather], Since::Ahead)
     }
 
+    fn lets(&self, holding: &Holding, terminal: &Terminal) -> Result<Left, Said> {
+        loop {
+            match terminal.dam(holding.lasts())? {
+                Left::Some => {
+                    terminal.free()?;
+                    while !terminal.settles(holding.lasts()) {}
+                }
+                left => return Ok(left),
+            }
+        }
+    }
+
     fn cuts(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+        cut: &str,
+        has_aside: bool,
+    ) -> Result<String, Said> {
+        let hook = &self.tuning.hooking.hook_program;
+        for _ in 0..holding.times.0 {
+            self.lets(holding, terminal)?;
+            terminal.passes(hook, holding.lasts_at_times());
+            if let Left::Some = terminal.dam(holding.lasts())? {
+                continue;
+            }
+            let cut = self.cuts_now(pane, holding, terminal, cut, has_aside)?;
+            if !matches!(terminal.dam(holding.lasts())?, Left::Some) {
+                return Ok(cut);
+            }
+        }
+        self.cuts_now(pane, holding, terminal, cut, has_aside)
+    }
+
+    fn cuts_now(
         &self,
         pane: &PaneId,
         holding: &Holding,
@@ -406,7 +437,7 @@ impl Told for Paned<'_> {
             }
             let mut shown = lettered.shown.0.iter();
             if shown.any(|sign| is_under(sign, &window)) {
-                break;
+                return Ok(format!("{shut}{cut}{reopen}"));
             }
             if let Some(stir) = stir.take() {
                 self.give(pane, holding, terminal, &[&stir], Since::Ahead)?;
@@ -414,6 +445,8 @@ impl Told for Paned<'_> {
             window = holding.sees(herdr, pane, terminal)?;
             holding.dams(herdr, pane, terminal)?;
         }
+        // It is not to be seen which way it is. Where it took letters, his cursor is
+        // another after these, and what takes away what is typed there would take his.
         Ok(match has_menu {
             true => format!("{shut}{cut}{reopen}"),
             false => cut.to_owned(),
@@ -437,7 +470,7 @@ impl Told for Paned<'_> {
         let cut = self.cuts(pane, holding, &terminal, &repeated.keys.typed(), has_aside)?;
         let waits = interrupting.waits_in(&herdr.styled(pane)?);
         if waits {
-            self.give(pane, holding, &terminal, &[&cut], Since::AheadOfCut)?;
+            self.give(pane, holding, &terminal, &[&cut], Since::With)?;
             holding.sees(herdr, pane, &terminal)?;
         }
         holding.dams(herdr, pane, &terminal)?;
@@ -567,11 +600,9 @@ enum Since {
     /// By itself, ahead: so his line is whole between two gives, and what is given
     /// with the end of a paste would be of that.
     Ahead,
-    /// So too, and what interrupts waits then for the hook of a prompt, as Keep: he
-    /// may have given one.
-    AheadOfCut,
-    /// With what brings his line back, which is away: that takes it, and an Enter of
-    /// his is an end of a line in it. By itself, it would be a message.
+    /// With it. What brings his line back, which is away, takes it, and an Enter of
+    /// his is an end of a line in it: by itself, it would be a message. And what
+    /// interrupts is of the way in which he left his keys just before.
     With,
 }
 

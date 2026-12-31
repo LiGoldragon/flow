@@ -242,10 +242,21 @@ impl Told for Paned<'_> {
                 holding.dams(herdr, pane, &terminal)?;
                 Err(said)
             })?;
+            self.give(pane, holding, &[&gather])?;
         }
-        self.give(pane, holding, &[&(gather + &before), text, &after])?;
+        let his = holding.sees(herdr, pane, &terminal)?;
+        let his = holding.edge.0.within(&his) + &herdr.styled(pane)?;
+        let stay = holding.stays.0.iter().find(|stay| stay.sign.is_in(&his));
+        self.give(pane, holding, &[&before, text, &after])?;
         // It is told by now, whatever else becomes of the pane.
-        let _ = holding.waits(herdr, pane, &kept);
+        if let Ok(true) = holding.waits(herdr, pane, &kept, stay.is_some()) {
+            let mut back = holding.gathers(herdr, pane, kept.0).unwrap_or_default();
+            if back.is_empty() {
+                back = stay.map(|stay| stay.back.0.typed()).unwrap_or_default();
+            }
+            let _ = self.give(pane, holding, &[&back]);
+            let _ = holding.waits(herdr, pane, &kept, false);
+        }
         drop(kept);
         let gather = holding.gathers(herdr, pane, &terminal);
         let _ = gather.and_then(|gather| herdr.write(pane, &gather));
@@ -261,7 +272,7 @@ impl Told for Paned<'_> {
 
     fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<String, Said> {
         let (herdr, pasted) = (&self.tuning.herdr, &holding.pasted);
-        let his = pasted.edge.0.within(&herdr.window(pane)?);
+        let his = holding.edge.0.within(&herdr.window(pane)?);
         if !pasted.names.0.iter().any(|name| name.is_in(&his)) {
             return Ok(holding.gather.0.typed());
         }
@@ -270,7 +281,7 @@ impl Told for Paned<'_> {
         }
         self.give(pane, holding, &[&pasted.away.0.typed()])?;
         for _ in 0..holding.longest.0 {
-            if pasted.edge.0.within(&holding.sees(herdr, pane, terminal)?) != his {
+            if holding.edge.0.within(&holding.sees(herdr, pane, terminal)?) != his {
                 return Ok(pasted.join.0.typed());
             }
         }
@@ -559,8 +570,10 @@ trait Held {
 
     /// Waits until what was set aside is back, or no longer: so where something of
     /// his is in his line ahead of that, which is not brought back then. Then the
-    /// terminal is dammed: not before, for what he pastes would come in ahead.
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept) -> Result<(), Said>;
+    /// terminal is dammed: not before, for what he pastes would come in ahead. For
+    /// what stays aside it waits until the message is taken: it says whether that
+    /// is so, and dams nothing then.
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, stays: bool) -> Result<bool, Said>;
 
     /// Dams the terminal. A paste of his that was cut until then is taken away.
     fn dams(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said>;
@@ -613,17 +626,22 @@ impl Held for Holding {
         Ok(String::new())
     }
 
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept) -> Result<(), Said> {
-        let (mut left, mut was_aside, mut back) = (self.most.0, false, 0);
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, stays: bool) -> Result<bool, Said> {
+        let most = if stays { &self.longest.0 } else { &self.most.0 };
+        let (mut left, mut was_aside, mut back, mut taken) = (*most, false, 0, 0);
         let (mut is_dammed, mut was_empty) = (false, false);
         while left > 0 && back < self.times.0 {
             let is_aside = self.is_aside(herdr, pane, kept.0)?;
-            let is_empty = is_aside && self.empty.0.is_in(&herdr.styled(pane)?);
+            let is_empty = (is_aside || stays) && self.empty.0.is_in(&herdr.styled(pane)?);
+            taken = if stays && is_empty { taken + 1 } else { 0 };
+            if taken == self.times.0 {
+                return Ok(true);
+            }
             if is_aside && was_empty && !is_empty {
                 left = 1;
             }
             was_empty |= is_empty;
-            if !is_dammed && (!is_aside || left == 1) {
+            if !is_dammed && (!is_aside && !stays || left == 1) {
                 is_dammed = true;
                 self.dams(herdr, pane, kept.0)?;
             }
@@ -635,7 +653,7 @@ impl Held for Holding {
             was_aside |= is_aside;
             back = if was_aside && !is_aside { back + 1 } else { 0 };
         }
-        Ok(())
+        Ok(false)
     }
 
     fn dams(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said> {

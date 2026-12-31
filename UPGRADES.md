@@ -1,4 +1,4 @@
-# Flow 1.17.5 — made again
+# Flow 1.17.6 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -55,7 +55,7 @@ settings, as `openai/gpt-6-luna`.
 
 From 1.14.0 each harness says the way it is reached, after all else: what was
 `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
-a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.5 that
+a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.6 that
 of Claude once more: it is to be taken over from `runs/programs.datom`, whole; so
 is `-c disable_paste_burst=true` of Codex, with which an Enter that comes right
 after a message is an Enter. What stands last in Claude's marks a session as
@@ -120,11 +120,13 @@ the milliseconds until what was not done, as the translator was away, is asked
 again.
 
 Herdr needs the rules of `runs/claude.toml`, `runs/codex.toml` and
-`runs/opencode.toml` after its own, in `agent-detection/`: without them it calls most open menus idle. A
-message sent into such a menu is not lost, but waits until something else
-happens there. Of OpenCode it would see only what the window shows, which may
-be another session: those rules read in the title of its pane how the thread's
-own is, as `opencode/window` writes it.
+`runs/opencode.toml` after its own, in `agent-detection/`: without them it calls
+most open menus idle. A message sent into such a menu is not lost, but waits
+until something else happens there. That of Claude is another from 1.17.6: it
+knows the transcript that he opens with ctrl+o, too, so what comes meanwhile is
+given as he closes it. Of OpenCode it would see only what the window shows,
+which may be another session: those rules read in the title of its pane how the
+thread's own is, as `opencode/window` writes it.
 
 What is otherwise than before, to who uses it:
 
@@ -193,6 +195,14 @@ What is otherwise than before, to who uses it:
   before 1.17.4 it was a quarter of a second, and a line could go without its last
   letters, or a long paste in it without its content. It still can where Claude
   stands still for longer, and where he pastes more than the terminal holds.
+- From 1.17.6 no message is run by the shell of Claude. Where he had typed `!` there
+  and nothing after it, a message went in as a shell line, and what it quoted in
+  backticks was run, in 1.17.3 and 1.17.5 alike. Now it leaves that mode first, and
+  his mark stands there again after it.
+- From 1.17.6 a line of his that begins with `/` or `!` is back as soon as every other.
+  Claude does not bring such a one back by itself: he typed on into an empty line,
+  up to six seconds long from 1.17.5, and the end of his command could go to the
+  model.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

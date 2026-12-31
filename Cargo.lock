@@ -204,7 +204,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flow-emission"
-version = "1.17.6"
+version = "1.17.7"
 dependencies = [
  "datom-codec",
  "meta-signal-flow",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "flow-nexus"
-version = "1.17.6"
+version = "1.17.7"
 dependencies = [
  "datom-codec",
  "flow-emission",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "flow-translator"
-version = "1.17.6"
+version = "1.17.7"
 dependencies = [
  "flow-emission",
  "meta-signal-flow",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "1.17.6"
+version = "1.17.7"
 dependencies = [
  "datom-codec",
  "protos",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "signal-flow"
-version = "1.17.6"
+version = "1.17.7"
 dependencies = [
  "datom-codec",
  "nexus",

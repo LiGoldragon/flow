@@ -92,14 +92,15 @@ class Place:
         return found
 
     def harnesses(self):
-        """As one that is used already: it asks nothing at its start."""
+        """As one that is used already: it asks nothing at its start. Claude is as the living has it."""
         root, work = self.root, self.root / "work"
         project = {"hasTrustDialogAccepted": True, "projectOnboardingSeenCount": 5}
         key = {"approved": ["played"], "rejected": []}
         seen = {name: True for name in ["hasCompletedOnboarding", "bypassPermissionsModeAccepted", "hasSeenTasksHint"]}
         known = seen | {"lastOnboardingVersion": "9", "theme": "dark", "customApiKeyResponses": key, "projects": {str(work): project}}
         (root / "claude/.claude.json").write_text(json.dumps(known))
-        (root / "claude/settings.json").write_text(json.dumps({"skipDangerousModePermissionPrompt": True, "theme": "dark"}))
+        his = {"editorMode": "vim", "tui": "fullscreen", "theme": "auto"}
+        (root / "claude/settings.json").write_text(json.dumps({"skipDangerousModePermissionPrompt": True} | his))
         (root / "codex/config.toml").write_text(
             f"""model_provider = "played"
 check_for_update_on_startup = false
@@ -332,9 +333,10 @@ class Thread:
         return bool(edited) and edited[-1].startswith(line)
 
     def stops(self):
-        """The living stops its turn: OpenCode asks for the key twice."""
+        """The living stops its turn: OpenCode asks for the key twice, and in
+        Claude the first only leaves the letters of vim."""
         pane = self.pane
-        for _ in range(1 + (self.model == "Terra")):
+        for _ in range(1 + (self.model in ["Terra", "Haiku"])):
             self.keys("ctrl+c" if self.model == "Sol" else "esc", pane=pane)
             time.sleep(0.3)
 

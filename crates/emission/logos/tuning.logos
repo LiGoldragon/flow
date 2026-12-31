@@ -68,25 +68,45 @@ Library
   ; many Times on end; or after the Most looks that never show it, or the Longest
   ; wait for it to go: a harness whose disk stands still can take so long, and he
   ; would type into another line till then. Rows of a paste of his may come in
-  ; ahead of what is set aside: that is seen by what an Empty line shows, with its
-  ; colours, no longer being there. Some lines a harness does not bring back by
-  ; itself. His line, which is what the window has between one Edge and the next,
+  ; ahead of what is set aside, and it stays aside then: that is seen by what an
+  ; Empty line shows, with its colours, no longer being there, or by his line no more
+  ; having the message, nor the name of a paste in place of it. Some lines a harness
+  ; does not bring back by itself. His line, which is what the window has between one Edge and the next,
   ; Stays aside where it has the Sign of one of these, or the last lines with their
   ; colours do. Once the message is taken, which so many Empty looks on end tell,
-  ; it is brought back by the keys that Gather; or, where nothing could be set
-  ; aside, by those that bring Back the first of these that was there. Where the
-  ; Sign is there before a message, or after that, the keys that Gather come: they
-  ; make one line again of what is set aside and what is typed since. Of a paste of
-  ; his that comes in the first moments of it the terminal holds 4,095 bytes: what
-  ; is there of a longer one the keys for one that is Torn take away.
+  ; it is brought back by the keys that Restore it, with what is typed since; or,
+  ; where nothing could be set aside, by those that bring Back the first of these
+  ; that was there. Where the Sign is there before a message, or after that, the
+  ; keys that Gather come: they put what is in his line behind what is set aside.
   ;
-  ; Those keys would leave the name of a long paste in his line, and not what is in
-  ; it. Where his line has one of these Names, or what shows that some of its rows
-  ; are not to be seen, it is put Away into the harness's history first, until
-  ; another stands there; and the keys that Join make one line of the two: what is
-  ; in a long paste that was set aside is lost then. Where something waits in the
-  ; harness, those would take that: the message is not put in until it is begun, and
-  ; one that interrupts it interrupts it before.
+  ; The end of a paste of his can still be on its way as a message is put in, which
+  ; would be of that paste then: so before all keys come those by which it is
+  ; Ended, and what comes of it later stands behind. They change nothing where there
+  ; is none. The terminal holds 4,095 bytes: of a longer one, what is there is Ended,
+  ; and the keys for one that is Torn take it away.
+  ;
+  ; A Menu of the harness can stand before the Sign that something is set aside. It
+  ; is there where the row above his line begins within this Indent: then the keys
+  ; that Gather come before the message, whether something is aside or not.
+  ;
+  ; A harness can have two ways to take his keys, as letters and as orders. It has
+  ; this Sign under his line while it takes letters: what interrupts it only ends
+  ; that then. So the keys that Leave it come before those, and after them the keys
+  ; that Enter it again. Around all of them come those that Shut a menu, for that
+  ; would take the key, and that Reopen it: they type what is in no menu, and take
+  ; it away. That row is Shown where it has the Sign or one of these. Else something
+  ; stands in its place, until he types, or for some seconds after a long paste.
+  ; What does so over an Empty line the keys that Wake it take away, and what does
+  ; over another those that Stir it. They change nothing there, but the latter do
+  ; where something is set aside. All other keys here do the same in both ways.
+  ;
+  ; The keys that Gather would leave the name of a long paste in his line, and not
+  ; what is in it. Where his line has one of these Names, or what shows that some of
+  ; its rows are not to be seen, it is put Away into the harness's history first,
+  ; until another stands there; and the keys that Join make one line of the two:
+  ; what is in a long paste that was set aside is lost then. Where something waits
+  ; in the harness, those would take that: the message is not put in until it is
+  ; begun, and one that interrupts it interrupts it before.
   ;
   ; Where a flow is over, and its pane closed, the program that is run then, if
   ; any, has one word more: the session.
@@ -140,8 +160,20 @@ Library
   Most.Integer
   Longest.Integer
   Sign.String
+  Restore.Keys
   Gather.Keys
+  Ended.Keys
   Torn.Keys
+  Indent.Integer
+  Shut.Keys
+  Reopen.Keys
+  Menu.{ Indent Shut Reopen }
+  Shown.⟦ Sign ⟧
+  Wake.Keys
+  Stir.Keys
+  Leave.Keys
+  Enter.Keys
+  Lettered.{ Sign Shown Wake Stir Leave Enter }
   Names.⟦ Sign ⟧
   Away.Keys
   Join.Keys
@@ -151,7 +183,7 @@ Library
   Back.Keys
   Stay.{ Sign Back }
   Stays.⟦ Stay ⟧
-  Holding.{ Look Times Most Longest Sign Empty Edge Stays Gather Torn Pasted }
+  Holding.{ Look Times Most Longest Sign Empty Edge Stays Restore Gather Ended Torn Menu Lettered Pasted }
   Over.⟦ Argument ⟧
   Attach.⟦ Argument ⟧
   Way.[

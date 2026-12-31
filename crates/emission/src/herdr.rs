@@ -25,7 +25,7 @@ use crate::harness::Starting;
 use crate::link::Linking;
 use crate::session::Beginning;
 use crate::tuning::{
-    Herdr, Holding, HookProgram, Interrupting, Keys, Pane_Data, Repeated_Data, Sign, Tuning,
+    Herdr, Holding, HookProgram, Interrupting, Keys, Pane_Data, Pasted, Repeated_Data, Sign, Tuning,
 };
 use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
@@ -196,12 +196,41 @@ trait Told {
     /// Types a message in a pane, with these keys next to those before it.
     fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said>;
 
-    /// Types this in a terminal that is kept, all of it given at once.
-    fn give(&self, pane: &PaneId, holding: &Holding, parts: &[&str]) -> Result<(), Said>;
+    /// Keeps the terminal, and says whether something is set aside.
+    fn keep<'terminal>(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &'terminal Terminal,
+        is_cut: bool,
+    ) -> Result<(Kept<'terminal>, bool), Said>;
+
+    /// Types this in a terminal that is kept, all of it given at once, and before it
+    /// what he has typed since. A paste of his that is open then is ended, and one
+    /// that is cut taken away.
+    fn give(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+        parts: &[&str],
+        since: Since,
+    ) -> Result<(), Said>;
 
     /// Puts his line away where a long paste is in it, and gives the keys that make
     /// one line then of that and what is set aside; or else those that Gather.
-    fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<String, Said>;
+    fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<(), Said>;
+
+    /// These keys, which interrupt the harness, and those around them that leave it
+    /// taking letters where it did.
+    fn cuts(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+        cut: &str,
+        has_aside: bool,
+    ) -> Result<String, Said>;
 
     /// Interrupts the harness where something waits in it: that is what it begins on
     /// then. It may have begun on what waited there before, and the message waits
@@ -214,78 +243,181 @@ impl Told for Paned<'_> {
     fn tell(&self, pane: &PaneId, within: &str, text: &str) -> Result<(), Said> {
         let (herdr, keys, [open, enter]) = (&self.tuning.herdr, self.keys, PASTE);
         let (before, after) = (keys.before.0.typed(), keys.after.0.typed());
-        let (before, after) = (format!("{before}{within}{open}"), format!("{enter}{after}"));
         let Some(holding) = &keys.holding_option else {
-            return herdr.write(pane, &format!("{before}{text}{after}"));
+            let message = format!("{before}{within}{open}{text}{enter}{after}");
+            return herdr.write(pane, &message);
         };
         let terminal = herdr.reads(&pane.0)?;
-        // The key of his editor lends the terminal only some moments later: so
-        // it is kept as the harness has nothing of his in hand. And one that is
-        // interrupted while the hook of a prompt runs puts that prompt back into
-        // his line.
-        let hook = &self.tuning.hooking.hook_program;
-        let is_ready =
-            || terminal.settles(holding.lasts()) && (within.is_empty() || !terminal.is_in(hook));
-        let (mut gather, kept) = loop {
-            let gather = holding.gathers(herdr, pane, &terminal)?;
+        let (kept, has_aside) = self.keep(pane, holding, &terminal, !within.is_empty())?;
+        let gather = holding.gather.0.typed();
+        if has_aside {
+            self.join(pane, holding, &terminal).or_else(|said| {
+                holding.dams(herdr, pane, &terminal)?;
+                Err(said)
+            })?;
+        }
+        let window = holding.sees(herdr, pane, &terminal)?;
+        holding.dams(herdr, pane, &terminal)?;
+        let his = holding.edge.0.within(&window);
+        let is_hidden = !has_aside && holding.has_menu(&window) && !holding.pasted.is_in(&his);
+        let his = his + &herdr.styled(pane)?;
+        let stay = holding.stays.0.iter().find(|stay| stay.sign.is_in(&his));
+        let (cut, since) = match within.is_empty() {
+            true => (String::new(), Since::Ahead),
+            false => {
+                let cut = self.cuts(pane, holding, &terminal, within, false)?;
+                (cut, Since::AheadOfCut)
+            }
+        };
+        let first = if is_hidden { &gather } else { "" };
+        let (before, after) = (
+            format!("{first}{before}{cut}{open}"),
+            enter.to_owned() + &after,
+        );
+        let message = [before.as_str(), text, &after];
+        self.give(pane, holding, &terminal, &message, since)?;
+        // It is told by now, whatever else becomes of the pane.
+        let is_aside = stay.is_some_and(|stay| stay.back.0.0.is_empty());
+        if let Ok(true) = holding.waits(herdr, pane, &kept, text, stay.is_some(), is_aside) {
+            let back = match holding.has_aside(herdr, pane, &terminal) {
+                Ok(true) => holding.restore.0.typed(),
+                _ => stay.map(|stay| stay.back.0.typed()).unwrap_or_default(),
+            };
+            let _ = self.give(pane, holding, &terminal, &[&back], Since::With);
+            let _ = holding.waits(herdr, pane, &kept, "", false, true);
+        }
+        drop(kept);
+        if let Ok(true) = holding.has_aside(herdr, pane, &terminal) {
+            let _ = herdr.write(pane, &gather);
+        }
+        Ok(())
+    }
+
+    /// The key of his editor lends the terminal only some moments later: so it is
+    /// kept as the harness has nothing of his in hand. And one that is interrupted
+    /// while the hook of a prompt runs puts that prompt back into his line.
+    fn keep<'terminal>(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &'terminal Terminal,
+        is_cut: bool,
+    ) -> Result<(Kept<'terminal>, bool), Said> {
+        let (herdr, hook) = (&self.tuning.herdr, &self.tuning.hooking.hook_program);
+        let is_ready = || terminal.settles(holding.lasts()) && (!is_cut || !terminal.is_in(hook));
+        loop {
+            let has_aside = holding.has_aside(herdr, pane, terminal)?;
             if !is_ready() {
                 continue;
             }
             let kept = terminal.keep()?;
             if is_ready() {
-                break (gather, kept);
+                return Ok((kept, has_aside));
             }
-            holding.dams(herdr, pane, &terminal)?;
-        };
-        if !gather.is_empty() {
-            gather = self.join(pane, holding, &terminal).or_else(|said| {
-                holding.dams(herdr, pane, &terminal)?;
-                Err(said)
-            })?;
-            self.give(pane, holding, &[&gather])?;
         }
-        let his = holding.sees(herdr, pane, &terminal)?;
-        let his = holding.edge.0.within(&his) + &herdr.styled(pane)?;
-        let stay = holding.stays.0.iter().find(|stay| stay.sign.is_in(&his));
-        self.give(pane, holding, &[&before, text, &after])?;
-        // It is told by now, whatever else becomes of the pane.
-        if let Ok(true) = holding.waits(herdr, pane, &kept, stay.is_some()) {
-            let mut back = holding.gathers(herdr, pane, kept.0).unwrap_or_default();
-            if back.is_empty() {
-                back = stay.map(|stay| stay.back.0.typed()).unwrap_or_default();
-            }
-            let _ = self.give(pane, holding, &[&back]);
-            let _ = holding.waits(herdr, pane, &kept, false);
-        }
-        drop(kept);
-        let gather = holding.gathers(herdr, pane, &terminal);
-        let _ = gather.and_then(|gather| herdr.write(pane, &gather));
-        Ok(())
     }
 
-    fn give(&self, pane: &PaneId, holding: &Holding, parts: &[&str]) -> Result<(), Said> {
-        let torn = holding.torn.0.typed();
-        let parts = [SPARE, &torn].into_iter().chain(parts.iter().copied());
+    fn give(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+        parts: &[&str],
+        since: Since,
+    ) -> Result<(), Said> {
+        let hook = &self.tuning.hooking.hook_program;
+        // His Enter has that hook run some moments later: so there has to be a while in
+        // which he types nothing, and one who types on and on has so many Times.
+        let (mut left, mut whiles) = match since {
+            Since::Ahead => (terminal.dam(holding.lasts())?, 0),
+            Since::AheadOfCut => (terminal.dam(holding.lasts())?, holding.times.0),
+            Since::With => (Left::Nothing, 0),
+        };
+        loop {
+            match left {
+                Left::Some => {
+                    terminal.free()?;
+                    while !terminal.settles(holding.lasts()) {}
+                    left = terminal.dam(holding.lasts())?;
+                }
+                Left::Nothing if whiles > 0 => {
+                    terminal.passes(hook, holding.lasts_at_times());
+                    left = terminal.dam(holding.lasts())?;
+                    whiles = if let Left::Some = left { whiles - 1 } else { 0 };
+                }
+                Left::Nothing | Left::Cut => break,
+            }
+        }
+        terminal.hold()?;
+        // A paste that comes just now fills it: the first of these is lost then, but
+        // for the end of its part, and what is behind that is not.
+        let (ended, ends) = (holding.ends(&Left::Nothing), holding.ends(&left));
+        let ahead = [ended.as_str(), &ends];
+        let parts = ahead.into_iter().chain(parts.iter().copied());
         let parts: String = parts.map(Parted::parted).collect();
         self.tuning.herdr.write(pane, &parts)
     }
 
-    fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<String, Said> {
+    fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<(), Said> {
         let (herdr, pasted) = (&self.tuning.herdr, &holding.pasted);
+        let gather = holding.gather.0.typed();
         let his = holding.edge.0.within(&herdr.window(pane)?);
-        if !pasted.names.0.iter().any(|name| name.is_in(&his)) {
-            return Ok(holding.gather.0.typed());
+        if !pasted.is_in(&his) {
+            return self.give(pane, holding, terminal, &[&gather], Since::Ahead);
         }
         if self.keys.interrupting.waits_in(&herdr.styled(pane)?) {
             return Err(TAKEN.said("something waits in the harness"));
         }
-        self.give(pane, holding, &[&pasted.away.0.typed()])?;
+        let away = pasted.away.0.typed();
+        self.give(pane, holding, terminal, &[&away], Since::Ahead)?;
         for _ in 0..holding.longest.0 {
             if holding.edge.0.within(&holding.sees(herdr, pane, terminal)?) != his {
-                return Ok(pasted.join.0.typed());
+                let join = pasted.join.0.typed();
+                return self.give(pane, holding, terminal, &[&join], Since::With);
             }
         }
-        Ok(holding.gather.0.typed())
+        self.give(pane, holding, terminal, &[&gather], Since::Ahead)
+    }
+
+    fn cuts(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+        cut: &str,
+        has_aside: bool,
+    ) -> Result<String, Said> {
+        let (herdr, menu, lettered) = (&self.tuning.herdr, &holding.menu, &holding.lettered);
+        let (shut, reopen) = (menu.shut.0.typed(), menu.reopen.0.typed());
+        let mut window = holding.sees(herdr, pane, terminal)?;
+        let has_menu = holding.has_menu(&window);
+        let mut stir = if holding.empty.0.is_in(&herdr.styled(pane)?) {
+            Some(lettered.wake.0.typed())
+        } else if !has_menu && !has_aside {
+            Some(lettered.stir.0.typed())
+        } else {
+            None
+        };
+        let is_under = |sign: &Sign, window: &str| sign.is_under(&holding.edge.0, window);
+        for _ in 0..holding.times.0 {
+            if is_under(&lettered.sign, &window) {
+                let (leave, enter) = (lettered.leave.0.typed(), lettered.enter.0.typed());
+                return Ok(format!("{shut}{leave}{cut}{enter}{reopen}"));
+            }
+            let mut shown = lettered.shown.0.iter();
+            if shown.any(|sign| is_under(sign, &window)) {
+                break;
+            }
+            if let Some(stir) = stir.take() {
+                self.give(pane, holding, terminal, &[&stir], Since::Ahead)?;
+            }
+            window = holding.sees(herdr, pane, terminal)?;
+            holding.dams(herdr, pane, terminal)?;
+        }
+        Ok(match has_menu {
+            true => format!("{shut}{cut}{reopen}"),
+            false => cut.to_owned(),
+        })
     }
 
     fn stop_waiting(&self, pane: &PaneId) -> Result<(), Said> {
@@ -297,13 +429,21 @@ impl Told for Paned<'_> {
         };
         let terminal = herdr.reads(&pane.0)?;
         let hook = &self.tuning.hooking.hook_program;
-        let waits = || holding.shows(herdr, pane, &terminal, &repeated.sign);
-        if waits()? {
+        if !holding.shows(herdr, pane, &terminal, &repeated.sign)? {
+            return Ok(());
+        }
+        terminal.passes(hook, holding.lasts_at_most());
+        let (kept, has_aside) = self.keep(pane, holding, &terminal, true)?;
+        let cut = self.cuts(pane, holding, &terminal, &repeated.keys.typed(), has_aside)?;
+        let waits = interrupting.waits_in(&herdr.styled(pane)?);
+        if waits {
+            self.give(pane, holding, &terminal, &[&cut], Since::AheadOfCut)?;
+            holding.sees(herdr, pane, &terminal)?;
+        }
+        holding.dams(herdr, pane, &terminal)?;
+        drop(kept);
+        if waits {
             terminal.passes(hook, holding.lasts_at_most());
-            if waits()? {
-                herdr.write(pane, &repeated.keys.typed())?;
-                terminal.passes(hook, holding.lasts_at_most());
-            }
         }
         Ok(())
     }
@@ -314,6 +454,9 @@ trait Signed {
 
     /// What a window has between the last two of it, and in the row of the last.
     fn within(&self, window: &str) -> String;
+
+    /// This stands in what a window has after the last edge.
+    fn is_under(&self, edge: &Sign, window: &str) -> bool;
 }
 
 impl Signed for Sign {
@@ -327,6 +470,22 @@ impl Signed for Sign {
         let row = parts.next().and_then(|last| last.lines().next());
         let within = parts.next().unwrap_or_default();
         format!("{within}{}", row.unwrap_or_default())
+    }
+
+    fn is_under(&self, edge: &Sign, window: &str) -> bool {
+        let under = window.rsplit(&edge.0.typed()).next();
+        under.is_some_and(|under| self.is_in(under))
+    }
+}
+
+trait Named {
+    /// His line has one of the Names.
+    fn is_in(&self, his: &str) -> bool;
+}
+
+impl Named for Pasted {
+    fn is_in(&self, his: &str) -> bool {
+        self.names.0.iter().any(|name| name.is_in(his))
     }
 }
 
@@ -349,11 +508,6 @@ const PART: u8 = 0x1d;
 /// The bytes of one line that such a terminal takes: what comes after them is
 /// lost.
 const FULL: u64 = 4095;
-
-/// A paste of his that comes before the message can fill the terminal: then this
-/// is lost, and the keys behind it, which come always, take away what is there of
-/// the paste. Else they take away this.
-const SPARE: &str = " ";
 
 /// The letters of a part, of which each may have four bytes.
 const LETTERS: usize = 1000;
@@ -408,14 +562,43 @@ struct Terminal {
 /// as long: where one is kept and not locked, a translator ended in the midst.
 struct Kept<'terminal>(&'terminal Terminal);
 
+/// How what he has typed since is given.
+enum Since {
+    /// By itself, ahead: so his line is whole between two gives, and what is given
+    /// with the end of a paste would be of that.
+    Ahead,
+    /// So too, and what interrupts waits then for the hook of a prompt, as Keep: he
+    /// may have given one.
+    AheadOfCut,
+    /// With what brings his line back, which is away: that takes it, and an Enter of
+    /// his is an end of a line in it. By itself, it would be a message.
+    With,
+}
+
+/// What is in a terminal as it is dammed.
+enum Left {
+    Nothing,
+    Some,
+    /// As much as it takes, where it held whole lines: the rest of it is lost.
+    Cut,
+}
+
 trait Keeping {
     /// How it is, while the harness reads its keys.
     fn modes(&self) -> Result<Termios, Said>;
 
     fn keep(&self) -> Result<Kept<'_>, Said>;
 
-    /// Dams it: true, where it was full.
-    fn dam(&self) -> Result<bool, Said>;
+    /// Has it give whole lines: what comes then is kept, and what is too much for it
+    /// is lost.
+    fn hold(&self) -> Result<(), Said>;
+
+    /// Dams it, and says what is in it so long after: what comes then is kept, too,
+    /// but what is too much for it is given. A long paste comes in several pieces.
+    fn dam(&self, lasts: Duration) -> Result<Left, Said>;
+
+    /// Has it give all as it comes.
+    fn free(&self) -> Result<(), Said>;
 
     /// Whether the harness has read all that it is given, and done with it: it
     /// sleeps. One that waits for a processor does not.
@@ -445,6 +628,12 @@ impl Keeping for Terminal {
     fn keep(&self) -> Result<Kept<'_>, Said> {
         let gone = |_| GONE.said("the harness is gone");
         flock(&self.file, FlockOperation::LockExclusive).map_err(gone)?;
+        self.dam(Duration::ZERO)?;
+        Ok(Kept(self))
+    }
+
+    fn hold(&self) -> Result<(), Said> {
+        let gone = |_| GONE.said("the harness is gone");
         let mut modes = self.modes()?;
         modes.local_modes |= LocalModes::ICANON;
         for index in [
@@ -456,25 +645,44 @@ impl Keeping for Terminal {
             modes.special_codes[index] = 0;
         }
         modes.special_codes[SpecialCodeIndex::VEOF] = PART;
-        tcsetattr(&self.file, OptionalActions::Now, &modes).map_err(gone)?;
-        Ok(Kept(self))
+        tcsetattr(&self.file, OptionalActions::Now, &modes).map_err(gone)
     }
 
-    fn dam(&self) -> Result<bool, Said> {
+    fn dam(&self, lasts: Duration) -> Result<Left, Said> {
         let gone = |_| GONE.said("the harness is gone");
         let mut modes = self.modes()?;
+        let was_held = modes.is_lined();
         modes.local_modes -= LocalModes::ICANON;
         modes.special_codes[SpecialCodeIndex::VMIN] = DAM;
         tcsetattr(&self.file, OptionalActions::Now, &modes).map_err(gone)?;
-        Ok(ioctl_fionread(&self.file).is_ok_and(|left| left >= FULL))
+        let left = || ioctl_fionread(&self.file).map_err(gone);
+        if was_held && left()? >= FULL {
+            return Ok(Left::Cut);
+        }
+        sleep(lasts);
+        Ok(match left()? {
+            0 => Left::Nothing,
+            _ => Left::Some,
+        })
+    }
+
+    fn free(&self) -> Result<(), Said> {
+        let gone = |_| GONE.said("the harness is gone");
+        let mut modes = self.modes()?;
+        modes.local_modes -= LocalModes::ICANON;
+        modes.special_codes[SpecialCodeIndex::VMIN] = 1;
+        tcsetattr(&self.file, OptionalActions::Now, &modes).map_err(gone)
     }
 
     fn is_done(&self) -> bool {
         let state = read_to_string(format!("/proc/{}/stat", self.harness));
         let sleeps = |state: String| state.contains(") S ");
-        let least = self
-            .modes()
-            .map_or(1, |modes| modes.special_codes[SpecialCodeIndex::VMIN]);
+        // One that is held gives each part of a line that is ended, however short: what
+        // it would take if it were dammed says nothing then.
+        let least = self.modes().map_or(1, |modes| match modes.is_lined() {
+            true => 1,
+            false => modes.special_codes[SpecialCodeIndex::VMIN],
+        });
         ioctl_fionread(&self.file).is_ok_and(|left| left < u64::from(least))
             && state.map_or(true, sleeps)
     }
@@ -508,13 +716,8 @@ impl Keeping for Terminal {
 
 impl Drop for Kept<'_> {
     fn drop(&mut self) {
-        let file = &self.0.file;
-        if let Ok(mut modes) = tcgetattr(file)
-            && modes.is_kept()
-        {
-            modes.local_modes -= LocalModes::ICANON;
-            modes.special_codes[SpecialCodeIndex::VMIN] = 1;
-            let _ = tcsetattr(file, OptionalActions::Now, &modes);
+        if self.0.modes().is_ok_and(|modes| modes.is_kept()) {
+            let _ = self.0.free();
         }
     }
 }
@@ -548,6 +751,9 @@ trait Held {
     /// How long the Most of them last.
     fn lasts_at_most(&self) -> Duration;
 
+    /// How long so many Times of them last.
+    fn lasts_at_times(&self) -> Duration;
+
     /// Whether the window, with its colours, shows this at so many Times on end.
     fn shows(
         &self,
@@ -565,15 +771,33 @@ trait Held {
     /// done with what it was given.
     fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said>;
 
-    /// The keys that gather what is set aside, where something is.
-    fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said>;
+    /// Whether something is set aside.
+    fn has_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said>;
+
+    /// Whether a Menu is open: it stands above his line.
+    fn has_menu(&self, window: &str) -> bool;
 
     /// Waits until what was set aside is back, or no longer: so where something of
     /// his is in his line ahead of that, which is not brought back then. Then the
     /// terminal is dammed: not before, for what he pastes would come in ahead. For
     /// what stays aside it waits until the message is taken: it says whether that
-    /// is so, and dams nothing then.
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, stays: bool) -> Result<bool, Said>;
+    /// is so, and dams nothing then. Where something was aside already it need not
+    /// be seen so first: the harness may have brought it back by itself by then.
+    fn waits(
+        &self,
+        herdr: &Herdr,
+        pane: &PaneId,
+        kept: &Kept,
+        text: &str,
+        stays: bool,
+        was_aside: bool,
+    ) -> Result<bool, Said>;
+
+    /// This, or the name of a paste, stands in this line.
+    fn has(&self, line: &str, text: &str) -> bool;
+
+    /// The keys that end a paste of his, and take one that is cut away.
+    fn ends(&self, left: &Left) -> String;
 
     /// Dams the terminal. A paste of his that was cut until then is taken away.
     fn dams(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said>;
@@ -586,6 +810,10 @@ impl Held for Holding {
 
     fn lasts_at_most(&self) -> Duration {
         Duration::from_millis((self.look.0 * self.most.0).unsigned_abs())
+    }
+
+    fn lasts_at_times(&self) -> Duration {
+        Duration::from_millis((self.look.0 * self.times.0).unsigned_abs())
     }
 
     fn shows(
@@ -617,28 +845,61 @@ impl Held for Holding {
         Ok(self.sign.is_in(&self.sees(herdr, pane, terminal)?))
     }
 
-    fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said> {
+    fn has_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said> {
         for _ in 0..self.times.0 {
             if self.is_aside(herdr, pane, terminal)? {
-                return Ok(self.gather.0.typed());
+                return Ok(true);
             }
         }
-        Ok(String::new())
+        Ok(false)
     }
 
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, stays: bool) -> Result<bool, Said> {
-        let most = if stays { &self.longest.0 } else { &self.most.0 };
-        let (mut left, mut was_aside, mut back, mut taken) = (*most, false, 0, 0);
+    fn has_menu(&self, window: &str) -> bool {
+        let above = window.rsplitn(3, &self.edge.0.0.typed()).nth(2);
+        let row = above.and_then(|above| above.rsplit('\n').next());
+        let word = row.and_then(|row| row.find(|letter: char| !letter.is_whitespace()));
+        word.is_some_and(|word| i64::try_from(word).is_ok_and(|word| word < self.menu.indent.0))
+    }
+
+    fn waits(
+        &self,
+        herdr: &Herdr,
+        pane: &PaneId,
+        kept: &Kept,
+        text: &str,
+        stays: bool,
+        mut was_aside: bool,
+    ) -> Result<bool, Said> {
+        let mut told: Option<String> = None;
+        let most = if stays || was_aside {
+            self.longest.0
+        } else {
+            self.most.0
+        };
+        let (mut left, mut back, mut taken) = (most, 0, 0);
         let (mut is_dammed, mut was_empty) = (false, false);
         while left > 0 && back < self.times.0 {
-            let is_aside = self.is_aside(herdr, pane, kept.0)?;
+            let window = self.sees(herdr, pane, kept.0)?;
+            let is_aside = self.sign.is_in(&window);
             let is_empty = (is_aside || stays) && self.empty.0.is_in(&herdr.styled(pane)?);
             taken = if stays && is_empty { taken + 1 } else { 0 };
             if taken == self.times.0 {
                 return Ok(true);
             }
-            if is_aside && was_empty && !is_empty {
+            let line = window.rsplit(&self.edge.0.0.typed()).nth(1);
+            let line = line.unwrap_or_default().trim_end();
+            // The message stood there, or never did as this looked, and stands there no
+            // more: this is his already.
+            let is_his = !text.is_empty()
+                && match &told {
+                    Some(told) => !line.contains(told.as_str()),
+                    None => !self.has(line, text),
+                };
+            if is_aside && !is_empty && (was_empty || is_his) {
                 left = 1;
+            }
+            if is_aside && !is_empty && !is_his {
+                told.get_or_insert_with(|| line.to_owned());
             }
             was_empty |= is_empty;
             if !is_dammed && (!is_aside && !stays || left == 1) {
@@ -653,13 +914,30 @@ impl Held for Holding {
             was_aside |= is_aside;
             back = if was_aside && !is_aside { back + 1 } else { 0 };
         }
+        if !is_dammed {
+            self.dams(herdr, pane, kept.0)?;
+        }
         Ok(false)
     }
 
+    fn has(&self, line: &str, text: &str) -> bool {
+        let bare = |text: &str| text.split_whitespace().collect::<String>();
+        let begins = text.lines().next().unwrap_or_default();
+        self.pasted.is_in(line) || bare(line).contains(&bare(begins))
+    }
+
+    fn ends(&self, left: &Left) -> String {
+        let ended = self.ended.0.typed();
+        match left {
+            Left::Cut => ended + &self.torn.0.typed(),
+            Left::Nothing | Left::Some => ended,
+        }
+    }
+
     fn dams(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said> {
-        match terminal.dam()? {
-            true => herdr.write(pane, &self.torn.0.typed()),
-            false => Ok(()),
+        match terminal.dam(self.lasts())? {
+            Left::Cut => herdr.write(pane, &self.ends(&Left::Cut)),
+            Left::Nothing | Left::Some => Ok(()),
         }
     }
 }
@@ -689,11 +967,11 @@ impl Shutting for Paned<'_> {
 }
 
 /// The name Herdr has for a flow's harness, as long as that is there.
-trait Named {
+trait Agent {
     fn agent(&self) -> String;
 }
 
-impl Named for FlowId {
+impl Agent for FlowId {
     fn agent(&self) -> String {
         format!("flow-{}", self.0)
     }

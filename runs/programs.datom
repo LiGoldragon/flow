@@ -72,15 +72,14 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoBashTool [ List.{ --disallowedTools [ Bash ] } ] }
         { NoArtifactTool [ List.{ --disallowedTools [ Artifact ArtifactComments ArtifactData ArtifactCheck ] } ] } ]
       Pane.{
-        Repeated.{ [ { 1 «\u001b[27u» } ] «⎿  Queued · ctrl+enter to send now» }
+        Repeated.{ [ { 1 «\u001b[27u» } ] «m  ⎿  Queued · ctrl+enter to send now\u001b[0m\r\n» }
         [ { 1 «\u001b[115;5u» } ]
         []
         Some.{
-          5 10 50 400 «draft stashed\n─»
+          5 10 50 1000 «draft stashed\n─» «❯\u00a0\u001b[0m\u001b[7m»
           [ { 200 «\u001b[F» } { 1 « » } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u\u001b[121;5u\u001b[127u» } ]
           [ { 1 «\u001b[201~\u001b[127u» } ]
-          { { ❯ \n─ }
-            «[Pasted text»
+          { \n─ [ «[Pasted» «─ ↑ » «─ ↓ » ]
             [ { 200 «\u001b[H» } { 1 «\u001b[A» } ]
             [ { 200 «\u001b[F» } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u» } { 200 «\u001b[F» } { 400 «\u001b[117;5u» } { 1 «\u001b[B» } { 200 «\u001b[H» } { 1 «\u001b[121;5u» } ] } }
         [ sh -c «for told in PLACE/claude/projects/*/"$0".jsonl; do

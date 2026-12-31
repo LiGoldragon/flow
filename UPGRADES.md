@@ -1,4 +1,4 @@
-# Flow 1.17.4 — made again
+# Flow 1.17.5 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -55,7 +55,7 @@ settings, as `openai/gpt-6-luna`.
 
 From 1.14.0 each harness says the way it is reached, after all else: what was
 `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
-a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.4 that
+a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.5 that
 of Claude once more: it is to be taken over from `runs/programs.datom`, whole; so
 is `-c disable_paste_burst=true` of Codex, with which an Enter that comes right
 after a message is an Enter. What stands last in Claude's marks a session as
@@ -183,12 +183,16 @@ What is otherwise than before, to who uses it:
   pastes it again. From 1.17.4 one is whole too where he had set a line aside
   himself before it, with ctrl+s: a message makes one line of both, as of any
   other. Where something waits in Claude just then, that message waits until
-  Claude has begun on it.
+  Claude has begun on it. From 1.17.5 also where Claude's name for the paste is
+  broken by the end of a row, or is not to be seen among many rows. What is in a
+  long paste is still lost where he set that aside, with ctrl+s, and has another
+  long one in his line, or more rows than Claude shows, as a message comes: its
+  name stays there, without it.
 - Where the disk of the machine stands still, under heavy builds, Claude brings his
-  line back late. From 1.17.4 what he types is kept two seconds at most until then:
-  before, it was a quarter of a second, and a line could go without its last
+  line back late. From 1.17.5 what he types is kept five seconds at most until then:
+  before 1.17.4 it was a quarter of a second, and a line could go without its last
   letters, or a long paste in it without its content. It still can where Claude
-  stands still for longer.
+  stands still for longer, and where he pastes more than the terminal holds.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

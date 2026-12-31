@@ -25,7 +25,7 @@ use crate::harness::Starting;
 use crate::link::Linking;
 use crate::session::Beginning;
 use crate::tuning::{
-    Herdr, Holding, HookProgram, Interrupting, Keys, Line, Pane_Data, Repeated_Data, Sign, Tuning,
+    Herdr, Holding, HookProgram, Interrupting, Keys, Pane_Data, Repeated_Data, Sign, Tuning,
 };
 use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
@@ -261,17 +261,16 @@ impl Told for Paned<'_> {
 
     fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<String, Said> {
         let (herdr, pasted) = (&self.tuning.herdr, &holding.pasted);
-        let window = herdr.window(pane)?;
-        let his = pasted.line.shown(&window);
-        if !pasted.name.0.is_in(&his) {
+        let his = pasted.edge.0.within(&herdr.window(pane)?);
+        if !pasted.names.0.iter().any(|name| name.is_in(&his)) {
             return Ok(holding.gather.0.typed());
         }
-        if self.keys.interrupting.waits_in(&window) {
+        if self.keys.interrupting.waits_in(&herdr.styled(pane)?) {
             return Err(TAKEN.said("something waits in the harness"));
         }
         self.give(pane, holding, &[&pasted.away.0.typed()])?;
         for _ in 0..holding.longest.0 {
-            if pasted.line.shown(&holding.sees(herdr, pane, terminal)?) != his {
+            if pasted.edge.0.within(&holding.sees(herdr, pane, terminal)?) != his {
                 return Ok(pasted.join.0.typed());
             }
         }
@@ -299,37 +298,35 @@ impl Told for Paned<'_> {
     }
 }
 
-trait Windowed {
-    /// His line, as far as this window shows it.
-    fn shown(&self, window: &str) -> String;
-}
-
-impl Windowed for Line {
-    fn shown(&self, window: &str) -> String {
-        let (opens, closes) = (self.opens.0.0.typed(), self.closes.0.0.typed());
-        let line = window.rsplit(&opens).next().unwrap_or_default();
-        line.split(&closes).next().unwrap_or_default().to_owned()
-    }
-}
-
 trait Signed {
     fn is_in(&self, window: &str) -> bool;
+
+    /// What a window has between the last two of it, and in the row of the last.
+    fn within(&self, window: &str) -> String;
 }
 
 impl Signed for Sign {
     fn is_in(&self, window: &str) -> bool {
         window.contains(&self.0.typed())
     }
+
+    fn within(&self, window: &str) -> String {
+        let edge = self.0.typed();
+        let mut parts = window.rsplit(&edge);
+        let row = parts.next().and_then(|last| last.lines().next());
+        let within = parts.next().unwrap_or_default();
+        format!("{within}{}", row.unwrap_or_default())
+    }
 }
 
 trait Waited {
-    /// This window shows that something waits in the harness.
-    fn waits_in(&self, window: &str) -> bool;
+    /// This window, with its colours, shows that something waits in the harness.
+    fn waits_in(&self, styled: &str) -> bool;
 }
 
 impl Waited for Interrupting {
-    fn waits_in(&self, window: &str) -> bool {
-        matches!(self, Self::Repeated(repeated) if repeated.sign.is_in(window))
+    fn waits_in(&self, styled: &str) -> bool {
+        matches!(self, Self::Repeated(repeated) if repeated.sign.is_in(styled))
     }
 }
 
@@ -540,7 +537,7 @@ trait Held {
     /// How long the Most of them last.
     fn lasts_at_most(&self) -> Duration;
 
-    /// Whether the window shows this at so many Times on end.
+    /// Whether the window, with its colours, shows this at so many Times on end.
     fn shows(
         &self,
         herdr: &Herdr,
@@ -560,8 +557,9 @@ trait Held {
     /// The keys that gather what is set aside, where something is.
     fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said>;
 
-    /// Waits until what was set aside is back, or no longer. Then the terminal is
-    /// dammed: not before, for what he pastes would come in ahead of that.
+    /// Waits until what was set aside is back, or no longer: so where something of
+    /// his is in his line ahead of that, which is not brought back then. Then the
+    /// terminal is dammed: not before, for what he pastes would come in ahead.
     fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept) -> Result<(), Said>;
 
     /// Dams the terminal. A paste of his that was cut until then is taken away.
@@ -585,7 +583,8 @@ impl Held for Holding {
         sign: &Sign,
     ) -> Result<bool, Said> {
         for _ in 0..self.times.0 {
-            if !sign.is_in(&self.sees(herdr, pane, terminal)?) {
+            self.sees(herdr, pane, terminal)?;
+            if !sign.is_in(&herdr.styled(pane)?) {
                 return Ok(false);
             }
         }
@@ -616,9 +615,14 @@ impl Held for Holding {
 
     fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept) -> Result<(), Said> {
         let (mut left, mut was_aside, mut back) = (self.most.0, false, 0);
-        let mut is_dammed = false;
+        let (mut is_dammed, mut was_empty) = (false, false);
         while left > 0 && back < self.times.0 {
             let is_aside = self.is_aside(herdr, pane, kept.0)?;
+            let is_empty = is_aside && self.empty.0.is_in(&herdr.styled(pane)?);
+            if is_aside && was_empty && !is_empty {
+                left = 1;
+            }
+            was_empty |= is_empty;
             if !is_dammed && (!is_aside || left == 1) {
                 is_dammed = true;
                 self.dams(herdr, pane, kept.0)?;
@@ -765,6 +769,12 @@ trait Calling {
     /// What a pane's window shows.
     fn window(&self, pane: &PaneId) -> Result<String, Said>;
 
+    /// The last lines of a pane, with their colours.
+    fn styled(&self, pane: &PaneId) -> Result<String, Said>;
+
+    /// What is read of a pane so.
+    fn shown(&self, read: Value) -> Result<String, Said>;
+
     /// Presses what interrupts a harness until it rests, or closes the menu
     /// that is open in it.
     fn stop(&self, flow: &FlowId, pane: &PaneId, cut: &str) -> Result<String, Said>;
@@ -840,8 +850,15 @@ impl Calling for Herdr {
     }
 
     fn window(&self, pane: &PaneId) -> Result<String, Said> {
-        let window = json!({ "pane_id": pane.0, "source": "detection" });
-        let shown = self.call("pane.read", window)?;
+        self.shown(json!({ "pane_id": pane.0, "source": "detection" }))
+    }
+
+    fn styled(&self, pane: &PaneId) -> Result<String, Said> {
+        self.shown(json!({ "pane_id": pane.0, "source": "recent", "format": "ansi" }))
+    }
+
+    fn shown(&self, read: Value) -> Result<String, Said> {
+        let shown = self.call("pane.read", read)?;
         let shown = shown["read"]["text"].as_str().unwrap_or_default();
         Ok(shown.to_owned())
     }

@@ -464,6 +464,16 @@ impl ReadsComposer for Composer {
         if line.visible().trim_start().starts_with('!') {
             return None;
         }
+        // A slash command is typed, though it is coloured as a placeholder is.
+        let typed: String = line
+            .visible()
+            .chars()
+            .skip_while(|character| *character != self.glyph)
+            .skip(1)
+            .collect();
+        if typed.trim_start().starts_with('/') {
+            return Some(typed.trim().to_owned());
+        }
         Some(line.text_after(self.glyph))
     }
 
@@ -504,18 +514,10 @@ impl From<&str> for StyledLine {
             if final_byte != Some('m') {
                 continue;
             }
-            let mut parameters = parameters.split(';');
-            while let Some(parameter) = parameters.next() {
+            for parameter in parameters.split(';') {
                 match parameter {
                     "" | "0" | "22" => dim = false,
                     "2" => dim = true,
-                    // A colour carries words of its own: 5 and an index, or
-                    // 2 and three parts, which is not SGR 2.
-                    "38" | "48" | "58" => match parameters.next() {
-                        Some("5") => drop(parameters.next()),
-                        Some("2") => drop(parameters.nth(2)),
-                        _ => {}
-                    },
                     _ => {}
                 }
             }
@@ -599,5 +601,32 @@ mod tests {
         assert_eq!(claude.is_blank("───\n❯ \n───\n"), Some(true));
         assert_eq!(claude.is_blank("───\n❯ half a thought\n───\n"), Some(false));
         assert_eq!(claude.is_blank(CODEX_PLACEHOLDER), None);
+    }
+
+    #[test]
+    fn a_claude_grey_suggestion_leaves_the_composer_blank() {
+        let claude = Composer::of(&HarnessKind::Claude);
+        assert_eq!(
+            claude.is_blank("❯ \u{1b}[38;2;95;95;95mTry a new idea\u{1b}[0m"),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn a_claude_coloured_slash_draft_owns_the_composer() {
+        let claude = Composer::of(&HarnessKind::Claude);
+        assert_eq!(
+            claude.text("❯ \u{1b}[38;2;95;95;95m/compact \u{1b}[0m"),
+            Some("/compact".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_claude_shell_composer_is_not_a_message_target() {
+        let claude = Composer::of(&HarnessKind::Claude);
+        assert_eq!(
+            claude.is_blank("❯ earlier prompt\n\u{1b}[1m!\u{1b}[0m "),
+            None
+        );
     }
 }

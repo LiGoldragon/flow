@@ -76,6 +76,10 @@ pub trait WritesPane {
         self.composer_text(route, harness_kind)
             .map(|text| text.is_empty())
     }
+    /// Whether Claude's vim keys are in INSERT: `None` when the screen could
+    /// not be read or shows no composer of Claude's. Claude writes INSERT
+    /// under its composer, and writes nothing for NORMAL.
+    fn inserting(&self, route: &HerdrRoute) -> Option<bool>;
     /// Presses keys in the pane, in order. False when Herdr refused them.
     fn press(&self, route: &HerdrRoute, keys: &[String]) -> bool;
     /// Types `text` into the pane through `agent prompt`, which submits it.
@@ -148,7 +152,29 @@ pub trait WritesPane {
     /// ignored and the agent keeps working through a 90 s command, while the
     /// same keys pressed again a moment later stop it. The keys go only into
     /// an agent still seen Working, never into a resting one.
-    fn interrupt(&self, route: &HerdrRoute, keys: &[String]) -> Interruption {
+    ///
+    /// With vim editing the Escape also leaves INSERT, and what a person
+    /// types on would be read as commands: INSERT is entered again, only when
+    /// the stop was observed, INSERT was seen before it and is seen gone.
+    fn interrupt(
+        &self,
+        route: &HerdrRoute,
+        harness_kind: &HarnessKind,
+        keys: &[String],
+    ) -> Interruption {
+        let inserting = harness_kind == &HarnessKind::Claude && self.inserting(route) == Some(true);
+        let interruption = self.interrupted(route, keys);
+        if interruption == Interruption::Observed
+            && inserting
+            && self.inserting(route) == Some(false)
+        {
+            self.press(route, &["i".to_owned()]);
+        }
+        interruption
+    }
+
+    /// The presses of `interrupt`.
+    fn interrupted(&self, route: &HerdrRoute, keys: &[String]) -> Interruption {
         for press in 0..Self::INTERRUPT_PRESSES {
             if !self.press(route, keys) {
                 return if press == 0 {
@@ -275,6 +301,19 @@ impl WritesPane for HerdrCli {
             );
         }
         text
+    }
+
+    fn inserting(&self, route: &HerdrRoute) -> Option<bool> {
+        let reply = HerdrCommand::in_session(
+            &route.herdr_session_name,
+            HerdrSessionCommand::ReadAgent(ReadAgent_Data {
+                herdr_pane_id: route.herdr_pane_id.clone(),
+                output_source: OutputSource::Visible,
+                line_count: LineCount(Self::COMPOSER_LINES),
+            }),
+        )
+        .emit(self);
+        Composer::of(&HarnessKind::Claude).inserting(reply.printed()?)
     }
 
     fn press(&self, route: &HerdrRoute, keys: &[String]) -> bool {
@@ -437,6 +476,10 @@ trait ReadsComposer {
     /// text when nothing follows the glyph but a placeholder, which both
     /// harnesses render dim (SGR 2); text a person typed is not dim.
     fn text(&self, screen: &str) -> Option<String>;
+    /// Whether the vim keys are in INSERT. It is read under the composer
+    /// alone, past the divider that closes it, so nothing the thread wrote is
+    /// taken for it: `None` when no such place is on the screen.
+    fn inserting(&self, screen: &str) -> Option<bool>;
     #[cfg(test)]
     fn is_blank(&self, screen: &str) -> Option<bool>;
 }
@@ -475,6 +518,30 @@ impl ReadsComposer for Composer {
             return Some(typed.trim().to_owned());
         }
         Some(line.text_after(self.glyph))
+    }
+
+    fn inserting(&self, screen: &str) -> Option<bool> {
+        let rows: Vec<String> = screen
+            .lines()
+            .map(|row| StyledLine::from(row).visible().trim().to_owned())
+            .collect();
+        let composer = rows
+            .iter()
+            .rposition(|row| row.starts_with([self.glyph, '!']))?;
+        if !rows[composer].starts_with(self.glyph) {
+            return None;
+        }
+        let under = &rows[composer + 1..];
+        let divider = under
+            .iter()
+            .rposition(|row| !row.is_empty() && row.chars().all(|sign| sign == '─'))?;
+        let mut footer = under[divider + 1..].iter().filter(|row| !row.is_empty());
+        let first = footer.next()?;
+        Some(
+            std::iter::once(first)
+                .chain(footer)
+                .any(|row| row.starts_with("-- INSERT --")),
+        )
     }
 
     #[cfg(test)]
@@ -628,5 +695,37 @@ mod tests {
             claude.is_blank("❯ earlier prompt\n\u{1b}[1m!\u{1b}[0m "),
             None
         );
+    }
+
+    /// Claude 2.1.358 with vim editing, as Ouranos showed it, 2026-12-31.
+    #[test]
+    fn insert_is_read_under_the_composer_alone() {
+        let claude = Composer::of(&HarnessKind::Claude);
+        let screen = |said: &str, line: &str, mode: &str| {
+            format!(
+                "\u{25cf} {said}\n\n\u{1b}[38;2;138;138;138m──── {{ Audit Flow }} ─\u{1b}[0m\n{line}\n\u{1b}[38;2;138;138;138m────────────\u{1b}[0m\n  primary wip@-  ctx 7%\n  {mode}\u{1b}[38;2;171;0;63m⏵⏵ bypass permissions on\u{1b}[0m\n"
+            )
+        };
+        let insert = "\u{1b}[38;2;95;95;95m-- INSERT --\u{1b}[0m ";
+        assert_eq!(
+            claude.inserting(&screen("ok", "❯\u{a0}", insert)),
+            Some(true)
+        );
+        assert_eq!(claude.inserting(&screen("ok", "❯\u{a0}", "")), Some(false));
+        assert_eq!(
+            claude.inserting(&screen("-- INSERT --", "❯\u{a0}", "")),
+            Some(false)
+        );
+        assert_eq!(
+            claude.inserting(&screen("ok", "❯ a draft\n-- INSERT --", "")),
+            Some(false)
+        );
+        assert_eq!(
+            claude.inserting(&screen("ok", "❯ earlier\n!", insert)),
+            None
+        );
+        assert_eq!(claude.inserting("❯\n────\n"), None);
+        assert_eq!(claude.inserting("-- INSERT -- alone\n"), None);
+        assert_eq!(claude.inserting("❯ 1. Yes\n-- INSERT --\n"), None);
     }
 }

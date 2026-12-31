@@ -158,7 +158,7 @@ impl InterruptsRunningTurns for RunningNexus {
                     Err(error) => return TurnInterruption::StoreRefused(error.to_string()),
                 };
                 let _lease = self.pane_leases.hold(route);
-                match self.herdr.interrupt(route, &keys) {
+                match self.herdr.interrupt(route, &node.harness_kind, &keys) {
                     Interruption::Refused => TurnInterruption::KeysRefused,
                     Interruption::Observed | Interruption::Unobserved => {
                         TurnInterruption::Interrupted

@@ -409,10 +409,11 @@ impl DeliversOwnerCommands for RunningNexus {
                 if agent_state != AgentState::Working {
                     return Output::CommandRejected(CommandRejection::NotDelivered);
                 }
-                match self
-                    .herdr
-                    .interrupt(&target.route, &target.profile.interrupt_keys.texts())
-                {
+                match self.herdr.interrupt(
+                    &target.route,
+                    &target.node.harness_kind,
+                    &target.profile.interrupt_keys.texts(),
+                ) {
                     Interruption::Refused => {
                         return Output::CommandRejected(CommandRejection::NotDelivered);
                     }
@@ -869,6 +870,7 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         if hard && agent_state == AgentState::Working {
             let interruption = self.nexus.herdr.interrupt(
                 &self.target.route,
+                &self.target.node.harness_kind,
                 &self.target.profile.interrupt_keys.texts(),
             );
             if interruption == Interruption::Refused {

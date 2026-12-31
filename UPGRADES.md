@@ -1,4 +1,4 @@
-# Flow 1.17.2 — made again
+# Flow 1.17.3 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -174,10 +174,13 @@ What is otherwise than before, to who uses it:
   the key of his editor. His cursor is at the end of his line then. In Codex his
   line is also in the history that Up goes through. Where he had set a line
   aside himself in Claude, it is before what he has typed since.
-- A paste of his is whole, of any length, but for one case, from 1.17.2: where
-  one of more than 4,095 bytes comes in the very moment in which a message is
-  read, a millisecond or two, the terminal cannot hold it. Then all of that paste
-  is taken away, nothing of it stands there half, and he pastes it again.
+- A paste of his is whole, of any length, but for two cases, from 1.17.3. One of
+  4,095 bytes or more that comes while a message goes in, mostly 20 to 40 ms,
+  the terminal cannot hold: all of it is taken away, with what he types behind
+  it in that time; nothing of the paste stands there half or is sent, and he
+  pastes it again. And where he has set a line aside himself, with ctrl+s, and
+  has pasted since, a message makes one line of both: Claude then shows that
+  paste as `[Pasted text]`, but has its content no more.
 - From 1.17.0 a line of his that the hook gives an id another has is held, and
   told to the next flow, as every other.
 - From 1.17.0 the session of a Claude flow that is over is archived: after a
@@ -196,8 +199,12 @@ A harness that is stopped before its model has said a word puts what it was
 given back before whoever stopped it, to be edited. An Interrupt puts that in
 again with its own message. Claude puts back all that it has while the hook of a
 prompt still runs: there an Interrupt waits for the end of that, some hundredths
-of a second. Where he pressed Escape himself it is his, to send again or to
-clear; the next flow is told of it all the same.
+of a second. The few moments before that hook is begun cannot be seen: where
+messages wait in Claude as its turn ends, an Interrupt just then puts them into
+his line, and they are given once more: seen three times in some 13,000
+Interrupts. A long paste that he adds to such a line is without its content too.
+Where he pressed Escape himself it is his, to send again or to clear; the next
+flow is told of it all the same.
 
 # Hermes
 

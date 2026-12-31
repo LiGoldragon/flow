@@ -185,21 +185,31 @@ impl Told for Paned<'_> {
         // interrupted while the hook of a prompt runs puts that prompt back into
         // his line.
         let hook = &self.tuning.hooking.hook_program;
+        let is_ready =
+            || terminal.settles(holding.lasts()) && (within.is_empty() || !terminal.is_in(hook));
         let (gather, kept) = loop {
             let gather = holding.gathers(herdr, pane, &terminal)?;
+            if !is_ready() {
+                continue;
+            }
             let kept = terminal.keep()?;
-            if terminal.is_done() && (within.is_empty() || !terminal.is_in(hook)) {
+            if is_ready() {
                 break (gather, kept);
             }
+            holding.dams(herdr, pane, &terminal)?;
         };
-        let given = [&(gather + &before), text, &after]
-            .map(Parted::parted)
-            .concat();
-        let letters = given.bytes().filter(|letter| *letter != PART).count();
-        let all = terminal.read() + u64::try_from(letters).unwrap_or(u64::MAX);
+        let given = [
+            SPARE,
+            &holding.torn.0.typed(),
+            &(gather + &before),
+            text,
+            &after,
+        ]
+        .map(Parted::parted)
+        .concat();
         herdr.write(pane, &given)?;
         // It is told by now, whatever else becomes of the pane.
-        let _ = holding.waits(herdr, pane, &kept, all);
+        let _ = holding.waits(herdr, pane, &kept);
         drop(kept);
         let gather = holding.gathers(herdr, pane, &terminal);
         let _ = gather.and_then(|gather| herdr.write(pane, &gather));
@@ -215,6 +225,11 @@ const PART: u8 = 0x1d;
 /// The bytes of one line that such a terminal takes: what comes after them is
 /// lost.
 const FULL: u64 = 4095;
+
+/// A paste of his that comes before the message can fill the terminal: then this
+/// is lost, and the keys behind it, which come always, take away what is there of
+/// the paste. Else they take away this.
+const SPARE: &str = " ";
 
 /// The letters of a part, of which each may have four bytes.
 const LETTERS: usize = 1000;
@@ -278,12 +293,12 @@ trait Keeping {
     /// Dams it: true, where it was full.
     fn dam(&self) -> Result<bool, Said>;
 
-    /// The bytes that the harness has read by now, here and elsewhere.
-    fn read(&self) -> u64;
-
     /// Whether the harness has read all that it is given, and done with it: it
     /// sleeps. One that waits for a processor does not.
     fn is_done(&self) -> bool;
+
+    /// Waits so long at most until it is done: to be kept wakes it for a moment.
+    fn settles(&self, lasts: Duration) -> bool;
 
     /// Whether the harness runs this program.
     fn is_in(&self, hook: &HookProgram) -> bool;
@@ -326,12 +341,6 @@ impl Keeping for Terminal {
         Ok(ioctl_fionread(&self.file).is_ok_and(|left| left >= FULL))
     }
 
-    fn read(&self) -> u64 {
-        let told = read_to_string(format!("/proc/{}/io", self.harness)).unwrap_or_default();
-        let read = told.lines().find_map(|line| line.strip_prefix("rchar: "));
-        read.and_then(|read| read.parse().ok()).unwrap_or_default()
-    }
-
     fn is_done(&self) -> bool {
         let state = read_to_string(format!("/proc/{}/stat", self.harness));
         let sleeps = |state: String| state.contains(") S ");
@@ -340,6 +349,16 @@ impl Keeping for Terminal {
             .map_or(1, |modes| modes.special_codes[SpecialCodeIndex::VMIN]);
         ioctl_fionread(&self.file).is_ok_and(|left| left < u64::from(least))
             && state.map_or(true, sleeps)
+    }
+
+    fn settles(&self, lasts: Duration) -> bool {
+        let told = Instant::now();
+        while told.elapsed() < lasts {
+            if self.is_done() {
+                return true;
+            }
+        }
+        false
     }
 
     fn is_in(&self, hook: &HookProgram) -> bool {
@@ -389,6 +408,9 @@ impl Moded for Termios {
 }
 
 trait Held {
+    /// How long a look lasts.
+    fn lasts(&self) -> Duration;
+
     /// Whether the pane shows the Sign, at the next look at which its harness is
     /// done with what it was given.
     fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said>;
@@ -396,21 +418,22 @@ trait Held {
     /// The keys that gather what is set aside, where something is.
     fn gathers(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said>;
 
-    /// Waits until what was set aside is back, or no longer.
-    ///
-    /// The terminal is dammed once the harness has read all of the message, for
-    /// it sets back what was aside before it reads more; or, where that is not
-    /// seen within a look, once that is back.
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, all: u64) -> Result<(), Said>;
+    /// Waits until what was set aside is back, or no longer. Then the terminal is
+    /// dammed: not before, for what he pastes would come in ahead of that.
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept) -> Result<(), Said>;
 
     /// Dams the terminal. A paste of his that was cut until then is taken away.
     fn dams(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<(), Said>;
 }
 
 impl Held for Holding {
+    fn lasts(&self) -> Duration {
+        Duration::from_millis(self.look.0.unsigned_abs())
+    }
+
     fn is_aside(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<bool, Said> {
         loop {
-            sleep(Duration::from_millis(self.look.0.unsigned_abs()));
+            sleep(self.lasts());
             if terminal.is_done() {
                 return herdr.shows(pane, &self.sign);
             }
@@ -426,16 +449,9 @@ impl Held for Holding {
         Ok(String::new())
     }
 
-    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept, all: u64) -> Result<(), Said> {
+    fn waits(&self, herdr: &Herdr, pane: &PaneId, kept: &Kept) -> Result<(), Said> {
         let (mut left, mut was_aside, mut back) = (self.most.0, false, 0);
-        let (told, look) = (Instant::now(), self.look.0.unsigned_abs());
         let mut is_dammed = false;
-        while !is_dammed && told.elapsed() < Duration::from_millis(look) {
-            is_dammed = kept.0.read() >= all;
-        }
-        if is_dammed {
-            self.dams(herdr, pane, kept.0)?;
-        }
         while left > 0 && back < self.times.0 {
             let is_aside = self.is_aside(herdr, pane, kept.0)?;
             if !is_dammed && (!is_aside || left == 1) {

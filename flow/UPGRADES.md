@@ -1,3 +1,10 @@
+# Flow 0.104.9: check archive configuration before scanning handovers
+
+A reminder tick checks for a configured handover archive before decoding any
+closed handovers. When the archive is unconfigured it leaves those rows
+alone. Configured retirement keeps its existing path. No Matrix or wire
+change.
+
 # Flow 0.104.3: ForceAssign carries the handover to the successor
 
 When ForceAssign seats a successor to a writer in that address's lineage,

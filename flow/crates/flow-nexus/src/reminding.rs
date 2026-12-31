@@ -233,22 +233,19 @@ impl ArchivesHandoverOnTick for RunningNexus {
         use crate::handover_archive::{ExistingGitHandoverArchive, RetiresHandoverGenerations};
         use crate::store::handover::HoldsHandovers;
         use crate::store::handover_configuration::ReadsHandoverConfiguration;
+        let Ok(archive) = self.store.handover_archive() else {
+            eprintln!("flow-nexus: handover archive configuration unreadable");
+            return;
+        };
+        let meta_signal_flow::HandoverArchiveConfiguration::Configured(path) = archive else {
+            return;
+        };
         let Ok(addresses) = self.store.handover_addresses_with_closed() else {
             return;
         };
         if addresses.is_empty() {
             return;
         }
-        let Ok(archive) = self.store.handover_archive() else {
-            eprintln!("flow-nexus: handover archive configuration unreadable");
-            return;
-        };
-        let meta_signal_flow::HandoverArchiveConfiguration::Configured(path) = archive else {
-            eprintln!(
-                "flow-nexus: handover archive is ArchiveUnconfigured; closed generations retained"
-            );
-            return;
-        };
         let Ok(count_configuration) = self.store.handover_count() else {
             eprintln!("flow-nexus: handover count configuration unreadable");
             return;

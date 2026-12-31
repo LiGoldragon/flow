@@ -459,7 +459,11 @@ impl ReadsComposer for Composer {
         let line = screen
             .lines()
             .map(StyledLine::from)
-            .rfind(|line| line.visible().trim_start().starts_with(self.glyph))?;
+            .rfind(|line| line.visible().trim_start().starts_with([self.glyph, '!']))?;
+        // In shell mode the composer opens with '!': what is typed there is run.
+        if line.visible().trim_start().starts_with('!') {
+            return None;
+        }
         Some(line.text_after(self.glyph))
     }
 
@@ -500,10 +504,18 @@ impl From<&str> for StyledLine {
             if final_byte != Some('m') {
                 continue;
             }
-            for parameter in parameters.split(';') {
+            let mut parameters = parameters.split(';');
+            while let Some(parameter) = parameters.next() {
                 match parameter {
                     "" | "0" | "22" => dim = false,
                     "2" => dim = true,
+                    // A colour carries words of its own: 5 and an index, or
+                    // 2 and three parts, which is not SGR 2.
+                    "38" | "48" | "58" => match parameters.next() {
+                        Some("5") => drop(parameters.next()),
+                        Some("2") => drop(parameters.nth(2)),
+                        _ => {}
+                    },
                     _ => {}
                 }
             }

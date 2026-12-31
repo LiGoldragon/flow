@@ -730,10 +730,50 @@ pub struct Reopen(pub Keys);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Firsts(pub alloc::vec::Vec<Sign>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Off(pub Keys);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct On(pub Keys);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Uncover(pub Keys);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Cover(pub Keys);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Menu {
     pub indent: Indent,
+    pub uncover: Uncover,
+    pub cover: Cover,
+    pub firsts: Firsts,
+    pub off: Off,
     pub shut: Shut,
     pub reopen: Reopen,
+    pub on: On,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -978,6 +1018,6 @@ pub struct Tuning {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-3201216619458250811i64),
+    ::signal::ContractDigest(-7172691066330795511i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );

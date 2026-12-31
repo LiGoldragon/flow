@@ -25,7 +25,8 @@ use crate::harness::Starting;
 use crate::link::Linking;
 use crate::session::Beginning;
 use crate::tuning::{
-    Herdr, Holding, HookProgram, Interrupting, Keys, Pane_Data, Pasted, Repeated_Data, Sign, Tuning,
+    Herdr, Holding, HookProgram, Interrupting, Keys, Menu, Pane_Data, Pasted, Repeated_Data, Sign,
+    Tuning,
 };
 use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
@@ -234,7 +235,7 @@ trait Told {
         holding: &Holding,
         terminal: &Terminal,
         cut: &str,
-        has_aside: bool,
+        his: &His,
     ) -> Result<String, Said>;
 
     /// The same, as it does now.
@@ -244,8 +245,17 @@ trait Told {
         holding: &Holding,
         terminal: &Terminal,
         cut: &str,
-        has_aside: bool,
+        his: &His,
     ) -> Result<String, Said>;
+
+    /// Whether something is set aside, and a menu over his line hides the sign of it.
+    /// The menu is away for that long.
+    fn is_aside_under_menu(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+    ) -> Result<bool, Said>;
 
     /// Interrupts the harness where something waits in it: that is what it begins on
     /// then. It may have begun on what waited there before, and the message waits
@@ -265,7 +275,7 @@ impl Told for Paned<'_> {
         let terminal = herdr.reads(&pane.0)?;
         let (kept, has_aside) = self.keep(pane, holding, &terminal, !within.is_empty())?;
         let gather = holding.gather.0.typed();
-        if has_aside {
+        if has_aside || self.is_aside_under_menu(pane, holding, &terminal)? {
             self.join(pane, holding, &terminal).or_else(|said| {
                 holding.dams(herdr, pane, &terminal)?;
                 Err(said)
@@ -274,21 +284,16 @@ impl Told for Paned<'_> {
         let window = holding.sees(herdr, pane, &terminal)?;
         holding.dams(herdr, pane, &terminal)?;
         let his = holding.edge.0.within(&window);
-        let is_hidden = !has_aside && holding.has_menu(&window) && !holding.pasted.is_in(&his);
         let his = his + &herdr.styled(pane)?;
         let stay = holding.stays.0.iter().find(|stay| stay.sign.is_in(&his));
         let (cut, since) = match within.is_empty() {
             true => (String::new(), Since::Ahead),
             false => {
-                let cut = self.cuts(pane, holding, &terminal, within, false)?;
+                let cut = self.cuts(pane, holding, &terminal, within, &His::Away)?;
                 (cut, Since::With)
             }
         };
-        let first = if is_hidden { &gather } else { "" };
-        let (before, after) = (
-            format!("{first}{before}{cut}{open}"),
-            enter.to_owned() + &after,
-        );
+        let (before, after) = (format!("{before}{cut}{open}"), enter.to_owned() + &after);
         let message = [before.as_str(), text, &after];
         self.give(pane, holding, &terminal, &message, since)?;
         // It is told by now, whatever else becomes of the pane.
@@ -354,6 +359,32 @@ impl Told for Paned<'_> {
         self.tuning.herdr.write(pane, &parts)
     }
 
+    fn is_aside_under_menu(
+        &self,
+        pane: &PaneId,
+        holding: &Holding,
+        terminal: &Terminal,
+    ) -> Result<bool, Said> {
+        let herdr = &self.tuning.herdr;
+        let has_menu = || {
+            let window = holding.sees(herdr, pane, terminal)?;
+            Ok::<_, Said>(holding.has_menu(&window))
+        };
+        if !has_menu()? {
+            return Ok(false);
+        }
+        let (uncover, cover) = (&holding.menu.uncover, &holding.menu.cover);
+        self.give(pane, holding, terminal, &[&uncover.0.typed()], Since::Ahead)?;
+        for _ in 0..holding.times.0 {
+            if !has_menu()? {
+                break;
+            }
+        }
+        let is_aside = holding.is_aside(herdr, pane, terminal);
+        self.give(pane, holding, terminal, &[&cover.0.typed()], Since::With)?;
+        is_aside
+    }
+
     fn join(&self, pane: &PaneId, holding: &Holding, terminal: &Terminal) -> Result<(), Said> {
         let (herdr, pasted) = (&self.tuning.herdr, &holding.pasted);
         let gather = holding.gather.0.typed();
@@ -393,7 +424,7 @@ impl Told for Paned<'_> {
         holding: &Holding,
         terminal: &Terminal,
         cut: &str,
-        has_aside: bool,
+        his: &His,
     ) -> Result<String, Said> {
         let hook = &self.tuning.hooking.hook_program;
         for _ in 0..holding.times.0 {
@@ -402,12 +433,12 @@ impl Told for Paned<'_> {
             if let Left::Some = terminal.dam(holding.lasts())? {
                 continue;
             }
-            let cut = self.cuts_now(pane, holding, terminal, cut, has_aside)?;
+            let cut = self.cuts_now(pane, holding, terminal, cut, his)?;
             if !matches!(terminal.dam(holding.lasts())?, Left::Some) {
                 return Ok(cut);
             }
         }
-        self.cuts_now(pane, holding, terminal, cut, has_aside)
+        self.cuts_now(pane, holding, terminal, cut, his)
     }
 
     fn cuts_now(
@@ -416,15 +447,27 @@ impl Told for Paned<'_> {
         holding: &Holding,
         terminal: &Terminal,
         cut: &str,
-        has_aside: bool,
+        his: &His,
     ) -> Result<String, Said> {
         let (herdr, menu, lettered) = (&self.tuning.herdr, &holding.menu, &holding.lettered);
-        let (shut, reopen) = (menu.shut.0.typed(), menu.reopen.0.typed());
+        let around = |cut: &str| {
+            let styled = match his {
+                His::Away => None,
+                His::Alone | His::Beside => Some(herdr.styled(pane)?),
+            };
+            let is_later = styled.is_some_and(|styled| !menu.is_first(&styled));
+            let (off, on) = match is_later {
+                true => (menu.off.0.typed(), menu.on.0.typed()),
+                false => Default::default(),
+            };
+            let (shut, reopen) = (menu.shut.0.typed(), menu.reopen.0.typed());
+            Ok(format!("{off}{shut}{cut}{reopen}{on}"))
+        };
         let mut window = holding.sees(herdr, pane, terminal)?;
         let has_menu = holding.has_menu(&window);
         let mut stir = if holding.empty.0.is_in(&herdr.styled(pane)?) {
             Some(lettered.wake.0.typed())
-        } else if !has_menu && !has_aside {
+        } else if !has_menu && !matches!(his, His::Beside) {
             Some(lettered.stir.0.typed())
         } else {
             None
@@ -433,11 +476,11 @@ impl Told for Paned<'_> {
         for _ in 0..holding.times.0 {
             if is_under(&lettered.sign, &window) {
                 let (leave, enter) = (lettered.leave.0.typed(), lettered.enter.0.typed());
-                return Ok(format!("{shut}{leave}{cut}{enter}{reopen}"));
+                return around(&format!("{leave}{cut}{enter}"));
             }
             let mut shown = lettered.shown.0.iter();
             if shown.any(|sign| is_under(sign, &window)) {
-                return Ok(format!("{shut}{cut}{reopen}"));
+                return around(cut);
             }
             if let Some(stir) = stir.take() {
                 self.give(pane, holding, terminal, &[&stir], Since::Ahead)?;
@@ -447,10 +490,7 @@ impl Told for Paned<'_> {
         }
         // It is not to be seen which way it is. Where it took letters, his cursor is
         // another after these, and what takes away what is typed there would take his.
-        Ok(match has_menu {
-            true => format!("{shut}{cut}{reopen}"),
-            false => cut.to_owned(),
-        })
+        Ok(cut.to_owned())
     }
 
     fn stop_waiting(&self, pane: &PaneId) -> Result<(), Said> {
@@ -467,7 +507,8 @@ impl Told for Paned<'_> {
         }
         terminal.passes(hook, holding.lasts_at_most());
         let (kept, has_aside) = self.keep(pane, holding, &terminal, true)?;
-        let cut = self.cuts(pane, holding, &terminal, &repeated.keys.typed(), has_aside)?;
+        let his = if has_aside { His::Beside } else { His::Alone };
+        let cut = self.cuts(pane, holding, &terminal, &repeated.keys.typed(), &his)?;
         let waits = interrupting.waits_in(&herdr.styled(pane)?);
         if waits {
             self.give(pane, holding, &terminal, &[&cut], Since::With)?;
@@ -519,6 +560,17 @@ trait Named {
 impl Named for Pasted {
     fn is_in(&self, his: &str) -> bool {
         self.names.0.iter().any(|name| name.is_in(his))
+    }
+}
+
+trait Led {
+    /// His cursor is the First in his line, in this window with its colours.
+    fn is_first(&self, styled: &str) -> bool;
+}
+
+impl Led for Menu {
+    fn is_first(&self, styled: &str) -> bool {
+        self.firsts.0.iter().any(|first| first.is_in(styled))
     }
 }
 
@@ -594,6 +646,15 @@ struct Terminal {
 /// else it reads afterwards, each key as it was pressed. The terminal is locked
 /// as long: where one is kept and not locked, a translator ended in the midst.
 struct Kept<'terminal>(&'terminal Terminal);
+
+/// Where his line is as the keys come that interrupt a harness.
+enum His {
+    /// Put away by the keys before those: another is there, with nothing in it.
+    Away,
+    Alone,
+    /// Beside what is set aside.
+    Beside,
+}
 
 /// How what he has typed since is given.
 enum Since {

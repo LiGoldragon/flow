@@ -1,4 +1,4 @@
-# Flow 1.17.8 — made again
+# Flow 1.17.9 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -55,7 +55,7 @@ settings, as `openai/gpt-6-luna`.
 
 From 1.14.0 each harness says the way it is reached, after all else: what was
 `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
-a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.8 that
+a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.9 that
 of Claude once more: it is to be taken over from `runs/programs.datom`, whole; so
 is `-c disable_paste_burst=true` of Codex, with which an Enter that comes right
 after a message is an Enter. What stands last in Claude's marks a session as
@@ -221,12 +221,25 @@ What is otherwise than before, to who uses it:
   with the keys of vim. In 1.17.7 Claude could take the two for one, and open its
   list of what was said: the message went in there. Flow said Interrupted, and the
   model was given it only with the next one, or with his next line.
+- From 1.17.9 his last letter stays his where he is in NORMAL, something waits in
+  Claude, and an Interrupt comes: 1.17.8 made a mark of it, and of a whole paste
+  where that was the last in his line. And where a lone `!` stood there, the
+  message came into his line and to the model only a quarter of a minute later, in
+  1.17.7 too.
+- From 1.17.9 what he set aside is not lost where a menu of Claude stands before the
+  sign of it and a long paste is in his line: a message took it away before.
+- From 1.17.9 the left arrow in an empty line does nothing in Claude, by
+  `Environment.{ CLAUDE_CODE_DISABLE_AGENT_VIEW 1 }` of its harness. It had opened
+  Claude's list of agents, and the next message began a new session there, outside
+  Flow. That line is to be taken over with the `Pane`.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,
   the Interrupt was read once all of them were done. What waited is with the model
   all the same, a line of his too, as an order that was cut. Interrupted says that
-  the flow is stopped, and not that the Interrupt is read: Read shows that.
+  the flow is stopped, and not that the Interrupt is read: Read shows that. Where
+  the menu of a `/` is open, or a paste of the last seconds is in his line beside
+  what he set aside, it is still read after what waits.
 - From 1.17.0 a line of his that the hook gives an id another has is held, and
   told to the next flow, as every other.
 - From 1.17.0 the session of a Claude flow that is over is archived: after a

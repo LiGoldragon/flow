@@ -42,7 +42,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
       [ { Flag.--name «» Title } { Flag.--system-prompt-file «» SystemPromptFile } { Flag.--model «» ModelName } { Flag.--effort «» EffortLevel } ]
       [
         Arguments.[ --dangerously-skip-permissions ]
-        Environment.{ CLAUDE_CONFIG_DIR PLACE/claude } Environment.{ ANTHROPIC_BASE_URL http://127.0.0.1:PORT } Environment.{ ANTHROPIC_API_KEY played } Environment.{ DISABLE_AUTOUPDATER 1 } Environment.{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1 } Environment.{ CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH 8192 }
+        Environment.{ CLAUDE_CONFIG_DIR PLACE/claude } Environment.{ ANTHROPIC_BASE_URL http://127.0.0.1:PORT } Environment.{ ANTHROPIC_API_KEY played } Environment.{ DISABLE_AUTOUPDATER 1 } Environment.{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1 } Environment.{ CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH 8192 } Environment.{ CLAUDE_CODE_DISABLE_AGENT_VIEW 1 }
         Json.{ Flag.--mcp-config mcpServers Server.«{"type":"stdio","alwaysLoad":true}» }
         List.{ --disallowedTools [ AskUserQuestion DesignSync EnterWorktree ExitWorktree Monitor RemoteTrigger LSP NotebookEdit PushNotification ReadNotifications ListAgents SendMessage ] }
         Json.{ Flag.--settings permissions JsonText.«{"defaultMode":"bypassPermissions"}» }
@@ -82,11 +82,12 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
           [ { 200 «\u001b[101;5u\u001b[102;5u» } { 1 «\u001b[200~ \u001b[201~\u001b[101;5u» } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u\u001b[121;5u\u001b[D\u001b[100;5u» } ]
           [ { 200 «\u001b[101;5u\u001b[102;5u» } { 1 «\u001b[200~ \u001b[201~\u001b[101;5u» } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u» } { 200 «\u001b[101;5u\u001b[102;5u» } { 1 «\u001b[121;5u\u001b[D\u001b[107;5u» } ]
           [ { 1 «\u001b[201~» } ] [ { 1 «\u001b[D\u001b[100;5u» } ]
-          { 5 [ { 1 «\u001b[200~ !\u001b[201~» } ] [ { 2 «\u001b[D\u001b[3~» } ] }
-          { «-- INSERT --» [ «(shift+tab to cycle)» ] [ { 1 «r\u001b[127u» } ] [ { 1 «\u001b[115;5u\u001b[115;5u» } ] [ { 1 «\u001b[27u» } ] [ { 1 a } ] }
+          { 5 [ { 200 «\u001b[97;5u\u001b[98;3u» } { 1 «\u001b[200~ \u001b[201~\u001b[D» } ] [ { 1 «\u001b[3~\u001b[200~ \u001b[201~» } { 400 «\u001b[117;5u» } { 200 «\u001b[101;5u\u001b[102;5u» } { 1 «\u001b[121;5u\u001b[D\u001b[3~» } ]
+            [ «❯\u00a0\u001b[0m\u001b[7m» «!\u00a0\u001b[0m\u001b[7m» ] [ { 1 «\u001b[D» } ] [ { 1 «\u001b[200~ !\u001b[201~» } ] [ { 1 «\u001b[D\u001b[3~\u001b[D\u001b[100;5u» } ] [ { 1 «\u001b[102;5u» } ] }
+          { «-- INSERT --» [ «(shift+tab to cycle)» «! for shell mode» ] [ { 1 «r\u001b[127u» } ] [ { 1 «\u001b[115;5u\u001b[115;5u» } ] [ { 1 «\u001b[27u» } ] [ { 1 a } ] }
           { [ «[Pasted» «─ ↑ » «─ ↓ » ]
-            [ { 200 «\u001b[97;5u\u001b[98;3u» } { 1 «\u001b[A» } ]
-            [ { 200 «\u001b[101;5u\u001b[102;5u» } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u» } { 200 «\u001b[101;5u\u001b[102;5u» } { 400 «\u001b[117;5u» } { 1 «\u001b[B» } { 200 «\u001b[97;5u\u001b[98;3u» } { 1 «\u001b[121;5u» } ] } }
+            [ { 200 «\u001b[97;5u\u001b[98;3u» } { 1 «\u001b[200~ \u001b[201~\u001b[A» } ]
+            [ { 200 «\u001b[101;5u\u001b[102;5u» } { 400 «\u001b[117;5u» } { 1 «\u001b[115;5u» } { 200 «\u001b[101;5u\u001b[102;5u» } { 400 «\u001b[117;5u» } { 1 «\u001b[B» } { 200 «\u001b[97;5u\u001b[98;3u» } { 1 «\u001b[3~\u001b[121;5u» } ] } }
         [ sh -c «for told in PLACE/claude/projects/*/"$0".jsonl; do
           mark=${told%.jsonl}/archived.json
           if [ -f "$told" ]; then mkdir -p "${mark%/*}" && printf '{"archived":true,"at":"%s","by":"flow"}' "$(date -u +%FT%TZ)" > "$mark"; fi

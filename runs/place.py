@@ -4,6 +4,7 @@ where it is true: what its model was given, in the model's log; what is there,
 in its pane."""
 
 import atexit
+import contextlib
 import json
 import os
 import pathlib
@@ -192,7 +193,8 @@ trust_level = "trusted"
             served.kill()
             served.wait()
         for process in self.agents():
-            os.kill(process, 9)
+            with contextlib.suppress(ProcessLookupError):  # it can have ended as its terminal did
+                os.kill(process, 9)
         shutil.rmtree(self.root / "flows")  # it is of the boot before
         (self.root / "herdr/sessions/t/herdr.sock").unlink(missing_ok=True)
         self.herdr()

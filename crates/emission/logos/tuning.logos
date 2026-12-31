@@ -87,8 +87,10 @@ Library
   ; and the keys for one that is Torn take it away.
   ;
   ; A Menu of the harness can stand before the Sign that something is set aside. It
-  ; is there where the row above his line begins within this Indent: then the keys
-  ; that Gather come before the message, whether something is aside or not.
+  ; is there where the row above his line begins within this Indent. The keys that
+  ; Uncover that type a space ahead of his line, with which no menu is there; and
+  ; those that Cover it take the space away, and put what is typed since behind his
+  ; line.
   ;
   ; A harness can have two ways to take his keys, as letters and as orders. It has
   ; this Sign under his line while it takes letters: what interrupts it only ends
@@ -97,12 +99,16 @@ Library
   ; that would take the key, and that Reopen it: they type what is in no menu, and
   ; take it away. So the line is not empty either: in one that is, what interrupts
   ; opens another window where it comes twice, and his own may have come just
-  ; before. That row is Shown where it has the Sign or one of these. Else
-  ; something stands in its place, until he types, or for some seconds after a
-  ; long paste. What does so over an Empty line the keys that Wake it take away,
-  ; and what does over another those that Stir it. They change nothing there, but
-  ; the latter do where something is set aside. All other keys here do the same in
-  ; both ways.
+  ; before. While it takes orders, what is typed at the last letter of his line
+  ; comes behind that, and at any other before it: so his cursor is taken Off that
+  ; letter first, and put On it again in the end. It stays where it is the First
+  ; in his line, by the colours of one of these: where nothing is in the line,
+  ; that key would open another window. That row is Shown where it has the Sign or
+  ; one of these. Else something stands in its place, until he types, or for some
+  ; seconds after a long paste. What does so over an Empty line the keys that Wake
+  ; it take away, and what does over another those that Stir it. They change
+  ; nothing there, but the latter do where something is set aside. All other keys
+  ; here do the same in both ways.
   ;
   ; The keys that Gather would leave the name of a long paste in his line, and not
   ; what is in it. Where his line has one of these Names, or what shows that some of
@@ -171,7 +177,12 @@ Library
   Indent.Integer
   Shut.Keys
   Reopen.Keys
-  Menu.{ Indent Shut Reopen }
+  Firsts.⟦ Sign ⟧
+  Off.Keys
+  On.Keys
+  Uncover.Keys
+  Cover.Keys
+  Menu.{ Indent Uncover Cover Firsts Off Shut Reopen On }
   Shown.⟦ Sign ⟧
   Wake.Keys
   Stir.Keys

@@ -1,8 +1,12 @@
-# Flow 1.20.0 — made again
+# Flow 1.20.1 — made again
 
 An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
 where it was two. So the store is of another form, and `settings.signal`, and each message
 of the two contracts.
+
+From 1.20.0 only the rules of Herdr for Codex are others, in `runs/codex.toml`: they are
+put after Herdr's own, and its `server.reload_agent_manifests` has one that runs read them.
+Nothing is opened again. Herdr says unknown of each thread then, for some seconds.
 
 From 1.17.9 or later, no flow is ended for it, and no handover asked:
 
@@ -146,7 +150,7 @@ whole, and its text of the tool is to be taken over:
 | Herdr | a socket and two times | and a third: 1500, the milliseconds it has to stay at rest |
 | a hook | `Rested` | `Stopped` |
 | Claude's hooks | `PreToolUse` | none |
-| Codex's arguments | `-c tui.animations=false` | none: with it Herdr never sees Codex at work |
+| Codex's arguments | `-c tui.animations=false` | none: Herdr sees Codex at work by its title then |
 | the end of a harness | an AgentStatus | none |
 
 The settings have one number more, after the models: how many tokens before its
@@ -163,6 +167,11 @@ most open menus idle. A message sent into such a menu is not lost, but waits
 until something else happens there. That of Claude is another from 1.17.6: it
 knows the transcript that he opens with ctrl+o, too, so what comes meanwhile is
 given as he closes it. And another from 1.17.10: it knows the menu of a lone `@`.
+That of Codex is another from 1.20.1: where the config of Codex has `animations = false`,
+Herdr called it idle through its turns, so a Refresh cut them, a message was gone with a
+harness that ended, and a handover that was still written was said to have failed. What
+Codex says in its status line is read now: `status_line` in its config has to have
+`"run-state"`.
 Of OpenCode it would see only what the window shows, which may be another session:
 those rules read in the title of its pane how the thread's own is, as
 `opencode/window` writes it.

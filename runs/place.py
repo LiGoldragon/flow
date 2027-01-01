@@ -107,18 +107,7 @@ class Place:
         (root / "claude/.claude.json").write_text(json.dumps(known))
         his = {"editorMode": "vim", "tui": "fullscreen", "theme": "auto"}
         (root / "claude/settings.json").write_text(json.dumps({"skipDangerousModePermissionPrompt": True} | his))
-        (root / "codex/config.toml").write_text(
-            f"""model_provider = "played"
-check_for_update_on_startup = false
-[model_providers.played]
-name = "played"
-base_url = "http://127.0.0.1:{self.port}/v1"
-wire_api = "responses"
-requires_openai_auth = false
-[projects."{work}"]
-trust_level = "trusted"
-"""
-        )
+        (root / "codex/config.toml").write_text(self.here("codex-config.toml"))
         model = {"limit": {"context": 200000, "output": 4000}, "variants": [{"id": "medium", "body": {"reasoning": {"effort": "medium"}}}]}
         played = {
             "package": "@opencode/ai/providers/openai-compatible/responses",

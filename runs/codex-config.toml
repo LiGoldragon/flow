@@ -1,0 +1,23 @@
+# The config of Codex in a place of the runs: as the living has it, but for its model.
+model_provider = "played"
+check_for_update_on_startup = false
+approval_policy = "never"
+personality = "pragmatic"
+sandbox_mode = "danger-full-access"
+
+[features]
+apps = false
+
+[tui]
+animations = false
+screen_reader_detection_done = true
+status_line = ["context-used", "context-window-size", "model-with-reasoning", "current-dir", "thread-name", "run-state", "weekly-limit"]
+
+[model_providers.played]
+name = "played"
+base_url = "http://127.0.0.1:PORT/v1"
+wire_api = "responses"
+requires_openai_auth = false
+
+[projects."PLACE/work"]
+trust_level = "trusted"

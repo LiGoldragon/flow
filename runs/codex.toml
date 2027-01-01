@@ -7,3 +7,23 @@ priority = 1200
 region = "bottom_non_empty_lines(1)"
 visible_blocker = true
 any = [{ line_regex = ['(?i)(?:^|·)\s*esc (?:close|cancel|back|clear search/close)\s*$'] }]
+
+# Codex says itself how it stands, in its status line, also where its animations
+# are off: its title has no sign of its work then, and above the prompt is none
+# while it writes. Its config has "run-state" in the status line.
+[[rules]]
+id = "flow_working"
+state = "working"
+priority = 1040
+region = "bottom_non_empty_lines(6)"
+visible_working = true
+any = [{ line_regex = ['·\s*(?:Starting|Working|Thinking|Waiting|Undoing)\s*(?:·|$)'] }, { line_regex = ['^\s*(?:Starting|Working|Thinking|Waiting|Undoing)\s*·'] }]
+
+# Its help stands where the status line was: it is as it was before.
+[[rules]]
+id = "flow_help"
+state = "unknown"
+priority = 1030
+region = "bottom_non_empty_lines(1)"
+skip_state_update = true
+line_regex = ['^\s*\? / esc close\s*$']

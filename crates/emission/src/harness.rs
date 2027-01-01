@@ -10,13 +10,15 @@ use crate::Open;
 use crate::link::{FLOW_ID, FLOW_SOCKET, Linking};
 use crate::tuned::Declared;
 use crate::tuning::{
-    Carrier, Effect, FlagName, Harness, Held, JsonText, Telling, Tuning, Value as Carried,
+    Carrier, Effect, FlagName, Harness, Held, JsonText, Telling, Tuning, Value as Carried, Way,
 };
 
-/// The variables of a flow's pane, and the arguments of its harness.
+/// The variables of a flow's pane, and the arguments of its harness; and the request
+/// that opens its thread, where a server holds that.
 pub struct Start {
     pub variables: Value,
     pub arguments: Vec<String>,
+    pub request: Value,
 }
 
 pub trait Starting {
@@ -29,12 +31,17 @@ impl Starting for Open {
         let harness = tuning.harness(&self.target)?;
         let link = tuning.directory.socket_link(flow);
         let prompt = tuning.directory.system_prompt(flow).display().to_string();
+        let own = json!({ FLOW_ID: flow.0, FLOW_SOCKET: link });
+        // What a server runs has its environment, and not that of a pane.
+        let told = matches!(&harness.way, Way::Pane(pane) if pane.served_option.is_some());
+        let told = told.then_some(&own);
         let mut start = Start {
-            variables: json!({ FLOW_ID: flow.0, FLOW_SOCKET: link }),
+            variables: own.clone(),
             arguments: Vec::new(),
+            request: json!({}),
         };
         for (carrier, value) in self.words(harness, session, prompt, tuning.tool.word()) {
-            start.carry(carrier, value);
+            start.carry(carrier, json!(value));
         }
         let mut lists = BTreeMap::<&FlagName, Vec<&str>>::new();
         let mut objects = HashMap::<&Carrier, BTreeMap<&str, Value>>::new();
@@ -54,11 +61,11 @@ impl Starting for Open {
                 Effect::Json(property) => {
                     let object = objects.entry(&property.carrier).or_default();
                     let held = object.entry(&property.property_name.0).or_default();
-                    held.join(tuning.held(&property.held)?);
+                    held.join(tuning.held(&property.held, told)?);
                 }
-                Effect::Parameters(_) => {}
+                Effect::Parameters(text) => start.request.join(text.held()?),
                 Effect::Toml(property) => {
-                    let value = tuning.held(&property.held)?.toml();
+                    let value = tuning.held(&property.held, told)?.toml();
                     let property_name = &property.property_name.0;
                     start.arguments.push(property.flag_name.0.clone());
                     start.arguments.push(format!("{property_name}={value}"));
@@ -69,14 +76,14 @@ impl Starting for Open {
             start.arguments.extend([flag.0.clone(), values.join(",")]);
         }
         for (carrier, object) in objects {
-            start.carry(carrier, json!(object).to_string());
+            start.carry(carrier, json!(object));
         }
         Ok(start)
     }
 }
 
 /// What is declared of one property, with what is declared of it further.
-trait Joining {
+pub trait Joining {
     fn join(&mut self, further: Self);
 }
 
@@ -95,14 +102,24 @@ impl Joining for Value {
 }
 
 trait Carrying {
-    fn carry(&mut self, carrier: &Carrier, value: String);
+    fn carry(&mut self, carrier: &Carrier, value: Value);
 }
 
 impl Carrying for Start {
-    fn carry(&mut self, carrier: &Carrier, value: String) {
+    fn carry(&mut self, carrier: &Carrier, value: Value) {
+        let text = |value: &Value| {
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned)
+        };
         match carrier {
-            Carrier::Flag(flag) => self.arguments.extend([flag.0.clone(), value]),
-            Carrier::Variable(variable) => self.variables[&variable.0] = json!(value),
+            Carrier::Flag(flag) => self.arguments.extend([flag.0.clone(), text(&value)]),
+            Carrier::Variable(variable) => self.variables[&variable.0] = json!(text(&value)),
+            Carrier::Member(names) => {
+                let names = names.0.iter().rev();
+                let member = names.fold(value, |value, name| json!({ &name.0: value }));
+                self.request.join(member);
+            }
         }
     }
 }
@@ -163,20 +180,33 @@ impl Declaring for Open {
     }
 }
 
+pub trait Jsoned {
+    /// The JSON that this is.
+    fn held(&self) -> Result<Value, Refusal>;
+}
+
+impl Jsoned for JsonText {
+    fn held(&self) -> Result<Value, Refusal> {
+        from_str(&self.0).map_err(|error| Refusal::Unmade(error.to_string()))
+    }
+}
+
 trait Holding {
-    /// The value a property holds.
-    fn held(&self, held: &Held) -> Result<Value, Refusal>;
+    /// The value a property holds: with these variables told what is run by it, where
+    /// it would not have them.
+    fn held(&self, held: &Held, told: Option<&Value>) -> Result<Value, Refusal>;
 }
 
 impl Holding for Tuning {
-    fn held(&self, held: &Held) -> Result<Value, Refusal> {
-        let read = |JsonText(text): &JsonText| -> Result<Value, Refusal> {
-            from_str(text).map_err(|error| Refusal::Unmade(error.to_string()))
-        };
+    fn held(&self, held: &Held, told: Option<&Value>) -> Result<Value, Refusal> {
         Ok(match held {
-            Held::JsonText(text) => read(text)?,
+            Held::JsonText(text) => text.held()?,
             Held::Hooks(hooks) => {
                 let mut events = BTreeMap::<&str, Vec<Value>>::new();
+                let told = told.and_then(Value::as_object).into_iter().flatten();
+                let told =
+                    told.filter_map(|(name, value)| Some(format!("{name}='{}' ", value.as_str()?)));
+                let told: String = told.collect();
                 for hook in hooks {
                     let hooking = &self.hooking;
                     let telling = Telling {
@@ -185,7 +215,7 @@ impl Holding for Tuning {
                         pause: hooking.pause,
                     };
                     let telling = telling.word().replace('\'', r"'\''");
-                    let command = format!("{} '{telling}'", hooking.hook_program.0);
+                    let command = format!("{told}{} '{telling}'", hooking.hook_program.0);
                     let mut called =
                         json!({ "hooks": [{ "type": "command", "command": command }] });
                     if let Some(matcher) = &hook.matcher_option {
@@ -196,7 +226,10 @@ impl Holding for Tuning {
                 json!(events)
             }
             Held::Server(further) => {
-                let mut server = read(further)?;
+                let mut server = further.held()?;
+                if let Some(told) = told {
+                    server["env"] = told.clone();
+                }
                 server["command"] = json!(self.tool.tool_program.0);
                 server["args"] = json!([self.tool.word()]);
                 json!({ &self.tool.tool_name.0: server })

@@ -19,6 +19,14 @@ pub const FLOW_ID: &str = "FLOW_ID";
 pub const FLOW_SOCKET: &str = "FLOW_SOCKET";
 pub const FLOW_DIRECTORY: &str = "FLOW_DIRECTORY";
 
+/// Where a flow is: its pane, under which label, and in which life of the server that
+/// holds its thread; none, where it is in the pane alone.
+pub struct Place {
+    pub pane: PaneId,
+    pub label: String,
+    pub life: String,
+}
+
 pub trait Linking {
     fn socket_link(&self, flow: &FlowId) -> PathBuf;
 
@@ -26,12 +34,11 @@ pub trait Linking {
 
     fn keep(&self, flow: &FlowId, text: &SystemText) -> io::Result<()>;
 
-    /// Keeps which pane the flow is in, and under which label, as soon as there is
-    /// one: whoever asked for it may never hear of it.
-    fn place(&self, flow: &FlowId, pane: &PaneId, label: &str) -> io::Result<()>;
+    /// Keeps where the flow is as soon as that is there: whoever asked for it may never
+    /// hear of it.
+    fn place(&self, flow: &FlowId, place: &Place) -> io::Result<()>;
 
-    /// Its pane and its label.
-    fn pane(&self, flow: &FlowId) -> Option<(PaneId, String)>;
+    fn placed(&self, flow: &FlowId) -> Option<Place>;
 
     /// Takes away what the flow had, where it is still there.
     fn clear(&self, flow: &FlowId);
@@ -55,15 +62,23 @@ impl Linking for Directory {
         fs::write(self.system_prompt(flow), &text.0)
     }
 
-    fn place(&self, flow: &FlowId, pane: &PaneId, label: &str) -> io::Result<()> {
-        let kept = format!("{}\n{label}", pane.0);
-        fs::write(self.socket_link(flow).with_extension("pane"), kept)
+    fn place(&self, flow: &FlowId, place: &Place) -> io::Result<()> {
+        let kept = [&place.pane.0, &place.label, &place.life].map(String::as_str);
+        fs::write(
+            self.socket_link(flow).with_extension("pane"),
+            kept.join("\n"),
+        )
     }
 
-    fn pane(&self, flow: &FlowId) -> Option<(PaneId, String)> {
+    fn placed(&self, flow: &FlowId) -> Option<Place> {
         let kept = fs::read_to_string(self.socket_link(flow).with_extension("pane")).ok()?;
-        let (pane, label) = kept.split_once('\n').unwrap_or((&kept, ""));
-        Some((PaneId(pane.to_owned()), label.to_owned()))
+        let mut kept = kept.split('\n').map(str::to_owned);
+        let mut next = || kept.next().unwrap_or_default();
+        Some(Place {
+            pane: PaneId(next()),
+            label: next(),
+            life: next(),
+        })
     }
 
     fn clear(&self, flow: &FlowId) {

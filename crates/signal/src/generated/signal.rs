@@ -681,6 +681,7 @@ pub struct Tokens(pub i64);
 )]
 pub enum Event {
     Prompted(alloc::vec::Vec<Delivered>),
+    Returned(alloc::vec::Vec<Delivered>),
     Stopped(Tokens),
 }
 #[rustfmt::skip]
@@ -1047,7 +1048,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-7344383176375264486i64),
+    ::signal::ContractDigest(5701607782314965608i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

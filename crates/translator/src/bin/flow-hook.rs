@@ -1,3 +1,4 @@
+use std::fs;
 use std::io;
 use std::process::ExitCode;
 use std::thread::sleep;
@@ -33,23 +34,40 @@ fn main() -> io::Result<ExitCode> {
 }
 
 trait Trying {
-    /// What this is answered, told again where nobody was there to be told; and,
-    /// what the harness was given, also where no answer came: it is given again if
-    /// it was not heard of, and is heard of twice as if once.
+    /// What this is answered, told again where nobody was there to be told. What the
+    /// harness was given is told again also where no answer came, for it is heard twice
+    /// as if once; and it is left for when somebody is there, for the harness may end
+    /// first, and this with it.
     fn told(&self, report: Report_Data, telling: &Telling) -> io::Result<String>;
 }
 
 impl Trying for OwnSocket {
     fn told(&self, report: Report_Data, telling: &Telling) -> io::Result<String> {
+        let is_given = match &report.event {
+            Event::Prompted(given) | Event::Returned(given) => !given.is_empty(),
+            Event::Stopped(_) => false,
+        };
         let mut unheard = vec![Unobserved::Unsubmitted.word()];
-        if matches!(report.event, Event::Prompted(_)) {
+        if is_given {
             unheard.push(Unobserved::Unanswered.word());
         }
         let (request, mut tries) = (Input::Report(report).word(), telling.times.0);
+        let mut left = None;
         loop {
             let answer = self.answered(&request);
-            let heard = |answer: &String| !unheard.contains(answer);
-            if tries <= 0 || answer.as_ref().map_or(true, heard) {
+            if answer
+                .as_ref()
+                .is_ok_and(|answer| !unheard.contains(answer))
+            {
+                if let Some(left) = left {
+                    let _ = fs::remove_file(left);
+                }
+                return answer;
+            }
+            if is_given && left.is_none() {
+                left = self.leave(&request).ok();
+            }
+            if tries <= 0 || answer.is_err() {
                 return answer;
             }
             tries -= 1;

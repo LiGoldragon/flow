@@ -19,7 +19,7 @@ export default {
         if (!(isGiven || isBegun || isOver) || data.sessionID !== process.env.FLOW_SESSION) continue
         const told = { session_id: data.sessionID }
         if (isOver) await tell("stopped", { ...told, tokens: sizes.get(data.sessionID) })
-        else await tell("prompted", { ...told, prompt: isGiven ? data.item.payload.text : "" })
+        else await tell("prompted", { ...told, inbox_id: data.inboxID, prompt: isGiven ? data.item.payload.text : "" })
       }
     }
     void listen()

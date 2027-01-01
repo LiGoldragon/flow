@@ -1,10 +1,10 @@
 //! The translator, beside the Nexus.
 
 use std::io;
-use std::thread::{sleep, spawn};
+use std::thread::{scope, sleep, spawn};
 use std::time::Duration;
 
-use flow_emission::tuning::{Harness, Tuning, Way};
+use flow_emission::tuning::{Harness, SocketPath, Tuning, Way};
 use flow_emission::{Beginning, Emission, FLOW_ID, Life, Living};
 use rustix::net::sockopt::socket_peercred;
 use signal_flow::{Call, FlowId, Input, Output};
@@ -34,22 +34,41 @@ fn main() -> io::Result<()> {
 }
 
 trait Announcing {
-    /// Tells the Nexus of each Herdr that starts, for as long as this translator is
-    /// there: what was in the one before is gone. A Nexus that is not there asks
-    /// that itself as it starts.
+    /// Tells the Nexus of each Herdr that starts, and of each server that holds the
+    /// threads of a harness, for as long as this translator is there: what was in the
+    /// one before is gone. A Nexus that is not there asks that itself as it starts.
     fn announce(&self);
+
+    /// The same, of the one on this socket, in which these harnesses are.
+    fn announces(&self, socket: &SocketPath, harnesses: &[&Harness]);
 }
 
 impl Announcing for Tuning {
     fn announce(&self) {
-        let in_panes = |harness: &&Harness| matches!(harness.way, Way::Pane(_));
+        let harnesses = self.harness_vector.iter();
+        let panes = harnesses.filter_map(|harness| match &harness.way {
+            Way::Pane(pane) => Some((harness, &pane.served_option)),
+            Way::Gateway(_) => None,
+        });
+        let (in_panes, served): (Vec<_>, Vec<_>) = panes.unzip();
+        scope(|scope| {
+            for (harness, served) in in_panes.iter().zip(served) {
+                if let Some(served) = served {
+                    scope.spawn(move || self.announces(&served.socket_path, &[harness]));
+                }
+            }
+            self.announces(&self.herdr.socket_path, &in_panes);
+        });
+    }
+
+    fn announces(&self, socket: &SocketPath, harnesses: &[&Harness]) {
         let pause = Duration::from_millis(self.hooking.pause.0.unsigned_abs());
         loop {
-            let Ok(life) = Life::of(&self.herdr) else {
+            let Ok(life) = Life::of(socket) else {
                 sleep(pause);
                 continue;
             };
-            for harness in self.harness_vector.iter().filter(in_panes) {
+            for harness in harnesses {
                 let _ = NEXUS.with_limits(LIMITS).ask::<Output>(&Call {
                     flow_id_option: None,
                     input: Input::HarnessUp(harness.target.clone()),

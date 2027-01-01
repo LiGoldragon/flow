@@ -8,17 +8,17 @@
 use std::error::Error;
 use std::net::TcpStream;
 use std::process::Command;
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use serde_json::{Value, from_slice, from_str, json};
+use serde_json::{Value, from_slice, json};
 use signal_flow::{Delivered, Effort, FlowId, PaneId, Refusal, SessionId, Tokens};
 use translator::Worded;
+use tungstenite::client;
 use tungstenite::client::IntoClientRequest;
-use tungstenite::{Message, WebSocket, client};
 
 use crate::emit::Harnessing;
-use crate::harness::Declaring;
+use crate::harness::{Declaring, Joining, Jsoned};
+use crate::line::{Asking, Attaching, Line, Said, Saying, Timed};
 use crate::link::Linking;
 use crate::session::{Beginning, Drawing};
 use crate::shown::Reading;
@@ -157,61 +157,22 @@ impl Creating for Gated<'_> {
         }
         for effect in open.effects(self.harness)? {
             if let Effect::Parameters(text) = effect {
-                let members: serde_json::Map<_, _> =
-                    from_str(&text.0).map_err(|error| Refusal::Unmade(error.to_string()))?;
-                for (name, value) in members {
-                    session[name] = value;
-                }
+                session.join(text.held()?);
             }
         }
         Ok(session)
     }
 }
 
-/// Why it does not do what it is asked: it says no, or is there no more.
-enum Said {
-    No(String),
-    Lost(String),
-}
+impl Attaching for Gateway_Data {
+    type Line = Line<TcpStream>;
 
-impl From<Said> for Refusal {
-    fn from(said: Said) -> Self {
-        let (Said::No(why) | Said::Lost(why)) = said;
-        Self::Gateway(why)
+    fn patience(&self) -> [&i64; 2] {
+        [&self.call_timeout.0, &self.pause.0]
     }
-}
-
-/// A connection to the gateway, and what it told of by itself and was not
-/// looked at yet.
-struct Line {
-    socket: WebSocket<TcpStream>,
-    within: Duration,
-    told: Vec<Value>,
-}
-
-trait Attaching {
-    /// A gateway that is not there yet is waited for, as long as a call may
-    /// take.
-    fn attached(&self) -> Result<Line, Refusal>;
 
     /// The program gives an address, and a ticket for one connection to it.
-    fn attach(&self) -> Result<Line, Box<dyn Error>>;
-}
-
-impl Attaching for Gateway_Data {
-    fn attached(&self) -> Result<Line, Refusal> {
-        let pause = Duration::from_millis(self.pause.0.unsigned_abs());
-        let end = Instant::now() + Duration::from_millis(self.call_timeout.0.unsigned_abs());
-        loop {
-            match self.attach() {
-                Ok(line) => return Ok(line),
-                Err(why) if Instant::now() > end => return Err(Refusal::Gateway(why.to_string())),
-                Err(_) => sleep(pause),
-            }
-        }
-    }
-
-    fn attach(&self) -> Result<Line, Box<dyn Error>> {
+    fn attach(&self) -> Result<Line<TcpStream>, Box<dyn Error>> {
         let mut words = self.attach.0.iter().map(|word| &word.0);
         let mut program = Command::new(words.next().ok_or("no program attaches to it")?);
         let there: Value = from_slice(&program.args(words).output()?.stdout)?;
@@ -225,32 +186,27 @@ impl Attaching for Gateway_Data {
         headers.insert("Sec-WebSocket-Protocol", protocols.join(", ").parse()?);
         let within = Duration::from_millis(self.call_timeout.0.unsigned_abs());
         let stream = TcpStream::connect(request.uri().authority().ok_or("no host")?.as_str())?;
-        stream.set_read_timeout(Some(within))?;
+        stream.lasts(Some(within));
         let (socket, _) = client(request, stream).map_err(|error| error.to_string())?;
         let mut line = Line {
             socket,
             within,
+            // What says what becomes of a turn.
+            holds: Box::new(|said| {
+                let told = said["params"].take();
+                told.turns().then_some(told)
+            }),
             told: Vec::new(),
         };
         let named = json!({ "client": { "name": FLOW }, "server_requests": false });
         let named = line.ask("client.capabilities", named);
-        named.map_err(Refusal::from).map_err(|why| why.word())?;
+        named.map_err(Said::why)?;
         Ok(line)
     }
 }
 
 /// What is asked of a session, and told of one.
-trait Asking {
-    fn ask(&mut self, method: &str, given: Value) -> Result<Value, Said>;
-
-    /// Asked, where it is as well if it says no.
-    fn may(&mut self, method: &str, given: Value) -> Result<(), Said>;
-
-    fn hear(&mut self) -> Result<Value, Said>;
-
-    /// Keeps what was told, where it says what becomes of a turn.
-    fn hold(&mut self, said: Value);
-
+trait Hosting {
     /// How a session is now. What becomes of it is told from then.
     fn there(&mut self, session: &SessionId) -> Result<Value, Said>;
 
@@ -288,52 +244,7 @@ trait Asking {
     fn end(&mut self, session: &SessionId) -> Result<(), Said>;
 }
 
-impl Asking for Line {
-    fn ask(&mut self, method: &str, given: Value) -> Result<Value, Said> {
-        let request = json!({ "jsonrpc": "2.0", "id": method, "method": method, "params": given });
-        let lost = |error: tungstenite::Error| Said::Lost(error.to_string());
-        let _ = self.socket.get_ref().set_read_timeout(Some(self.within));
-        self.socket
-            .send(Message::text(request.to_string()))
-            .map_err(lost)?;
-        loop {
-            let mut said = self.hear()?;
-            if said["id"] != method {
-                self.hold(said);
-            } else if said.get("error").is_some() {
-                return Err(Said::No(said["error"].to_string()));
-            } else {
-                return Ok(said["result"].take());
-            }
-        }
-    }
-
-    fn may(&mut self, method: &str, given: Value) -> Result<(), Said> {
-        match self.ask(method, given) {
-            Err(Said::Lost(why)) => Err(Said::Lost(why)),
-            _ => Ok(()),
-        }
-    }
-
-    fn hear(&mut self) -> Result<Value, Said> {
-        loop {
-            match self.socket.read() {
-                Ok(Message::Text(text)) => {
-                    return from_str(&text).map_err(|error| Said::Lost(error.to_string()));
-                }
-                Ok(_) => {}
-                Err(error) => return Err(Said::Lost(error.to_string())),
-            }
-        }
-    }
-
-    fn hold(&mut self, mut said: Value) {
-        let told = said["params"].take();
-        if told.turns() {
-            self.told.push(told);
-        }
-    }
-
+impl Hosting for Line<TcpStream> {
     fn there(&mut self, session: &SessionId) -> Result<Value, Said> {
         let session = json!({ "session_id": session.0, "omit_messages": true });
         self.ask("session.resume", session)
@@ -375,11 +286,7 @@ impl Asking for Line {
             if !there.works() && there.waiting().next().is_none() {
                 return Ok(self.rested(seat, &there));
             }
-            let _ = self.socket.get_ref().set_read_timeout(None);
-            while self.told.len() == had {
-                let said = self.hear()?;
-                self.hold(said);
-            }
+            self.hears(had, None, None)?;
         }
     }
 

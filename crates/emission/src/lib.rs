@@ -14,7 +14,15 @@ mod harness;
 #[cfg(feature = "emit")]
 mod herdr;
 #[cfg(feature = "emit")]
+mod left;
+#[cfg(feature = "emit")]
+mod life;
+#[cfg(feature = "emit")]
+mod line;
+#[cfg(feature = "emit")]
 mod link;
+#[cfg(feature = "emit")]
+mod served;
 mod session;
 #[cfg(feature = "emit")]
 mod tuned;
@@ -27,7 +35,9 @@ mod shown;
 
 pub use generated::*;
 #[cfg(feature = "emit")]
-pub use herdr::{Life, Living};
+pub use left::Leaving;
+#[cfg(feature = "emit")]
+pub use life::{Life, Living};
 #[cfg(feature = "emit")]
 pub use link::{FLOW_DIRECTORY, FLOW_ID, FLOW_SOCKET, Linking};
 pub use session::{Beginning, Drawing};

@@ -5,6 +5,7 @@ use signal_flow::{FlowId, Refusal};
 use translator::Worded;
 use translator_contract::Emittable;
 
+use crate::left::Relaying;
 use crate::shown::Showing;
 use crate::tuned::Declared;
 use crate::tuning::{Harness, Tuning};
@@ -46,11 +47,29 @@ impl Finding for Tuning {
     }
 }
 
+trait Following {
+    /// The flow whose harness this waits for, or ends, or opens anew.
+    fn followed(&self) -> Option<&FlowId>;
+}
+
+impl Following for Emission {
+    fn followed(&self) -> Option<&FlowId> {
+        match self {
+            Self::Open(open) => open.current_option.as_ref().map(|before| &before.flow_id),
+            Self::Rest(Rest(seat)) | Self::Close(Close { seat, .. }) => Some(&seat.flow_id),
+            Self::Prompt(_) | Self::Find(_) | Self::Note(_) => None,
+        }
+    }
+}
+
 impl Emittable for Emission {
     type Outcome = Outcome;
 
     fn emit(&self) -> Result<Outcome, Unobserved> {
         let tuning = Tuning::held();
+        if let (Ok(tuning), Some(flow)) = (&tuning, self.followed()) {
+            tuning.directory.relay(flow);
+        }
         let way = |target| tuning.as_ref().map_err(Refusal::clone)?.way(target);
         Ok(match self {
             Self::Open(open) => {

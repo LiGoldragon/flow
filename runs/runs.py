@@ -1,4 +1,4 @@
-"""The runs: python3 runs.py <run> <Claude, Codex, OpenCode or Hermes>. Each is some time in the
+"""The runs: python3 runs.py <run> <Claude, Codex, Served, OpenCode or Hermes>. Each is some time in the
 life of a thread that is written to, by another and by the living."""
 
 import os
@@ -520,12 +520,12 @@ def storm(place, system, code):
 
 if __name__ == "__main__":
     run, kind = globals()[sys.argv[1]], sys.argv[2]
-    place = Place()
+    place = Place(served=kind == "Served")
     say(run.__name__, kind, place.root, "-", run.__doc__)
     system = Thread(place, "{ Direction System }", "Haiku")
     if kind == "Hermes":
         place.hermes()
-    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna", "OpenCode": "Terra", "Hermes": "Sol"}[kind])
+    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna", "Served": "Luna", "OpenCode": "Terra", "Hermes": "Sol"}[kind])
     try:
         run(place, system, code)
     except Exception:

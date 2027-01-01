@@ -1,0 +1,28 @@
+    { Codex
+      []
+      [ { Member.[ threadId ] «» Session } ]
+      [ { Flag.resume «» Session } { Member.[ model ] «» ModelName } { Member.[ config model_reasoning_effort ] «» EffortLevel } { Member.[ config model_instructions_file ] «» SystemPromptFile } ]
+      [
+        Environment.{ CODEX_HOME PLACE/codex }
+        Arguments.[ --remote unix://PLACE/codex.sock -c disable_paste_burst=true -c «tui.terminal_title=["activity","thread-id"]» ]
+        Parameters.«{"approvalPolicy":"never","sandbox":"danger-full-access","config":{"bypass_hook_trust":true,"thread_unload_delay_secs":86400,"features.apps":false}}»
+        Json.{ Member.[ config ] hooks Hooks.[
+          { UserPromptSubmit None Prompted.{ [] [] } }
+          { Stop None Stopped }
+          { SessionStart Some.resume Reopened.«Your harness had ended, and is open again on this same conversation: what it had running in the background is gone.» } ] }
+        Json.{ Member.[ config ] mcp_servers Server.«{"omit_tools_from":["deferred"]}» } ]
+      [
+        { NoAgentsMd [ Json.{ Member.[ config ] project_doc_max_bytes JsonText.0 } ] }
+        { NoSkillListing [ Json.{ Member.[ config ] skills.include_instructions JsonText.false } ] }
+        { NoCollaborationMode [ Json.{ Member.[ config ] include_collaboration_mode_instructions JsonText.false } ] }
+        { NoEnvironmentContext [ Json.{ Member.[ config ] include_environment_context JsonText.false } ] }
+        { NoPermissions [ Json.{ Member.[ config ] include_permissions_instructions JsonText.false } ] }
+        { NoDeveloperInstructions [ Json.{ Member.[ config ] developer_instructions JsonText."" } Json.{ Member.[ config ] features.multi_agent_v2.root_agent_usage_hint_text JsonText."" } Json.{ Member.[ config ] features.multi_agent_v2.multi_agent_mode_hint_text JsonText."" } ] }
+        { NoShell [ Json.{ Member.[ config ] features.shell_tool JsonText.false } Json.{ Member.[ config ] features.shell_snapshot JsonText.false } Json.{ Member.[ config ] features.multi_agent JsonText.false } Json.{ Member.[ config ] features.multi_agent_v2.disable_native_tools JsonText.true } ] } ]
+      Pane.{
+        Ahead.[ { 1 «\u001b[27u» } ]
+        [ { 200 \u0005 } { 1 «\u001b[200~ \u001b[201~\u0003» } ]
+        [ { 2 «\u001b[A» } { 1 \u007f } ]
+        None
+        []
+        Some.{ PLACE/codex.sock 30000 250 } } }

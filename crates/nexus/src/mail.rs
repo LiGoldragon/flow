@@ -138,6 +138,7 @@ impl Delivering for Flows {
             self.tended(id);
             return Err(Refusal::Unbegun);
         }
+        let is_returned = matches!(report.event, Event::Returned(_));
         let (id, runs) = {
             let mut all = self.heard();
             let heard = all.entry(flow.clone()).or_default();
@@ -159,6 +160,7 @@ impl Delivering for Flows {
                             let _ = giver.send(given);
                         }
                     }
+                    Event::Returned(given) => row.untaken(given),
                     Event::Stopped(tokens) => {
                         row.sized(flow, |model| settings.large(&tokens, model), new);
                         let these = |letter: &Delivered| heard.began.contains(letter.id());
@@ -176,7 +178,7 @@ impl Delivering for Flows {
             }
             (id, runs)
         };
-        if runs {
+        if runs && !is_returned {
             self.watch(&id, flow);
         }
         self.tended(id);

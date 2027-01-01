@@ -42,11 +42,12 @@ def fields(datom):
 
 
 class Place:
-    def __init__(self):
+    def __init__(self, served=False):
+        self.served = served  # Codex's threads are in one server, and each pane is a window on one
         root = self.root = pathlib.Path(tempfile.mkdtemp(prefix="flow.", dir="/tmp"))
         self.port = 20000 + os.getpid() % 20000
         self.model = root / "model.log"
-        self.gateway, self.windows = None, []
+        self.gateway, self.threads, self.windows = None, None, []
         for name in ["place", "curriculum/state", "flows", "work", "claude", "codex", "opencode", "hermes/plugins", "herdr/agent-detection"]:
             (root / name).mkdir(parents=True)
         outside = {name: value for name, value in os.environ.items() if not re.match("CLAUDE|FLOW_|HERDR|HERMES|CODEX|OPENCODE|XDG_|VISUAL", name)}
@@ -74,7 +75,10 @@ class Place:
 
     def here(self, name):
         """A declaration of the runs, as it is for this place."""
-        text = (HERE / name).read_text().replace("PLACE", str(self.root))
+        text = (HERE / name).read_text()
+        if self.served and name == "programs.datom":
+            text = re.sub(r"    \{ Codex\n.*?(?=    \{ OpenCode\n)", lambda _: (HERE / "served.datom").read_text(), text, flags=re.S)
+        text = text.replace("PLACE", str(self.root))
         return text.replace(":PORT", f":{self.port}").replace("RUNS", str(HERE))
 
     def serve(self, command, **where):
@@ -155,6 +159,18 @@ trust_level = "trusted"
     def herdr(self):
         self.terminals = self.serve(["herdr", "--session", "t", "server"])
         self.until((self.root / "herdr/sessions/t/herdr.sock").exists)
+        if self.served:
+            self.codex()
+
+    def codex(self):
+        """Its server, anew where there is one: as a unit has it, which knows no flow."""
+        if self.threads:
+            self.threads.kill()
+            self.threads.wait()
+        (self.root / "codex.sock").unlink(missing_ok=True)
+        self.environment["CODEX_HOME"] = str(self.root / "codex")
+        self.threads = self.serve(["codex", "app-server", "--listen", f"unix://{self.root}/codex.sock"])
+        self.until((self.root / "codex.sock").exists, 30, "the server")
 
     def hermes(self, prompts="flows"):
         """Its gateway, which all its threads are in, until it is there: anew,
@@ -189,7 +205,7 @@ trust_level = "trusted"
 
     def boot(self):
         """All of it ends at once, and starts again."""
-        for served in [*self.pair, self.terminals, *filter(None, [self.gateway])]:
+        for served in [*self.pair, self.terminals, *filter(None, [self.gateway, self.threads])]:
             served.kill()
             served.wait()
         for process in self.agents():

@@ -11,25 +11,26 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use nexus::Unobserved;
-use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
-use rustix::io::{ioctl_fionread, retry_on_intr};
-use rustix::net::sockopt::socket_peercred;
-use rustix::process::{PidfdFlags, pidfd_open};
+use rustix::io::ioctl_fionread;
+use rustix::process::Pid;
 use rustix::termios::{
     LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
 };
 use serde_json::{Value, from_str, json};
-use signal_flow::{FlowId, PaneId, Refusal};
+use signal_flow::{FlowId, PaneId, Refusal, SessionId};
 use translator::Worded;
 
 use crate::emit::Harnessing;
 use crate::harness::Starting;
-use crate::link::{FLOW_ID, Linking};
+use crate::life::{Life, Living};
+use crate::line::{self, Attaching};
+use crate::link::{FLOW_ID, Linking, Place};
+use crate::served::{Threading, Threads};
 use crate::session::Beginning;
 use crate::tuning::{
-    Herdr, Holding, HookProgram, Interrupting, Keys, Menu, Pane_Data, Pasted, Repeated_Data, Sign,
-    Stay, Tuning,
+    Herdr, Holding, HookProgram, Interrupting, Keys, Menu, Pane_Data, Pasted, Repeated_Data,
+    Served, Sign, Stay, Tuning,
 };
 use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still};
 
@@ -51,6 +52,9 @@ const GONE: &str = "agent_not_running";
 /// A paste, as a terminal sends it, and Enter.
 const PASTE: [&str; 2] = ["\u{1b}[200~", "\u{1b}[201~\r"];
 
+/// The letters of a thread's identifier that the title of a window on it shows.
+const TITLED: usize = 29;
+
 /// A harness reached in its pane, by these keys.
 pub struct Paned<'tuning> {
     pub tuning: &'tuning Tuning,
@@ -60,48 +64,79 @@ pub struct Paned<'tuning> {
 impl Harnessing for Paned<'_> {
     /// The pane's shell shows its prompt before the harness is started: a line
     /// typed before that is cut at 4,095 characters.
+    ///
+    /// Where a server holds its thread, that is opened there before, and the pane is a
+    /// window on it. The line to the server is there until the window is: a thread that
+    /// nobody has open is opened anew by who comes next, without what it was opened with.
     fn open(&self, open: &Open) -> Result<Opened, Refusal> {
         let tuning = self.tuning;
         let herdr = &tuning.herdr;
-        let (session, nowhere) = (&open.session_id, PaneId(String::new()));
-        let (flow, said) = match &open.current_option {
+        let current = open.current_option.as_ref();
+        let (flow, said) = match current {
             Some(current) => (current.flow_id.clone(), &current.pane_id),
-            None => (session.flow(), &nowhere),
+            None => (open.session_id.flow(), &PaneId(String::new())),
         };
-        let start = open.start(tuning, &flow, session)?;
+        let mut session = open.session_id.clone();
+        let mut start = open.start(tuning, &flow, &session)?;
+        let served = self.keys.served_option.as_ref();
+        let mut threads = served.map(Attaching::attached).transpose()?;
         let label = open.address.word();
-        self.shut(&flow, said, &label)?;
-        tuning
-            .directory
-            .keep(&flow, &open.system_text)
-            .map_err(|error| Refusal::Unmade(error.to_string()))?;
-        let workspace = json!({
-            "cwd": open.root_option.as_ref().unwrap_or(&tuning.root).0,
-            "label": label,
-            "env": start.variables,
-        });
+        let is_shut = self.shut(&flow, said, &session, &label)?;
+        let unmade = |error: io::Error| Refusal::Unmade(error.to_string());
+        let directory = &tuning.directory;
+        directory.keep(&flow, &open.system_text).map_err(unmade)?;
+        let root = &open.root_option.as_ref().unwrap_or(&tuning.root).0;
+        if let Some(threads) = &mut threads {
+            if current.is_some() {
+                threads.stop(&session)?;
+                if is_shut {
+                    threads.unload(&session)?;
+                }
+            }
+            start.request["cwd"] = json!(root);
+            session = threads.open(start.request, &label)?;
+            start = open.start(tuning, &flow, &session)?;
+        }
+        let workspace = json!({ "cwd": root, "label": label, "env": start.variables });
         let agent = json!({
             "name": flow.agent(),
             "kind": open.target.word().to_lowercase(),
             "args": start.arguments,
         });
         let pane_id = herdr.pane(workspace)?;
-        let placed = tuning.directory.place(&flow, &pane_id, &label);
+        let place = Place {
+            pane: pane_id.clone(),
+            label,
+            life: threads
+                .as_ref()
+                .map_or_else(String::new, |threads| threads.life.clone()),
+        };
+        let placed = directory.place(&flow, &place);
         placed
-            .map_err(|error| Refusal::Unmade(error.to_string()))
+            .map_err(unmade)
             .and_then(|()| Ok(herdr.start(&pane_id, agent)?))
+            .and_then(|()| match served {
+                Some(served) => Ok(herdr.titled(&pane_id, &session, served)?),
+                None => Ok(()),
+            })
             .inspect_err(|_| {
                 let _ = herdr.close(&pane_id);
             })?;
         Ok(Opened {
             flow_id: flow,
-            session_id: session.clone(),
+            session_id: session,
             pane_id,
         })
     }
 
     fn prompt(&self, prompt: &Prompt, text: String) -> Result<Put, Refusal> {
         let (herdr, seat) = (&self.tuning.herdr, &prompt.seat);
+        if let Some(served) = &self.keys.served_option {
+            let life = served.attached()?.life;
+            if !self.is_seated(seat, &life)? {
+                return Ok(Put::Gone);
+            }
+        }
         let (flow, pane) = (&seat.flow_id, self.pane(&seat.flow_id, &seat.pane_id));
         let free = herdr.free(flow);
         let menu = free.as_ref().is_err_and(|said| said.is(BLOCKED));
@@ -146,13 +181,34 @@ impl Harnessing for Paned<'_> {
     /// of a turn some moments before that of a harness which was killed, and
     /// the beginning of one some moments after it. Of his editor it sees
     /// nothing, and of a turn no more while that is open, nor for a moment
-    /// after.
+    /// after. Of a thread that a server holds, that says it itself, whatever the window
+    /// shows, for as long as that is there.
     fn rest(&self, seat: &Seat) -> Result<Still, Refusal> {
         let (herdr, flow) = (&self.tuning.herdr, &seat.flow_id);
         let still = herdr.stillness.0;
         // A terminal that a translator which ended had kept is let go by this,
         // also where the turn goes on.
         let _ = herdr.free(flow);
+        if let Some(served) = &self.keys.served_option {
+            let mut threads = served.attached()?;
+            let stillness = Duration::from_millis(still.unsigned_abs());
+            if !self.is_of(flow, &threads.life) {
+                return Ok(Still::Cut);
+            }
+            let still = match herdr.life(&self.pane(flow, &seat.pane_id), flow)? {
+                Some(window) => threads.rests(&seat.session_id, stillness, &window),
+                None => Ok(Still::Gone),
+            };
+            // Its turn ends with its window, as that of every other harness does.
+            let still = still.and_then(|still| match still {
+                Still::Gone => threads.stop(&seat.session_id).map(|()| still),
+                still => Ok(still),
+            });
+            return match still {
+                Err(line::Said::Lost(_)) => Ok(Still::Gone),
+                still => Ok(still?),
+            };
+        }
         loop {
             let idle = json!({ "target": flow.agent(), "until": ["idle", "done"] });
             let stirs = json!({
@@ -181,11 +237,19 @@ impl Harnessing for Paned<'_> {
 
     fn close(&self, close: &Close) -> Result<(), Refusal> {
         let seat = &close.seat;
-        let kept = self.tuning.directory.pane(&seat.flow_id);
-        let label = kept.map_or_else(String::new, |(_, label)| label);
-        self.shut(&seat.flow_id, &seat.pane_id, &label)?;
+        let kept = self.tuning.directory.placed(&seat.flow_id);
+        let label = kept.map_or_else(String::new, |place| place.label);
+        let is_shut = self.shut(&seat.flow_id, &seat.pane_id, &seat.session_id, &label)?;
         if close.ending == Ending::Held {
             return Ok(());
+        }
+        if let Some(served) = &self.keys.served_option
+            && let Ok(mut threads) = served.attach()
+        {
+            threads.stop(&seat.session_id)?;
+            if is_shut {
+                threads.unload(&seat.session_id)?;
+            }
         }
         let mut words = self.keys.over.0.iter().map(|word| &word.0);
         if let Some(program) = words.next() {
@@ -200,6 +264,17 @@ impl Harnessing for Paned<'_> {
 
     fn find(&self, seats: &[&Seat]) -> Result<Vec<FlowId>, Refusal> {
         let mut found = Vec::new();
+        if let Some(served) = &self.keys.served_option {
+            let Ok(Threads { life, .. }) = served.attach() else {
+                return Ok(found);
+            };
+            for seat in seats {
+                if self.is_seated(seat, &life)? {
+                    found.push(seat.flow_id.clone());
+                }
+            }
+            return Ok(found);
+        }
         for seat in seats {
             match self.tuning.herdr.free(&seat.flow_id) {
                 Err(Said::Unobserved(Unobserved::Unsubmitted)) => {}
@@ -209,30 +284,6 @@ impl Harnessing for Paned<'_> {
             }
         }
         Ok(found)
-    }
-}
-
-/// The process of a Herdr, for as long as that is there.
-pub struct Life(OwnedFd);
-
-pub trait Living: Sized {
-    /// That of the Herdr on this socket, where there is one.
-    fn of(herdr: &Herdr) -> io::Result<Self>;
-
-    /// Waits for its end.
-    fn ends(&self) -> io::Result<()>;
-}
-
-impl Living for Life {
-    fn of(herdr: &Herdr) -> io::Result<Self> {
-        let stream = UnixStream::connect(&herdr.socket_path.0)?;
-        let process = socket_peercred(&stream)?.pid;
-        Ok(Self(pidfd_open(process, PidfdFlags::empty())?))
-    }
-
-    fn ends(&self) -> io::Result<()> {
-        let mut ended = [PollFd::new(&self.0, PollFlags::IN)];
-        Ok(retry_on_intr(|| poll(&mut ended, None)).map(drop)?)
     }
 }
 
@@ -1177,29 +1228,66 @@ trait Shutting {
     /// Closes the pane of this flow, if any, and what Herdr brought back in its
     /// place: a shell alone, of nobody's. Takes away what it had. What the living has
     /// beside it is his. The name of a pane is not enough: a Herdr that was killed may
-    /// have given it once more.
-    fn shut(&self, flow: &FlowId, said: &PaneId, label: &str) -> Result<(), Refusal>;
+    /// have given it once more. A window that is on another thread than this is his,
+    /// too: that is left, and false is said.
+    fn shut(
+        &self,
+        flow: &FlowId,
+        said: &PaneId,
+        session: &SessionId,
+        label: &str,
+    ) -> Result<bool, Refusal>;
+
+    /// Whether a flow's thread was opened in this life of its server.
+    fn is_of(&self, flow: &FlowId, life: &str) -> bool;
+
+    /// Whether the window of a flow is there, on its thread, in this life of the server.
+    fn is_seated(&self, seat: &Seat, life: &str) -> Result<bool, Said>;
 }
 
 impl Shutting for Paned<'_> {
     fn pane(&self, flow: &FlowId, said: &PaneId) -> PaneId {
-        let kept = self.tuning.directory.pane(flow);
-        kept.map_or_else(|| said.clone(), |(pane, _)| pane)
+        let kept = self.tuning.directory.placed(flow);
+        kept.map_or_else(|| said.clone(), |place| place.pane)
     }
 
-    fn shut(&self, flow: &FlowId, said: &PaneId, label: &str) -> Result<(), Refusal> {
+    fn shut(
+        &self,
+        flow: &FlowId,
+        said: &PaneId,
+        session: &SessionId,
+        label: &str,
+    ) -> Result<bool, Refusal> {
         let (herdr, own) = (&self.tuning.herdr, self.pane(flow, said));
+        let kept = self.tuning.directory.placed(flow);
+        let is_window = kept.is_some_and(|place| !place.life.is_empty());
         for pane in herdr.labelled(label)? {
             let is_shell = || herdr.reads(&pane.0).is_err_and(|said| said.gone());
             if herdr.whose(&pane)?.is_none() && is_shell() {
                 herdr.close(&pane)?;
             }
         }
+        let mut is_his = false;
         if herdr.whose(&own)?.is_some_and(|whose| whose == *flow) {
-            herdr.close(&own)?;
+            is_his = is_window && herdr.is_on(&own, session)? == Some(false);
+            match is_his {
+                true => herdr.unname(&own)?,
+                false => herdr.close(&own)?,
+            }
         }
         self.tuning.directory.clear(flow);
-        Ok(())
+        Ok(!is_his)
+    }
+
+    fn is_of(&self, flow: &FlowId, life: &str) -> bool {
+        let kept = self.tuning.directory.placed(flow);
+        kept.is_some_and(|place| place.life == life)
+    }
+
+    fn is_seated(&self, seat: &Seat, life: &str) -> Result<bool, Said> {
+        let pane = self.pane(&seat.flow_id, &seat.pane_id);
+        let is_on = || self.tuning.herdr.is_on(&pane, &seat.session_id);
+        Ok(self.is_of(&seat.flow_id, life) && is_on()? == Some(true))
     }
 }
 
@@ -1307,6 +1395,19 @@ trait Calling {
     /// Starts this agent in that pane, and waits until it is up.
     fn start(&self, pane: &PaneId, agent: Value) -> Result<(), Said>;
 
+    /// Waits until the window of this pane is on this thread.
+    fn titled(&self, pane: &PaneId, session: &SessionId, served: &Served) -> Result<(), Said>;
+
+    /// Whether the window of this pane is on this thread, where a harness is there: its
+    /// title begins with its state, and then has what begins the thread's identifier.
+    fn is_on(&self, pane: &PaneId, session: &SessionId) -> Result<Option<bool>, Said>;
+
+    /// The harness of this pane, where it is there, and the pane is this flow's.
+    fn life(&self, pane: &PaneId, flow: &FlowId) -> Result<Option<Life>, Said>;
+
+    /// Takes the name from a harness: it is no flow's.
+    fn unname(&self, pane: &PaneId) -> Result<(), Said>;
+
     /// Types this in a pane, as one write: nothing else comes between.
     fn write(&self, pane: &PaneId, text: &str) -> Result<(), Said>;
 
@@ -1395,6 +1496,45 @@ impl Calling for Herdr {
             .and_then(|_| self.waited("agent.start", agent, wait))
             .and_then(|_| self.waited("agent.wait", up, wait))
             .map(drop)
+    }
+
+    fn titled(&self, pane: &PaneId, session: &SessionId, served: &Served) -> Result<(), Said> {
+        let pause = Duration::from_millis(served.pause.0.unsigned_abs());
+        let end = Instant::now() + Duration::from_millis(self.start_timeout.0.unsigned_abs());
+        while self.is_on(pane, session)? != Some(true) {
+            if Instant::now() > end {
+                return Err(GONE.said("the harness shows another thread"));
+            }
+            sleep(pause);
+        }
+        Ok(())
+    }
+
+    fn is_on(&self, pane: &PaneId, session: &SessionId) -> Result<Option<bool>, Said> {
+        let there = match self.call("agent.get", json!({ "target": pane.0 })) {
+            Err(said) if said.gone() => return Ok(None),
+            there => there?,
+        };
+        let title = there["agent"]["terminal_title"].as_str();
+        let begins: String = session.0.chars().take(TITLED).collect();
+        Ok(Some(title.is_some_and(|title| title.contains(&begins))))
+    }
+
+    fn life(&self, pane: &PaneId, flow: &FlowId) -> Result<Option<Life>, Said> {
+        if self.whose(pane)?.is_none_or(|whose| whose != *flow) {
+            return Ok(None);
+        }
+        let there = self.call("pane.process_info", json!({ "pane_id": pane.0 }))?;
+        let there = &there["process_info"];
+        let harness = &there["foreground_process_group_id"];
+        let harness = Some(harness).filter(|harness| **harness != there["shell_pid"]);
+        let harness = harness.and_then(|harness| Pid::from_raw(harness.as_i64()?.try_into().ok()?));
+        Ok(harness.and_then(|harness| Life::of_process(harness).ok()))
+    }
+
+    fn unname(&self, pane: &PaneId) -> Result<(), Said> {
+        let unnamed = json!({ "target": pane.0 });
+        self.call("agent.rename", unnamed).map(drop)
     }
 
     fn write(&self, pane: &PaneId, text: &str) -> Result<(), Said> {

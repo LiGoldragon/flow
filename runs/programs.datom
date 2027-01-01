@@ -92,7 +92,8 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         [ sh -c «for told in PLACE/claude/projects/*/"$0".jsonl; do
           mark=${told%.jsonl}/archived.json
           if [ -f "$told" ]; then mkdir -p "${mark%/*}" && printf '{"archived":true,"at":"%s","by":"flow"}' "$(date -u +%FT%TZ)" > "$mark"; fi
-        done» ] } }
+        done» ]
+        None } }
     { Codex
       []
       [ { Flag.resume «» Session } ]
@@ -119,7 +120,8 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         [ { 200 \u0005 } { 1 «\u001b[200~ \u001b[201~\u0003» } ]
         [ { 2 «\u001b[A» } { 1 \u007f } ]
         None
-        [] } }
+        []
+        None } }
     { OpenCode
       [ { Variable.FLOW_SESSION ses_ Session } ]
       [ { Variable.FLOW_SESSION «» Session } ]
@@ -148,7 +150,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoWebTools [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"}]» } ] }
         { NoSkillTool [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"skill","resource":"*","effect":"deny"}]» } ] }
         { NoShell [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"shell","resource":"*","effect":"deny"}]» } ] } ]
-      Pane.{ Within.[ { 1 «\u001b[19~» } ] [ { 1 «\u001b[18~» } ] [] None [] } }
+      Pane.{ Within.[ { 1 «\u001b[19~» } ] [ { 1 «\u001b[18~» } ] [] None [] None } }
     { Hermes
       []
       []

@@ -126,23 +126,33 @@ Library
   ; Where a flow is over, and its pane closed, the program that is run then, if
   ; any, has one word more: the session.
   ;
+  ; A harness in panes can have one server that holds all its threads: Served. That is
+  ; not started here. Each thread is opened there by a request, whose members are told
+  ; as those of a launch are, and by Parameters; then its pane is a window on it, on
+  ; which a message is given as in any other. What the server runs for a thread, its
+  ; hooks and the tool, is told there which flow it is for. A window on which he has
+  ; opened another thread is his: the flow gets another.
+  ;
   ; By a gateway of its own, it is by a program that attaches to that one, the
   ; milliseconds a call to it may take, and those until one that is not there is
   ; tried again. Then there is no pane, and of all that is said of a launch only
   ; Parameters are told: members of the request that creates its session, as a
   ; JSON object.
   ;
-  ; A harness is told a thing by a flag, or by a variable of its pane. A Word is
-  ; that, then a prefix and the value as one text. Left out are an effort that
-  ; is the harness's own, and a system prompt with nothing in it: the flow has
-  ; the harness's own then. ToolText is what the tool's program is given. Lists
-  ; of one flag are given it once, with their values together, and so are Json
-  ; properties of one flag or variable, as one object, where a property that is
-  ; a list, or an object, has what each that is declared of it holds. A Toml property is
-  ; given its flag alone, as name=value.
+  ; A harness is told a thing by a flag, by a variable of its pane, or by a Member of
+  ; the request that opens its thread: names, each within the one before it. A Word is
+  ; that, then a prefix and the value as one text. Left out are an effort that is the
+  ; harness's own, and a system prompt with nothing in it: the flow has the harness's
+  ; own then. ToolText is what the tool's program is given. Lists of one flag are given
+  ; it once, with their values together, and so are Json properties of one flag or
+  ; variable, as one object, where a property that is a list, or an object, has what
+  ; each that is declared of it holds. A Toml property is given its flag alone, as
+  ; name=value.
   FlagName.String
   VariableName.String
-  Carrier.[ Flag.FlagName Variable.VariableName ]
+  PropertyName.String
+  Member.⟦ PropertyName ⟧
+  Carrier.[ Flag.FlagName Variable.VariableName Member ]
   Prefix.String
   Value.[ Title SystemPromptFile Session ModelName EffortLevel ToolText ]
   Word.{ Carrier Prefix Value }
@@ -150,7 +160,6 @@ Library
   VariableValue.String
   ; What a property holds: a value, as its JSON; the hooks; or the tool's
   ; server, with what else this harness is told of it, as JSON.
-  PropertyName.String
   JsonText.String
   Held.[ JsonText Hooks.⟦ Hook ⟧ Server.JsonText ]
   Effect.[
@@ -208,9 +217,10 @@ Library
   Stays.⟦ Stay ⟧
   Holding.{ Look Times Most Longest Sign Empty Edge Stays Clear Restore Gather Ended Torn Menu Lettered Pasted }
   Over.⟦ Argument ⟧
+  Served.{ SocketPath CallTimeout Pause }
   Attach.⟦ Argument ⟧
   Way.[
-    Pane.{ Interrupting Before After Option< Holding > Over }
+    Pane.{ Interrupting Before After Option< Holding > Over Option< Served > }
     Gateway.{ Attach CallTimeout Pause } ]
   Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Way }
 

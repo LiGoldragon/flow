@@ -1,4 +1,4 @@
-# Flow 1.17.13 — made again
+# Flow 1.18.0 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -16,8 +16,11 @@ made them, and each is given its handover once, by StartWith.
 From 1.17.9 or later nothing of that is needed: `permaflows.matrix` and `settings.signal`
 stay, all of the one is stopped and all of the other started, and each thread is opened
 again in its own session, with the turn that was cut. `programs.signal` is of another
-form from 1.17.12: with the `Pane` of Claude taken over, as below, it is taken away, and
-`flow-compile` makes it anew between the two.
+form from 1.17.12, and once more from 1.18.0: with the `Pane` of Claude taken over, as
+below, and one word more, `None`, at the end of each `Pane`, it is made anew, and put in
+the place between the two. `flow-compile` makes both files or neither, and writes over
+nothing: so it is run with both datoms in a directory of its own, and `programs.signal` is
+taken from there.
 
 Both programs run in one directory, their place, and take no argument:
 
@@ -39,17 +42,18 @@ otherwise each heap of the C library, eight for each processor, comes to hold
 copies of all rows, and 21 MB held took 1.3 GB. The two, and every Nexus that calls this one, are of one
 release: the digests of both signals are others with each.
 
-Of the tuning, what `runs/programs.datom` says of the tool is to be taken over.
-What was the hook's name in it, `flow-hook`, is `{ flow-hook 20 250 }`: how often
-it tries again where the pair is away, and the milliseconds between; a hook that
-found nobody was lost before. A pane has the PATH that its Herdr was started
-with: where that runs on from the release before, the hook is named here by its
-whole path. The same two numbers stand in the hooks of
-Hermes's `config.yaml`. Claude cuts the tool's text at 4096 characters unless
-its harness has `Environment.{ CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH 8192 }`.
-All else that 1.15.0 had is as it was. From 1.14.1 the Curriculum that is asked
-is 0.8.12 (`4ae2b38`), or a later one on the contract of signal-curriculum-nexus
-0.23.3 (`e664b78`).
+Of the tuning, what `runs/programs.datom` says of the tool is to be taken over. What was
+the hook's name in it, `flow-hook`, is `{ flow-hook 20 250 }`: how often it tries again
+where the pair is away, and the milliseconds between; a hook that found nobody was lost
+before. A pane has the PATH that its Herdr was started with, and no more: so has all that
+a thread runs in it. Where Herdr is a unit, its PATH names what the threads are to have,
+as `git`, `ssh`, `rg` and `nix`, beside the programs of Flow; or else each harness has
+`Environment.{ PATH … }` in the tuning. Where a Herdr runs on from the release before, the
+hook is named here by its whole path. The same two numbers stand in the hooks of Hermes's
+`config.yaml`. Claude cuts the tool's text at 4096 characters unless its harness has
+`Environment.{ CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH 8192 }`. All else that 1.15.0 had is
+as it was. From 1.14.1 the Curriculum that is asked is 0.8.12 (`4ae2b38`), or a later one
+on the contract of signal-curriculum-nexus 0.23.3 (`e664b78`).
 
 From 1.10.4 a word, and a Json property, says by what the harness is told it, a
 flag or a variable of its pane: what was `{ --model «» ModelName }` is
@@ -290,6 +294,12 @@ What is otherwise than before, to who uses it:
 - From 1.17.13 a thread that is there is let be where Herdr ended twice, some seconds
   apart, and gave it a pane of the same name both times: it was opened once more then, and
   its turn given again. Seen once.
+- From 1.18.0 a line that he enters while the Nexus or its translator is away is not lost
+  where its harness ends before they are back. The hook found nobody to tell, and ended
+  with its harness: in Claude each such line was gone, in Codex some. Now it leaves what it
+  has to tell in the directory of the flows, as `f58186.1798786201000000000.left`, and the
+  translator tells it before it waits for that flow, opens it again or closes it. What
+  had waited in OpenCode is told so too, before it is taken out of there.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,
@@ -323,6 +333,42 @@ his line, and they are given once more: seen three times in some 13,000
 Interrupts. A long paste that he adds to such a line is without its content too.
 Where he pressed Escape himself it is his, to send again or to clear; the next
 flow is told of it all the same.
+
+# Codex, in one server
+
+`runs/programs.datom` has each thread of Codex in its pane alone, as before. From 1.18.0
+all of them can be in one server, and each pane is a window on one: `runs/served.datom`
+is the whole declaration of Codex then, in place of the other. Its last word, `Served`,
+has the socket of the server, the milliseconds a call to it may take, and those until one
+that is not there is tried again. It is not to be laid before he says so.
+
+The server runs by itself, as Herdr does: `codex app-server --listen unix:///its/socket`,
+of the same Codex as the windows, with the `CODEX_HOME` that the declaration names.
+No `FLOW_` variable is in its environment, and no hook and no tool of Flow's is in its
+`config.toml`: each thread is told its own as it is opened. `flow-hook` and `flow-mcp` are
+in its PATH, which a login shell has to leave as it is.
+
+- Flow opens the thread there, and gives it its model, its prompt, its hooks and its tool,
+  which no window can; then it opens the window, and waits until the window's title shows
+  that thread. So the session that Read shows is the server's own, and begins with no
+  FlowId. Nothing else is to set `tui.terminal_title`.
+- A message is typed in the window, as in every other pane, with his line kept. Before
+  that Flow sees to it that the window is there, on that thread, in the same life of the
+  server. Otherwise the thread is opened again in a new window.
+- He types `/new`, `/clear` or `/fork`, or opens another thread: that window is his then,
+  with what he opened in it, of which Flow hears nothing. The next message has the flow in
+  a new window, and his stands as it was, his half line too. Where he goes back to the
+  flow's thread in it before that, all is as it was.
+- The server ends: each of its threads is opened again in it, in its own session, as soon
+  as it is there, and the turn that was cut is given again. What is sent meanwhile is
+  given then. So is it where the server and Herdr end together.
+- A window ends: the turn in it does too, as in every other pane, and is given again.
+- A flow ends: its turn is stopped, its window closed, and the server lets go of the
+  thread, and of the tool and the commands it ran. Where he has it open in a window of
+  his, or went to another thread from it in the midst of a turn, it stays there, idle,
+  until that window is closed, and Flow waits for it as long as a call may take.
+- A thread that Codex had in its pane alone is opened in the server the same way, on its
+  own conversation, as the declaration is changed and the two are started anew.
 
 # Hermes
 
@@ -378,5 +424,5 @@ the one of all its threads.
 runs it with them, the model alone being played: a day of messages up to the
 next flow; turns that end by Escape, a fault of the model, a kill and a boot;
 an open menu and his own editor; what he types at a refresh; and a storm of
-messages with refreshes in it. All twenty, five for each harness, take under
-five minutes.
+messages with refreshes in it. All twenty-five, five for each harness, and five for a
+Codex in one server, take under five minutes.

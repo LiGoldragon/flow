@@ -1,6 +1,8 @@
 //! What a harness tells its hook, as what it is to the Nexus. The names here
 //! are the harness's own.
 
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
 use flow_emission::tuning::{Beginning, Prompted_Data, Told};
 use flow_emission::{Drawing, Reading};
 use serde_json::Value;
@@ -21,7 +23,13 @@ impl Reporting for Value {
                 // Hermes tells it among what else it has to tell.
                 let prompt = self["prompt"].as_str();
                 let prompt = prompt.or_else(|| self["extra"]["user_message"].as_str());
-                Event::Prompted(harness.given(prompt.unwrap_or_default()))
+                let id = self["inbox_id"].as_str().map_or_else(Id::drawn, Id::of);
+                let given = harness.given(prompt.unwrap_or_default(), RequestId(id));
+                // OpenCode takes out what had waited in it, as it is opened again.
+                match self["is_taken_out"] == true {
+                    true => Event::Returned(given),
+                    false => Event::Prompted(given),
+                }
             }
             // Hermes tells it so also where its gateway was stopped, or a request
             // failed: that turn may be cut, and not over. Which it is, the gateway says.
@@ -49,12 +57,12 @@ impl Reporting for Value {
 trait Judging {
     /// What a prompt gives, without the lines the harness puts around what is
     /// pasted: nothing where it is the harness's own, what is delivered in one of
-    /// the Nexus's, or else what the living typed.
-    fn given(&self, prompt: &str) -> Vec<Delivered>;
+    /// the Nexus's, or else what the living typed, by this id.
+    fn given(&self, prompt: &str, id: RequestId) -> Vec<Delivered>;
 }
 
 impl Judging for Prompted_Data {
-    fn given(&self, prompt: &str) -> Vec<Delivered> {
+    fn given(&self, prompt: &str, id: RequestId) -> Vec<Delivered> {
         let begins = |text: &str, beginnings: &[Beginning]| {
             let mut beginnings = beginnings.iter();
             beginnings.any(|beginning| text.starts_with(&beginning.0))
@@ -66,10 +74,23 @@ impl Judging for Prompted_Data {
         }
         Vec::shown(&typed).unwrap_or_else(|| {
             vec![Delivered::Typed(Typed_Data {
-                request_id: RequestId(Id::drawn()),
+                request_id: id,
                 verbatim: Verbatim(typed),
             })]
         })
+    }
+}
+
+/// An id for what its harness names.
+trait Naming {
+    /// That of this name, the same each time.
+    fn of(name: &str) -> Self;
+}
+
+impl Naming for Id {
+    fn of(name: &str) -> Self {
+        let hash = BuildHasherDefault::<DefaultHasher>::new().hash_one(name);
+        Self((hash % u64::from(Self::COUNT)) as u32)
     }
 }
 

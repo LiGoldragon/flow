@@ -224,9 +224,10 @@ Signal
   ; What a flow's harness reports of it: that it has a prompt, and what that
   ; gives, which is nothing where it is the harness's own; and that it stops, with
   ; its size. What the living typed has its id from there: so it is known where it
-  ; is told again.
+  ; is told again. Returned is what had waited in the harness, and is there no more:
+  ; no model was given it.
   Tokens.Integer
-  Event.[ Prompted.⟦ Delivered ⟧ Stopped.Tokens ]
+  Event.[ Prompted.⟦ Delivered ⟧ Returned.⟦ Delivered ⟧ Stopped.Tokens ]
 
   ; Untuned is a translator that was told nothing of Herdr. Unmade is what a
   ; flow's harness is started with, where it could not be written. Unbegun is a

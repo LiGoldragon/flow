@@ -57,6 +57,7 @@ impl Launching for Flows {
         let (opened, _) = self.open(row, &self.record(flow)?, &flow.session_id, Some(flow))?;
         let flow = opened.flow_id.clone();
         self.alter(&row.permaflow_id, |row| row.again(opened))?;
+        self.heard().entry(flow.clone()).or_default().opened += 1;
         Ok(flow)
     }
 

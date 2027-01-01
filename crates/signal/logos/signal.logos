@@ -216,7 +216,8 @@ Signal
     PreviousFlows
     Waiting
     Pending }
-  ; Awake is one whose flow runs, and whose harness is there as this is asked.
+  ; Awake is one whose flow runs, and whose harness is there as this is asked. One
+  ; whose harness does not say is not in the list.
   State.[ Awake.FlowId Asleep ]
   Listing.{ Address State }
 

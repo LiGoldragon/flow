@@ -9,6 +9,11 @@ const { FLOW_SESSION, FLOW_TITLE: title, FLOW_MODEL, FLOW_EFFORT = "" } = proces
 const open = async ({ session }, sessionID) => {
   const isThere = await session.get({ sessionID }).catch(() => undefined)
   if (isThere) {
+    // What had waited there as it ended is given by Flow once more: it would be
+    // begun on with the next that comes.
+    for (const { id, type } of await session.inbox.list({ sessionID })) {
+      if (type === "user") await session.inbox.cancel({ sessionID, inboxID: id })
+    }
     const text = await tell("reopened", { session_id: sessionID })
     return session.synthetic({ sessionID, text, resume: false })
   }

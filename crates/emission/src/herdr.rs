@@ -448,6 +448,9 @@ impl Told for Paned<'_> {
         }
         let is_aside = holding.is_aside(herdr, pane, terminal);
         self.give(pane, holding, terminal, &[&cover.0.typed()], Since::With)?;
+        // Until the harness has read these, they would be taken for a paste of his that
+        // is too long for the terminal.
+        holding.sees(herdr, pane, terminal)?;
         is_aside
     }
 

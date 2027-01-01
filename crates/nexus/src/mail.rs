@@ -5,9 +5,10 @@
 //! whenever: it is tended when something is sent to it, when its harness
 //! tells something, and when it comes to rest. Nothing looks again by itself.
 
+use std::collections::HashMap;
 use std::mem::{replace, take};
 use std::sync::mpsc::channel;
-use std::thread::{sleep, spawn};
+use std::thread::{scope, sleep, spawn};
 use std::time::{Duration, Instant};
 
 use flow_emission::{
@@ -209,6 +210,10 @@ pub trait Tending {
         flows: impl IntoIterator<Item = &'a Current>,
     ) -> Result<Vec<FlowId>, Refusal>;
 
+    /// Whether each of these is there, but for those whose harness does not say: each
+    /// harness is asked by itself, all at once.
+    fn seen<'a>(&self, flows: impl IntoIterator<Item = &'a Current>) -> HashMap<FlowId, bool>;
+
     /// Whether this flow's harness is another than it was opened in, and it is not
     /// opened there yet.
     fn is_unopened(&self, flow: &FlowId) -> bool;
@@ -350,6 +355,27 @@ impl Tending for Flows {
         }
     }
 
+    fn seen<'a>(&self, flows: impl IntoIterator<Item = &'a Current>) -> HashMap<FlowId, bool> {
+        let mut by_harness: HashMap<Target, Vec<&Current>> = HashMap::new();
+        for flow in flows {
+            if let Ok(record) = self.record(flow) {
+                by_harness.entry(record.target).or_default().push(flow);
+            }
+        }
+        let asks = |flows: Vec<&'a Current>| {
+            let there = self.there(flows.iter().copied()).ok()?;
+            let seen = |flow: &Current| (flow.flow_id.clone(), there.contains(&flow.flow_id));
+            Some(flows.into_iter().map(seen).collect::<Vec<_>>())
+        };
+        scope(|scope| {
+            let harnesses = by_harness.into_values();
+            let asked = harnesses.map(|flows| scope.spawn(move || asks(flows)));
+            let asked: Vec<_> = asked.collect();
+            let answers = asked.into_iter().filter_map(|asked| asked.join().ok()?);
+            answers.flatten().collect()
+        })
+    }
+
     fn is_unopened(&self, flow: &FlowId) -> bool {
         let unopened = self.heard().get(flow).is_some_and(|heard| heard.unopened);
         let current = || self.row(By::AnyFlow(flow)).ok()?.current_option;
@@ -456,11 +482,11 @@ trait Caring {
     /// fails says nothing of the flow: it is asked again.
     fn ended(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal>;
 
-    /// Opens the running flow again, whose harness is gone or whose turn was cut,
-    /// where nobody has since it was so, and it is there. What was in that turn waits
-    /// again, also where it does not open yet; and Curriculum is waited for, which may
-    /// start later.
-    fn again(&self, id: &PermaflowId, was: &Current) -> Result<(), Refusal>;
+    /// Opens the running flow again, whose harness is gone or whose turn was cut as it
+    /// had been opened so many times: where it was since, and is there, it is let be.
+    /// What was in that turn waits again, also where it does not open yet; and
+    /// Curriculum is waited for, which may start later.
+    fn again(&self, id: &PermaflowId, flow: &FlowId, opened: u64) -> Result<(), Refusal>;
 
     /// The flow runs on, and the investigator is told, or the journal where
     /// there is none.
@@ -530,7 +556,10 @@ impl Caring for Flows {
         let settings = self.settings();
         let mut failed = None;
         loop {
-            let seen = self.heard().get(flow).map(|heard| heard.prompts);
+            let seen = self
+                .heard()
+                .get(flow)
+                .map(|heard| (heard.prompts, heard.opened));
             let mut row = self.row(By::Permaflow(id))?;
             let Some(there) = row.flow(flow).cloned() else {
                 return Ok(false);
@@ -562,9 +591,9 @@ impl Caring for Flows {
             let Some(heard) = all.get_mut(flow) else {
                 return Ok(false);
             };
-            if Some(heard.prompts) != seen {
+            let Some((_, opened)) = seen.filter(|(prompts, _)| heard.prompts == *prompts) else {
                 continue;
-            }
+            };
             (heard.turning, heard.watched) = (false, false);
             let taken_up = take(&mut heard.taken_up);
             heard.unopened = match &still {
@@ -576,7 +605,7 @@ impl Caring for Flows {
                 Still::Gone if !taken_up => return Ok(false),
                 Still::Gone | Still::Cut => {
                     drop(all);
-                    let again = self.again(id, &there);
+                    let again = self.again(id, flow, opened);
                     self.heard().entry(flow.clone()).or_default().unopened = false;
                     return again.map(|()| false);
                 }
@@ -593,16 +622,17 @@ impl Caring for Flows {
         }
     }
 
-    fn again(&self, id: &PermaflowId, was: &Current) -> Result<(), Refusal> {
+    fn again(&self, id: &PermaflowId, flow: &FlowId, opened: u64) -> Result<(), Refusal> {
         let mut is_told = false;
         loop {
             let hands = self.hands(id);
             let row = self.row(By::Permaflow(id))?;
-            let same = |flow: &&Current| flow.flow_id == was.flow_id;
-            let Some(flow) = row.current_option.as_ref().filter(same) else {
+            let same = |current: &&Current| current.flow_id == *flow;
+            let Some(current) = row.current_option.as_ref().filter(same) else {
                 return Ok(());
             };
-            if flow.pane_id != was.pane_id && !self.there([flow])?.is_empty() {
+            let heard = self.heard().get(flow).map(|heard| heard.opened);
+            if heard != Some(opened) && !self.there([current])?.is_empty() {
                 return Ok(());
             }
             self.alter(id, Permaflow::cut)?;
@@ -612,7 +642,7 @@ impl Caring for Flows {
                 return opened;
             }
             if !replace(&mut is_told, true) {
-                self.note(&row, Undone::Watching(was.flow_id.clone()), opened);
+                self.note(&row, Undone::Watching(flow.clone()), opened);
             }
             self.pause();
         }

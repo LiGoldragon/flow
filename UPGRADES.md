@@ -1,4 +1,4 @@
-# Flow 1.17.12 — made again
+# Flow 1.17.13 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -277,6 +277,19 @@ What is otherwise than before, to who uses it:
   behind a turn: Claude brings it back once he sends the paste. And a line of `!` with a
   long paste, beside something set aside, was taken away whole where that Claude had never
   been given a `!`: now it makes one line of both.
+- From 1.17.13 what had waited in OpenCode as it ended, behind a turn, is with its model
+  once. It waited there still as the thread was opened again, and OpenCode began on it
+  with the next that came, and Flow gave it too. Now it is taken out of there first, his
+  own lines as well: Flow gives each.
+- From 1.17.13 MetaflowsWithIds leaves out the threads of a harness that does not answer,
+  and lists all others. Before, a Herdr that stood still had it refused whole, after its
+  CallTimeout. It still takes as long.
+- From 1.17.13 a translator that starts where there is no `programs.signal` ends at once,
+  and says so, as the Nexus does without `settings.signal`. Before, it ran on, and no
+  start of Herdr was heard in it.
+- From 1.17.13 a thread that is there is let be where Herdr ended twice, some seconds
+  apart, and gave it a pane of the same name both times: it was opened once more then, and
+  its turn given again. Seen once.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

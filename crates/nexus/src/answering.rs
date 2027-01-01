@@ -241,15 +241,16 @@ impl signal_flow::Answering for Asked {
         let running = rows
             .iter()
             .filter_map(|row| row.permaflow.current_option.as_ref());
-        let there = self.flows.there(running)?;
-        let listed = rows.into_iter().filter_map(|Row { permaflow: row, .. }| {
-            Some(Listing {
-                address: row.address_option?,
-                state: match row.current_option.map(|current| current.flow_id) {
-                    Some(flow) if there.contains(&flow) => State::Awake(flow),
-                    _ => State::Asleep,
-                },
-            })
+        let seen = self.flows.seen(running);
+        let listed = rows.iter().filter_map(|Row { permaflow: row, .. }| {
+            let flow = row.current_option.as_ref().map(|current| &current.flow_id);
+            let state = match flow.map(|flow| seen.get(flow)) {
+                Some(None) => return None,
+                Some(Some(true)) => State::Awake(flow?.clone()),
+                Some(Some(false)) | None => State::Asleep,
+            };
+            let address = row.address_option.clone()?;
+            Some(Listing { address, state })
         });
         Ok(listed.collect())
     }

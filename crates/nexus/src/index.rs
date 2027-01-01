@@ -53,6 +53,8 @@ const NO_CONFIGURATION: Configuration = Configuration {
 pub struct Heard {
     /// How many prompts it has had.
     pub prompts: u64,
+    /// How many times it was opened again.
+    pub opened: u64,
     /// What the turn it is in began with, and is over as that stops; once it has
     /// stopped, what came amid it: some of that may have waited in its harness
     /// for the turn after, whose beginning is not told then.

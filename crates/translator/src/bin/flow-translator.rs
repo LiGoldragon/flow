@@ -5,17 +5,18 @@ use std::thread::{sleep, spawn};
 use std::time::Duration;
 
 use flow_emission::tuning::{Harness, Tuning, Way};
-use flow_emission::{Beginning, Declared, Emission, FLOW_ID, Life, Living};
+use flow_emission::{Beginning, Emission, FLOW_ID, Life, Living};
 use rustix::net::sockopt::socket_peercred;
 use signal_flow::{Call, FlowId, Input, Output};
 use translator::{Translating, Worded};
 use translator_contract::{
-    CLASSIC_STOCK_LIMITS as LIMITS, Connection, Dialing, NEXUS, NEXUS_META, Serving, TRANSLATOR,
-    TRANSLATOR_META, TUNING,
+    CLASSIC_STOCK_LIMITS as LIMITS, Connection, Dialing, NEXUS, NEXUS_META, PROGRAMS, Resting,
+    Serving, TRANSLATOR, TRANSLATOR_META, TUNING,
 };
 
 fn main() -> io::Result<()> {
-    spawn(|| Tuning::held().map(|tuning| tuning.announce()));
+    let tuning: Tuning = PROGRAMS.read()?;
+    spawn(move || tuning.announce());
     let served =
         TRANSLATOR
             .with_limits(LIMITS)

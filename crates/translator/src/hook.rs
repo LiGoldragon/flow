@@ -11,6 +11,9 @@ use signal_flow::{
     Delivered, Event, Report_Data, RequestId, SessionId, Tokens, Typed_Data, Verbatim,
 };
 
+/// Why a turn of Hermes ended that its hook forbade.
+const FORBIDDEN: &str = "blocked_by_plugin_pre_llm_call";
+
 pub trait Reporting {
     /// What the Nexus is told.
     fn report(&self, told: &Told) -> Option<Report_Data>;
@@ -33,8 +36,10 @@ impl Reporting for Value {
             }
             // Hermes tells it so also where its gateway was stopped, or a request
             // failed: that turn may be cut, and not over. Which it is, the gateway says.
+            // And of a turn that the hook before it forbade: no model had that one.
             Told::Stopped if self["extra"]["interrupted"] == true => return None,
             Told::Stopped if self["extra"]["failed"] == true => return None,
+            Told::Stopped if self["extra"]["turn_exit_reason"] == FORBIDDEN => return None,
             Told::Stopped => {
                 let transcript = self["transcript_path"]
                     .as_str()

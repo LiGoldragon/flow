@@ -9,11 +9,12 @@ const run = (command, told) =>
     const hook = spawn("sh", ["-c", command], { stdio: ["pipe", "pipe", "ignore"] })
     let words = ""
     hook.stdout.on("data", (some) => (words += some))
-    hook.on("close", () => said(words))
+    hook.stdout.on("end", () => said(words))
     hook.stdin.end(JSON.stringify(told))
   })
 
-/** Runs the hooks of this, and gives what they have to say to the model. */
+/** Runs the hooks of this, and gives what they have to say to the model: one that finds
+ * nobody to tell has said all, and tries on by itself. */
 export const tell = async (name, told) => {
   const commands = hooks[name].flatMap((of) => of.hooks).map((hook) => hook.command)
   const said = await Promise.all(commands.map((command) => run(command, told)))

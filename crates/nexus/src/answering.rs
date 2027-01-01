@@ -217,7 +217,7 @@ impl signal_flow::Answering for Asked {
         self.flows
             .alter(&row.permaflow_id, |row| row.keep(handover))?;
         if let Some(heard) = heard.get_mut(caller) {
-            heard.covered.clone_from(&heard.began);
+            heard.covered = heard.began.clone().unwrap_or_default();
         }
         Ok(())
     }

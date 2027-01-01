@@ -57,8 +57,12 @@ pub struct Heard {
     pub opened: u64,
     /// What the turn it is in began with, and is over as that stops; once it has
     /// stopped, what came amid it: some of that may have waited in its harness
-    /// for the turn after, whose beginning is not told then.
-    pub began: Vec<RequestId>,
+    /// for the turn after, whose beginning is not told then. None, where it was in
+    /// that turn before this Nexus was there.
+    pub began: Option<Vec<RequestId>>,
+    /// What its harness had begun with, and was gone as that was told: it waits in its
+    /// row again.
+    pub waits: Vec<RequestId>,
     /// What a turn began with in which it kept its handover: it had read that
     /// as it wrote.
     pub covered: Vec<RequestId>,

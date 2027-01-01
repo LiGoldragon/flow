@@ -5,7 +5,7 @@ use std::thread::{scope, sleep, spawn};
 use std::time::Duration;
 
 use flow_emission::tuning::{Harness, SocketPath, Tuning, Way};
-use flow_emission::{Beginning, Emission, FLOW_ID, Life, Living};
+use flow_emission::{Beginning, Declared, Emission, FLOW_ID, Life, Living, Relaying};
 use rustix::net::sockopt::socket_peercred;
 use signal_flow::{Call, FlowId, Input, Output};
 use translator::{Translating, Worded};
@@ -106,11 +106,15 @@ impl Calling for Connection {
                     Input::Report(report) => Some(report.session_id.flow()),
                     _ => None,
                 };
+                let is_report = session.is_some();
                 let flow_id_option = flow_id_option.or(session);
-                let answer = NEXUS.with_limits(self.limits()).ask::<Output>(&Call {
-                    flow_id_option,
-                    input,
-                });
+                let answer = match (&flow_id_option, Tuning::held()) {
+                    (Some(flow), Ok(tuning)) if is_report => tuning.directory.report(flow, input),
+                    _ => NEXUS.with_limits(self.limits()).ask::<Output>(&Call {
+                        flow_id_option,
+                        input,
+                    }),
+                };
                 answer.map_or_else(|unobserved| unobserved.word(), |output| output.word())
             }
             Err(error) => error.word(),

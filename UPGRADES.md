@@ -1,4 +1,4 @@
-# Flow 1.18.0 — made again
+# Flow 1.18.1 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -300,6 +300,14 @@ What is otherwise than before, to who uses it:
   has to tell in the directory of the flows, as `f58186.1798786201000000000.left`, and the
   translator tells it before it waits for that flow, opens it again or closes it. What
   had waited in OpenCode is told so too, before it is taken out of there.
+- From 1.18.1 the hook leaves the end of a turn so too, and all that is left is told in its
+  order, before whatever else that harness tells, or is given: a line that was answered while
+  nobody was there to hear of it is over, and is not given again as its harness ends. In
+  1.18.0 each such line was. OpenCode goes on as soon as a report is left: until then it
+  waited five seconds for each of three in a turn, and what was behind them was lost as it
+  ended. Where he enters one in the midst of a turn that the harness had begun of
+  itself before that, as of a command in the background that is done, that line counts as
+  over with that turn: where the harness ends in the line's own turn, it is not given again.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

@@ -665,7 +665,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.18.0";
+        version = "1.18.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -701,7 +701,7 @@ rec {
           {
             name = "rustix";
             packageId = "rustix";
-            features = [ "event" "fs" "net" "process" "rand" "termios" ];
+            features = [ "event" "fs" "net" "process" "rand" "stdio" "termios" ];
           }
           {
             name = "serde_json";
@@ -747,7 +747,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.18.0";
+        version = "1.18.1";
         edition = "2024";
         crateBin = [
           {
@@ -820,7 +820,7 @@ rec {
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.18.0";
+        version = "1.18.1";
         edition = "2024";
         crateBin = [
           {
@@ -870,7 +870,7 @@ rec {
           {
             name = "rustix";
             packageId = "rustix";
-            features = [ "event" "fs" "net" "process" "rand" "termios" ];
+            features = [ "event" "fs" "net" "process" "rand" "stdio" "termios" ];
           }
           {
             name = "serde_json";
@@ -1455,7 +1455,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "1.18.0";
+        version = "1.18.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -2260,7 +2260,7 @@ rec {
           "thread" = [ "linux-raw-sys/prctl" ];
           "use-libc" = [ "libc_errno" "libc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "event" "fs" "net" "process" "rand" "std" "termios" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "event" "fs" "net" "process" "rand" "std" "stdio" "termios" ];
       };
       "rustversion" = rec {
         crateName = "rustversion";
@@ -2567,7 +2567,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.18.0";
+        version = "1.18.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";

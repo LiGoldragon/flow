@@ -48,7 +48,7 @@ impl Finding for Tuning {
 }
 
 trait Following {
-    /// The flow whose harness this waits for, or ends, or opens anew.
+    /// The flow whose harness this gives to, or waits for, or ends, or opens anew.
     fn followed(&self) -> Option<&FlowId>;
 }
 
@@ -56,8 +56,10 @@ impl Following for Emission {
     fn followed(&self) -> Option<&FlowId> {
         match self {
             Self::Open(open) => open.current_option.as_ref().map(|before| &before.flow_id),
-            Self::Rest(Rest(seat)) | Self::Close(Close { seat, .. }) => Some(&seat.flow_id),
-            Self::Prompt(_) | Self::Find(_) | Self::Note(_) => None,
+            Self::Prompt(Prompt { seat, .. })
+            | Self::Rest(Rest(seat))
+            | Self::Close(Close { seat, .. }) => Some(&seat.flow_id),
+            Self::Find(_) | Self::Note(_) => None,
         }
     }
 }

@@ -38,6 +38,9 @@ pub trait Continuing {
     /// of it waits, and all else is here.
     fn untaken(&mut self, given: Vec<Delivered>);
 
+    /// These wait, and were of a turn of this flow: they are of it again.
+    fn regained(&mut self, flow: &FlowId, these: impl Fn(&Delivered) -> bool);
+
     /// The running flow is asked for its handover once, where it is large for
     /// its model, and is not refreshed by hand alone.
     fn sized(&mut self, flow: &FlowId, large: impl Fn(&Model) -> bool, id: RequestId);
@@ -268,6 +271,14 @@ impl Continuing for Permaflow {
             if is_new && !self.lists().flatten().any(|held| *held == letter) {
                 self.waiting.0.push(letter);
             }
+        }
+    }
+
+    fn regained(&mut self, flow: &FlowId, these: impl Fn(&Delivered) -> bool) {
+        let regained = self.waiting.0.extract_if(.., |letter| these(letter));
+        let regained: Vec<_> = regained.collect();
+        if let Some(running) = self.flow(flow) {
+            running.turn.0.extend(regained);
         }
     }
 

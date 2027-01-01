@@ -24,7 +24,7 @@ use translator_contract::{
     CLASSIC_STOCK_LIMITS, ConfiguredSocket, Dialing, FirstAnswer, TRANSLATOR,
 };
 
-use crate::index::{By, Chosen, Flows, Indexing, Tabling};
+use crate::index::{By, Chosen, Flows, Heard, Indexing, Tabling};
 use crate::launch::Launching;
 use crate::matrix::{Due, Moment, Row};
 use crate::permaflow::{Continuing, Lettered, Sent};
@@ -126,34 +126,33 @@ impl Delivering for Flows {
 
     fn report(&self, flow: &FlowId, report: Report_Data) -> Result<(), Refusal> {
         let settings = self.settings();
-        if let Event::Prompted(given) = &report.event
-            && self.is_unopened(flow)
-        {
-            let id = self.change(|rows| {
-                let place = rows.place(By::AnyFlow(flow))?;
-                let row = &mut rows[place].permaflow;
-                row.untaken(given.clone());
-                Ok(row.permaflow_id.clone())
-            })?;
-            self.tended(id);
-            return Err(Refusal::Unbegun);
-        }
         let is_returned = matches!(report.event, Event::Returned(_));
+        let is_unopened = !is_returned && self.is_unopened(flow);
+        let is_unbegun = is_unopened && matches!(report.event, Event::Prompted(_));
         let (id, runs) = {
             let mut all = self.heard();
             let heard = all.entry(flow.clone()).or_default();
             let (id, runs) = self.change(|rows| {
                 let (new, place) = (rows.request_id(), rows.place(By::AnyFlow(flow))?);
                 let row = &mut rows[place].permaflow;
-                let ids = |row: &mut Permaflow| -> Vec<RequestId> {
+                let ids = |row: &mut Permaflow, waits: &[RequestId]| -> Vec<RequestId> {
                     let turn = row.flow(flow).into_iter().flat_map(|flow| &flow.turn.0);
-                    turn.map(|letter| letter.id().clone()).collect()
+                    let turn = turn.map(|letter| letter.id());
+                    turn.chain(waits).cloned().collect()
                 };
                 match report.event {
+                    Event::Prompted(given) if is_unopened => {
+                        let waits = given.iter().map(|letter| letter.id().clone());
+                        heard.waits.extend(waits);
+                        row.untaken(given);
+                        if !replace(&mut heard.turning, true) {
+                            heard.began = Some(ids(row, &heard.waits));
+                        }
+                    }
                     Event::Prompted(given) => {
                         let given = row.prompted(flow, given);
                         if !replace(&mut heard.turning, true) {
-                            heard.began = ids(row);
+                            heard.began = Some(ids(row, &heard.waits));
                         }
                         heard.prompts += 1;
                         if let Some(giver) = &heard.giver {
@@ -163,14 +162,25 @@ impl Delivering for Flows {
                     Event::Returned(given) => row.untaken(given),
                     Event::Stopped(tokens) => {
                         row.sized(flow, |model| settings.large(&tokens, model), new);
-                        let these = |letter: &Delivered| heard.began.contains(letter.id());
+                        // What it began with is not known: that was one at least.
+                        let unknown = usize::from(heard.began.is_none());
+                        let began = heard.began.take().unwrap_or_default();
+                        let these = |letter: &Delivered| began.contains(letter.id());
+                        let waited = |letter: &Delivered| heard.waits.contains(letter.id());
+                        row.regained(flow, |letter| waited(letter) && these(letter));
                         row.over(flow, these, &heard.covered);
-                        heard.began = ids(row);
-                        heard.turning = !heard.began.is_empty();
+                        heard.waits.retain(|id| !began.contains(id));
+                        let amid = ids(row, &heard.waits);
+                        heard.turning = amid.len() > unknown;
+                        heard.began = Some(amid);
                     }
                 }
                 let runs = row.flow(flow);
-                let runs = runs.map(|flow| flow.session_id = report.session_id);
+                let runs = runs.map(|flow| {
+                    if !is_unopened {
+                        flow.session_id = report.session_id;
+                    }
+                });
                 Ok((row.permaflow_id.clone(), runs.is_some()))
             })?;
             if !runs {
@@ -178,11 +188,14 @@ impl Delivering for Flows {
             }
             (id, runs)
         };
-        if runs && !is_returned {
+        if runs && !is_returned && !is_unopened {
             self.watch(&id, flow);
         }
         self.tended(id);
-        Ok(())
+        match is_unbegun {
+            true => Err(Refusal::Unbegun),
+            false => Ok(()),
+        }
     }
 }
 
@@ -399,7 +412,6 @@ impl Tending for Flows {
             if replace(&mut heard.watched, true) {
                 return;
             }
-            heard.turning = true;
         }
         let (flows, id, flow) = (self.clone(), id.clone(), flow.clone());
         spawn(move || {
@@ -608,7 +620,12 @@ impl Caring for Flows {
                 Still::Gone | Still::Cut => {
                     drop(all);
                     let again = self.again(id, flow, opened);
-                    self.heard().entry(flow.clone()).or_default().unopened = false;
+                    let mut all = self.heard();
+                    let heard = all.entry(flow.clone()).or_default();
+                    heard.unopened = false;
+                    heard.waits.clear();
+                    // What was told of the harness before is over with that.
+                    heard.turning &= heard.watched;
                     return again.map(|()| false);
                 }
                 Still::Resting | Still::Sized(_) => {}
@@ -714,17 +731,22 @@ impl Resuming for Flows {
     fn take_up(&self, after: Duration, these: impl Fn(&Current) -> bool) -> Vec<FlowId> {
         let rows = self.rows().into_iter().filter_map(|row| {
             let flow = row.permaflow.current_option.filter(&these)?;
-            Some((row.permaflow.permaflow_id, flow.flow_id))
+            Some((row.permaflow.permaflow_id, flow))
         });
-        let (ids, taken): (Vec<_>, Vec<_>) = rows.collect();
-        for (id, flow) in ids.iter().zip(&taken) {
+        let (ids, flows): (Vec<_>, Vec<_>) = rows.collect();
+        for (id, flow) in ids.iter().zip(&flows) {
             {
                 let mut heard = self.heard();
-                let heard = heard.entry(flow.clone()).or_default();
+                let heard = heard.entry(flow.flow_id.clone());
+                let heard = heard.or_insert_with(|| Heard {
+                    turning: !flow.turn.0.is_empty(),
+                    ..Heard::default()
+                });
                 (heard.taken_up, heard.unopened) = (true, true);
             }
-            self.watch(id, flow);
+            self.watch(id, &flow.flow_id);
         }
+        let taken = flows.into_iter().map(|flow| flow.flow_id).collect();
         let flows = self.clone();
         spawn(move || {
             sleep(after);

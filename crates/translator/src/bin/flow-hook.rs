@@ -1,5 +1,6 @@
-use std::fs;
+use std::fs::{self, File};
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::thread::sleep;
 use std::time::Duration;
@@ -7,6 +8,7 @@ use std::time::Duration;
 use flow_emission::tuning::{Telling, Told};
 use flow_translator::{Given, OwnSocket, Reaching, Reporting};
 use nexus::Unobserved;
+use rustix::stdio::dup2_stdout;
 use serde_json::Value;
 use signal_flow::{Event, Input, Output, Refusal, Report_Data};
 use translator::Worded;
@@ -36,23 +38,19 @@ fn main() -> io::Result<ExitCode> {
 trait Trying {
     /// What this is answered, told again where nobody was there to be told. What the
     /// harness was given is told again also where no answer came, for it is heard twice
-    /// as if once; and it is left for when somebody is there, for the harness may end
-    /// first, and this with it.
+    /// as if once. And it is left for when somebody is there, for the harness may end
+    /// first, and this with it: once that is told, this is done.
     fn told(&self, report: Report_Data, telling: &Telling) -> io::Result<String>;
 }
 
 impl Trying for OwnSocket {
     fn told(&self, report: Report_Data, telling: &Telling) -> io::Result<String> {
-        let is_given = match &report.event {
-            Event::Prompted(given) | Event::Returned(given) => !given.is_empty(),
-            Event::Stopped(_) => false,
-        };
         let mut unheard = vec![Unobserved::Unsubmitted.word()];
-        if is_given {
+        if !matches!(report.event, Event::Stopped(_)) {
             unheard.push(Unobserved::Unanswered.word());
         }
         let (request, mut tries) = (Input::Report(report).word(), telling.times.0);
-        let mut left = None;
+        let mut left: Option<PathBuf> = None;
         loop {
             let answer = self.answered(&request);
             if answer
@@ -64,14 +62,22 @@ impl Trying for OwnSocket {
                 }
                 return answer;
             }
-            if is_given && left.is_none() {
-                left = self.leave(&request).ok();
+            if left.is_none()
+                && let Ok(there) = self.leave(&request)
+            {
+                left = Some(there);
+                // All it had to say is said: who waits for that alone goes on.
+                let nowhere = File::options().write(true).open("/dev/null");
+                let _ = nowhere.map(dup2_stdout);
             }
             if tries <= 0 || answer.is_err() {
                 return answer;
             }
             tries -= 1;
             sleep(Duration::from_millis(telling.pause.0.unsigned_abs()));
+            if left.as_ref().is_some_and(|left| !left.exists()) {
+                return answer;
+            }
         }
     }
 }

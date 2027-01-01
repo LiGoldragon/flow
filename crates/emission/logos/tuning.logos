@@ -76,9 +76,14 @@ Library
   ; these, or the last lines with their colours do. Once the message is taken,
   ; which so many Empty looks on end tell, it is brought back by the keys that
   ; Restore it, with what is typed since; or, where nothing could be set aside, by
-  ; those that bring Back the first of these that was there. Where the Sign is
-  ; there before a message, or after that, the keys that Gather come: they put
-  ; what is in his line behind what is set aside.
+  ; those that bring Back the first of these that was there. Where what is typed
+  ; since has a long paste, the keys that Join come for the one, as below, and the
+  ; other is not taken out of his line: that is made Whole, with such a line's
+  ; beginning. Where the Sign is there before a message, or after that, the keys that
+  ; Gather come: they put what is in his line behind what is set aside. Ahead of all
+  ; that Restore, Gather or Join come those that Clear his line: none of them more often
+  ; than so many times PerRow of it, where all its rows are to be seen. The fewer they
+  ; are, the sooner they are there, and a long paste that is there before them is lost.
   ;
   ; The end of a paste of his can still be on its way as a message is put in, which
   ; would be of that paste then: so before all keys come those by which it is
@@ -170,6 +175,8 @@ Library
   Most.Integer
   Longest.Integer
   Sign.String
+  PerRow.Integer
+  Clear.{ PerRow Keys }
   Restore.Keys
   Gather.Keys
   Ended.Keys
@@ -196,9 +203,10 @@ Library
   Empty.Sign
   Edge.Sign
   Back.Keys
-  Stay.{ Sign Back }
+  Whole.Keys
+  Stay.{ Sign Back Whole }
   Stays.⟦ Stay ⟧
-  Holding.{ Look Times Most Longest Sign Empty Edge Stays Restore Gather Ended Torn Menu Lettered Pasted }
+  Holding.{ Look Times Most Longest Sign Empty Edge Stays Clear Restore Gather Ended Torn Menu Lettered Pasted }
   Over.⟦ Argument ⟧
   Attach.⟦ Argument ⟧
   Way.[

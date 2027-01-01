@@ -1,4 +1,4 @@
-# Flow 1.17.11 — made again
+# Flow 1.17.12 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -13,9 +13,11 @@ runs on is not known here. What is open is answered before, or asked again
 after, under a new id. The permaflows are minted and edited by the signals that
 made them, and each is given its handover once, by StartWith.
 
-From 1.17.9 or 1.17.10 nothing of that is needed: `permaflows.matrix`, `settings.signal`
-and `programs.signal` stay, all of the one is stopped and all of the other started,
-and each thread is opened again in its own session, with the turn that was cut.
+From 1.17.9 or later nothing of that is needed: `permaflows.matrix` and `settings.signal`
+stay, all of the one is stopped and all of the other started, and each thread is opened
+again in its own session, with the turn that was cut. `programs.signal` is of another
+form from 1.17.12: with the `Pane` of Claude taken over, as below, it is taken away, and
+`flow-compile` makes it anew between the two.
 
 Both programs run in one directory, their place, and take no argument:
 
@@ -59,7 +61,7 @@ settings, as `openai/gpt-6-luna`.
 
 From 1.14.0 each harness says the way it is reached, after all else: what was
 `[ esc ] [ ctrl+s ] []` is `Pane.{ [ esc ] [ ctrl+s ] [] }`. Hermes is reached by
-a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.9 that
+a `Gateway`: see below. From 1.17.0 each `Pane` is another, and from 1.17.12 that
 of Claude once more: it is to be taken over from `runs/programs.datom`, whole; so
 is `-c disable_paste_burst=true` of Codex, with which an Enter that comes right
 after a message is an Enter. What stands last in Claude's marks a session as
@@ -263,6 +265,18 @@ What is otherwise than before, to who uses it:
   line. Its menu has rows of agents, `* Plan (agent) …`, which Herdr takes for a turn:
   a Refresh waited until he took the `@` away, however long. The rules of
   `runs/claude.toml` are to be taken over for it.
+- From 1.17.12 a long paste of his keeps what is in it where it comes just as a message
+  goes into Claude, and he has something set aside, or his line begins with `/` or `!`:
+  the model was given its name alone, `[Pasted text #14]`, or nothing of it. His paste
+  went in ahead of the keys that take his line away for a moment, as Herdr was still
+  reading those, a byte at a time; and under load it slept a tenth of a second first, as
+  Flow made its request only once it was connected. Now that is made before, as each of
+  Flow's calls to Herdr, and has no more of these keys than his line has use for. Aimed at
+  that moment, 33 of 176 were lost so in 1.17.11, and 1 in 1.17.12. What he had begun with
+  `/` or `!` stays set aside where his paste comes while the message waits in Claude
+  behind a turn: Claude brings it back once he sends the paste. And a line of `!` with a
+  long paste, beside something set aside, was taken away whole where that Claude had never
+  been given a `!`: now it makes one line of both.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

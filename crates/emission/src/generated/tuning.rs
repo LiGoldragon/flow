@@ -676,6 +676,23 @@ impl datom_codec::Keying for Sign {
     }
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct PerRow(pub i64);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Clear {
+    pub per_row: PerRow,
+    pub keys: Keys,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -905,9 +922,17 @@ pub struct Back(pub Keys);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Whole(pub Keys);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Stay {
     pub sign: Sign,
     pub back: Back,
+    pub whole: Whole,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -931,6 +956,7 @@ pub struct Holding {
     pub empty: Empty,
     pub edge: Edge,
     pub stays: Stays,
+    pub clear: Clear,
     pub restore: Restore,
     pub gather: Gather,
     pub ended: Ended,
@@ -1018,6 +1044,6 @@ pub struct Tuning {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-7172691066330795511i64),
+    ::signal::ContractDigest(245488629404539351i64),
     &[::signal_flow::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );

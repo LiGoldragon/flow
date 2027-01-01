@@ -153,7 +153,8 @@ def ends(place, system, code):
     code.takes("second:", 40)
     code.rests()
 
-    say("a harness that is killed in a turn")
+    say("a harness that is killed in a turn, and a shell of his beside it")
+    beside = code.model != "Sol" and place.ask_herdr("pane.split", workspace_id=code.current[2].split(":")[0], direction="right")["result"]["pane"]["pane_id"]
     system.send(code, "Order.«third: WORK:60 dig.»")
     code.works()
     time.sleep(3)
@@ -161,12 +162,13 @@ def ends(place, system, code):
     system.send(code, "Notice.«fourth: after a kill.»")
     code.takes("fourth:", 60)
     assert code.id == first and code.given("third:"), code.given("third:")
+    assert not beside or beside in place.panes(), "his shell stands"
     code.rests()
 
     say("all of it ends in a turn, and starts again: nobody sends anything")
     system.send(code, "Order.«cut: WORK:30 dig.»")
     code.works()
-    time.sleep(3)
+    time.sleep(8)  # Herdr has written down by then what panes there are
     began = time.time()
     place.boot()
     again = lambda: any(asked["at"] > began and "cut:" in asked["all"] for asked in place.requests() if asked["flow"] == first)
@@ -180,6 +182,7 @@ def ends(place, system, code):
     code.takes("sixth:")
     assert code.id == first, "it is the same flow"
     code.rests()
+    assert not beside or beside in place.panes(), "his shell stands"
 
     say("the pair ends in a turn of its, and starts again")
     place.flow(f"Keep.{{ {code.address} Text.«the handover» }}", code)

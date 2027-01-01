@@ -1,4 +1,4 @@
-# Flow 1.17.10 — made again
+# Flow 1.17.11 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -13,7 +13,7 @@ runs on is not known here. What is open is answered before, or asked again
 after, under a new id. The permaflows are minted and edited by the signals that
 made them, and each is given its handover once, by StartWith.
 
-From 1.17.9 alone nothing of that is needed: `permaflows.matrix`, `settings.signal`
+From 1.17.9 or 1.17.10 nothing of that is needed: `permaflows.matrix`, `settings.signal`
 and `programs.signal` stay, all of the one is stopped and all of the other started,
 and each thread is opened again in its own session, with the turn that was cut.
 
@@ -155,9 +155,14 @@ What is otherwise than before, to who uses it:
   is asked. One that is being opened again, or was ended, is Asleep, and has its flow
   all the same: what is sent to it is kept, and opens it.
 - From 1.17.10 a Herdr that was killed leaves no empty windows. It brings back each pane
-  as it was up to five seconds before, with a shell alone in it: one under the address
-  of a thread is closed as that is opened again. And the name of a pane that it gives
-  once more, to another thread, is not taken for the first one's.
+  as it was up to five seconds before, with a shell alone in it: that of a thread is
+  closed as the thread is opened again. And the name of a pane that it gives once
+  more, to another thread, is not taken for the first one's. What he has split off
+  beside a thread, or has in a tab of its workspace, stays: 1.17.10 closed it where a
+  shell was alone in it, and is not to be used.
+- From 1.17.11 a Herdr that ends just as a message is being put into Claude keeps no
+  thread away. Flow went on waiting for that terminal, which was gone, and the thread
+  stayed Asleep, with all that was sent to it, until the translator was started again.
 - From 1.17.10 a gateway of Hermes that was told to end, and is up again, gives its
   models nothing before Flow has opened each thread there. It keeps what waited in
   its queue, and began on that by itself, ahead of the turn that was cut; and Flow

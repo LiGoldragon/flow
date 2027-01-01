@@ -367,14 +367,17 @@ impl Told for Paned<'_> {
         is_cut: bool,
     ) -> Result<(Kept<'terminal>, bool), Said> {
         let (herdr, hook) = (&self.tuning.herdr, &self.tuning.hooking.hook_program);
-        let is_ready = || terminal.settles(holding.lasts()) && (!is_cut || !terminal.is_in(hook));
+        let is_ready = || {
+            let settles = terminal.settles(holding.lasts())?;
+            Ok::<_, Said>(settles && (!is_cut || !terminal.is_in(hook)))
+        };
         loop {
             let has_aside = holding.has_aside(herdr, pane, terminal)?;
-            if !is_ready() {
+            if !is_ready()? {
                 continue;
             }
             let kept = terminal.keep()?;
-            if is_ready() {
+            if is_ready()? {
                 return Ok((kept, has_aside));
             }
         }
@@ -454,7 +457,7 @@ impl Told for Paned<'_> {
             match terminal.dam(holding.lasts())? {
                 Left::Some => {
                     terminal.free()?;
-                    while !terminal.settles(holding.lasts()) {}
+                    while !terminal.settles(holding.lasts())? {}
                 }
                 left => return Ok(left),
             }
@@ -736,11 +739,12 @@ trait Keeping {
     fn free(&self) -> Result<(), Said>;
 
     /// Whether the harness has read all that it is given, and done with it: it
-    /// sleeps. One that waits for a processor does not.
-    fn is_done(&self) -> bool;
+    /// sleeps. One that waits for a processor does not. In a terminal that was hung up,
+    /// as its Herdr ended, it is gone.
+    fn is_done(&self) -> Result<bool, Said>;
 
     /// Waits so long at most until it is done: to be kept wakes it for a moment.
-    fn settles(&self, lasts: Duration) -> bool;
+    fn settles(&self, lasts: Duration) -> Result<bool, Said>;
 
     /// Whether the harness runs this program.
     fn is_in(&self, hook: &HookProgram) -> bool;
@@ -809,7 +813,7 @@ impl Keeping for Terminal {
         tcsetattr(&self.file, OptionalActions::Now, &modes).map_err(gone)
     }
 
-    fn is_done(&self) -> bool {
+    fn is_done(&self) -> Result<bool, Said> {
         let state = read_to_string(format!("/proc/{}/stat", self.harness));
         let sleeps = |state: String| state.contains(") S ");
         // One that is held gives each part of a line that is ended, however short: what
@@ -818,18 +822,19 @@ impl Keeping for Terminal {
             true => 1,
             false => modes.special_codes[SpecialCodeIndex::VMIN],
         });
-        ioctl_fionread(&self.file).is_ok_and(|left| left < u64::from(least))
-            && state.map_or(true, sleeps)
+        let gone = |_| GONE.said("the harness is gone");
+        let left = ioctl_fionread(&self.file).map_err(gone)?;
+        Ok(left < u64::from(least) && state.map_or(true, sleeps))
     }
 
-    fn settles(&self, lasts: Duration) -> bool {
+    fn settles(&self, lasts: Duration) -> Result<bool, Said> {
         let told = Instant::now();
         while told.elapsed() < lasts {
-            if self.is_done() {
-                return true;
+            if self.is_done()? {
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
 
     fn is_in(&self, hook: &HookProgram) -> bool {
@@ -970,7 +975,7 @@ impl Held for Holding {
     fn sees(&self, herdr: &Herdr, pane: &PaneId, terminal: &Terminal) -> Result<String, Said> {
         loop {
             sleep(self.lasts());
-            if terminal.is_done() {
+            if terminal.is_done()? {
                 return herdr.window(pane);
             }
         }
@@ -1081,9 +1086,10 @@ trait Shutting {
     /// The pane that is kept for a flow, or else the one it is said to be in.
     fn pane(&self, flow: &FlowId, said: &PaneId) -> PaneId;
 
-    /// Closes the pane of this flow, if any, and what Herdr brought back under its
-    /// label: a shell alone, of nobody's. Takes away what it had. The name of a pane
-    /// is not enough: a Herdr that was killed may have given it once more.
+    /// Closes the pane of this flow, if any, and what Herdr brought back in its
+    /// place: a shell alone, of nobody's. Takes away what it had. What the living has
+    /// beside it is his. The name of a pane is not enough: a Herdr that was killed may
+    /// have given it once more.
     fn shut(&self, flow: &FlowId, said: &PaneId, label: &str) -> Result<(), Refusal>;
 }
 
@@ -1232,7 +1238,9 @@ trait Calling {
     /// Herdr brought back has none.
     fn whose(&self, pane: &PaneId) -> Result<Option<FlowId>, Said>;
 
-    /// The panes under this label.
+    /// The pane that each workspace of this label was made with. What is split off
+    /// beside it, or is in another tab, has another number: Herdr gives none twice in
+    /// one workspace.
     fn labelled(&self, label: &str) -> Result<Vec<PaneId>, Said>;
 }
 
@@ -1393,14 +1401,8 @@ impl Calling for Herdr {
     fn labelled(&self, label: &str) -> Result<Vec<PaneId>, Said> {
         let listed = self.call("workspace.list", json!({}))?;
         let workspaces = listed["workspaces"].as_array().into_iter().flatten();
-        let mut labelled = Vec::new();
-        for workspace in workspaces.filter(|workspace| workspace["label"] == label) {
-            let within = json!({ "workspace_id": workspace["workspace_id"] });
-            let listed = self.call("pane.list", within)?;
-            let panes = listed["panes"].as_array().into_iter().flatten();
-            let panes = panes.filter_map(|pane| pane["pane_id"].as_str());
-            labelled.extend(panes.map(|pane| PaneId(pane.to_owned())));
-        }
-        Ok(labelled)
+        let labelled = workspaces.filter(|workspace| workspace["label"] == label);
+        let ids = labelled.filter_map(|workspace| workspace["workspace_id"].as_str());
+        Ok(ids.map(|id| PaneId(format!("{id}:p1"))).collect())
     }
 }

@@ -14,7 +14,7 @@ const run = (command, told) =>
   })
 
 /** Runs the hooks of this, and gives what they have to say to the model: one that finds
- * nobody to tell has said all, and tries on by itself. */
+ * nobody to tell has said all, and waits on by itself. */
 export const tell = async (name, told) => {
   const commands = hooks[name].flatMap((of) => of.hooks).map((hook) => hook.command)
   const said = await Promise.all(commands.map((command) => run(command, told)))

@@ -16,6 +16,8 @@ use translator_contract::{
 
 fn main() -> io::Result<()> {
     let tuning: Tuning = PROGRAMS.read()?;
+    let directory = tuning.directory.clone();
+    spawn(move || directory.relay_all());
     spawn(move || tuning.announce());
     let served =
         TRANSLATOR

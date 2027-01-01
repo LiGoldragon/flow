@@ -56,8 +56,10 @@ impl Launching for Flows {
         let flow = row.running()?;
         let (opened, _) = self.open(row, &self.record(flow)?, &flow.session_id, Some(flow))?;
         let flow = opened.flow_id.clone();
-        self.alter(&row.permaflow_id, |row| row.again(opened))?;
-        self.heard().entry(flow.clone()).or_default().opened += 1;
+        self.anew(&row.permaflow_id, &flow, |row| row.again(opened))?;
+        let mut heard = self.heard();
+        let heard = heard.entry(flow.clone()).or_default();
+        (heard.opened, heard.unopened) = (heard.opened + 1, false);
         Ok(flow)
     }
 
@@ -182,8 +184,8 @@ impl Opening for Flows {
             effort => effort,
         };
         let texts = self.settings().compose(row, &record.target)?;
-        if again.is_some() {
-            self.alter(&row.permaflow_id, Permaflow::cut)?;
+        if let Some(flow) = again {
+            self.anew(&row.permaflow_id, &flow.flow_id, Permaflow::cut)?;
         }
         let opened = self.insist(&Emission::Open(Open {
             address: address.clone(),

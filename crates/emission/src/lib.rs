@@ -6,6 +6,8 @@
 #[path = "generated/emission.rs"]
 mod generated;
 #[cfg(feature = "emit")]
+mod alone;
+#[cfg(feature = "emit")]
 mod emit;
 #[cfg(feature = "emit")]
 mod gateway;
@@ -35,7 +37,7 @@ mod shown;
 
 pub use generated::*;
 #[cfg(feature = "emit")]
-pub use left::{Leaving, Relaying};
+pub use left::{Answered, Leaving, Left, Relaying};
 #[cfg(feature = "emit")]
 pub use life::{Life, Living};
 #[cfg(feature = "emit")]

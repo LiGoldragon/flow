@@ -1,4 +1,4 @@
-# Flow 1.18.1 — made again
+# Flow 1.19.0 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -43,9 +43,9 @@ copies of all rows, and 21 MB held took 1.3 GB. The two, and every Nexus that ca
 release: the digests of both signals are others with each.
 
 Of the tuning, what `runs/programs.datom` says of the tool is to be taken over. What was
-the hook's name in it, `flow-hook`, is `{ flow-hook 20 250 }`: how often it tries again
-where the pair is away, and the milliseconds between; a hook that found nobody was lost
-before. A pane has the PATH that its Herdr was started with, and no more: so has all that
+the hook's name in it, `flow-hook`, is `{ flow-hook 20 250 }`: how often it looks,
+where the pair is away, whether what it left is told, and the milliseconds between; a hook
+that found nobody was lost before. A pane has the PATH that its Herdr was started with, and no more: so has all that
 a thread runs in it. Where Herdr is a unit, its PATH names what the threads are to have,
 as `git`, `ssh`, `rg` and `nix`, beside the programs of Flow; or else each harness has
 `Environment.{ PATH … }` in the tuning. Where a Herdr runs on from the release before, the
@@ -300,14 +300,20 @@ What is otherwise than before, to who uses it:
   has to tell in the directory of the flows, as `f58186.1798786201000000000.left`, and the
   translator tells it before it waits for that flow, opens it again or closes it. What
   had waited in OpenCode is told so too, before it is taken out of there.
-- From 1.18.1 the hook leaves the end of a turn so too, and all that is left is told in its
-  order, before whatever else that harness tells, or is given: a line that was answered while
-  nobody was there to hear of it is over, and is not given again as its harness ends. In
-  1.18.0 each such line was. OpenCode goes on as soon as a report is left: until then it
-  waited five seconds for each of three in a turn, and what was behind them was lost as it
-  ended. Where he enters one in the midst of a turn that the harness had begun of
-  itself before that, as of a command in the background that is done, that line counts as
-  over with that turn: where the harness ends in the line's own turn, it is not given again.
+- From 1.19.0 the hook leaves the end of a turn so too, and all that is left is told in its
+  order, by the translator alone, before whatever else that harness tells, or is given: a
+  line that was answered while nobody was there to hear of it is over, and is not given
+  again as its harness ends. In 1.18.0 each such line was. OpenCode goes on as soon as a
+  report is left: until then it waited five seconds for each of three in a turn, and what
+  was behind them was lost as it ended.
+- From 1.19.0 the Nexus keeps in `permaflows.matrix`, in a table of its own, which turn each
+  flow is in and what that began with: it knows that still where it is started anew amid
+  that turn. The store of 1.17.9 or later is taken over as it is, and gets that table as it
+  is first opened.
+- From 1.19.0 the translator opens and closes the harness of a flow one at a time, and finds
+  it in Herdr by its name. Where the Nexus was started anew within a second of its start, as
+  it had its flows opened again, one could stay without what waited for it: Herdr said that
+  its name was used already, each time, until its pane was closed by hand.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

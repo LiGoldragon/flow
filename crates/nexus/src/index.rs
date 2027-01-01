@@ -19,7 +19,7 @@ use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
 use translator_contract::Resting;
 
 use crate::mail::Tending;
-use crate::matrix::{Begun, Matrix, Remembering, Row};
+use crate::matrix::{Began, Begun, Matrix, Remembering, Row, Stand, Turning, Waits};
 use crate::permaflow::{Continuing, Lettered};
 use crate::reminder::Reminding;
 
@@ -57,9 +57,8 @@ pub struct Heard {
     pub opened: u64,
     /// What the turn it is in began with, and is over as that stops; once it has
     /// stopped, what came amid it: some of that may have waited in its harness
-    /// for the turn after, whose beginning is not told then. None, where it was in
-    /// that turn before this Nexus was there.
-    pub began: Option<Vec<RequestId>>,
+    /// for the turn after, whose beginning is not told then.
+    pub began: Vec<RequestId>,
     /// What its harness had begun with, and was gone as that was told: it waits in its
     /// row again.
     pub waits: Vec<RequestId>,
@@ -80,6 +79,51 @@ pub struct Heard {
     pub replaced: bool,
     /// Who is giving it a prompt, and waits to hear that it has it.
     pub giver: Option<Sender<Vec<RequestId>>>,
+}
+
+/// Of its turn, all that a Nexus knows that begins after this one.
+pub trait Turned {
+    fn stand(&self, flow: &FlowId) -> Stand;
+
+    /// Where nothing was kept of it, as by a release before 1.19.0, it may be in any
+    /// turn: the end of that is not taken for the end of what came amid it.
+    fn taken_up(stand: Option<&Stand>) -> Self;
+
+    /// Nothing goes on there: what its harness, or the one before, was in is no more,
+    /// and nothing that is told from here on is of that.
+    fn anew(&mut self);
+}
+
+impl Turned for Heard {
+    fn stand(&self, flow: &FlowId) -> Stand {
+        let turning = self.turning.then(|| Turning {
+            began: Began(self.began.clone()),
+            waits: Waits(self.waits.clone()),
+        });
+        Stand {
+            flow_id: flow.clone(),
+            turning_option: turning,
+        }
+    }
+
+    fn taken_up(stand: Option<&Stand>) -> Self {
+        let turning = stand.and_then(|stand| stand.turning_option.clone());
+        let is_turning = turning.is_some() || stand.is_none();
+        let turning = turning.map(|turning| (turning.began.0, turning.waits.0));
+        let (began, waits) = turning.unwrap_or_default();
+        Self {
+            turning: is_turning,
+            began,
+            waits,
+            ..Self::default()
+        }
+    }
+
+    fn anew(&mut self) {
+        self.turning = false;
+        self.began.clear();
+        self.waits.clear();
+    }
 }
 
 pub trait Placed: Sized {
@@ -147,12 +191,29 @@ pub trait Indexing {
         change: impl FnOnce(&mut Vec<Row>) -> Result<Answer, Refusal>,
     ) -> Result<Answer, Refusal>;
 
+    /// Changes them so, and with that what is kept of the turn of one flow.
+    fn change_with<Answer>(
+        &self,
+        change: impl FnOnce(&mut Vec<Row>) -> Result<(Answer, Option<Stand>), Refusal>,
+    ) -> Result<Answer, Refusal>;
+
+    /// What was kept of the turn of this flow.
+    fn stand(&self, flow: &FlowId) -> Option<Stand>;
+
     /// Changes one permaflow.
     fn alter<Answer>(
         &self,
         id: &PermaflowId,
         change: impl FnOnce(&mut Permaflow) -> Answer,
     ) -> Result<Answer, Refusal>;
+
+    /// Changes one permaflow, where the turn of this flow of it is no more.
+    fn anew(
+        &self,
+        id: &PermaflowId,
+        flow: &FlowId,
+        change: impl FnOnce(&mut Permaflow),
+    ) -> Result<(), Refusal>;
 }
 
 impl Indexing for Flows {
@@ -301,6 +362,17 @@ impl Indexing for Flows {
         self.0.matrix.blocking_lock().change(change)
     }
 
+    fn change_with<Answer>(
+        &self,
+        change: impl FnOnce(&mut Vec<Row>) -> Result<(Answer, Option<Stand>), Refusal>,
+    ) -> Result<Answer, Refusal> {
+        self.0.matrix.blocking_lock().change_with(change)
+    }
+
+    fn stand(&self, flow: &FlowId) -> Option<Stand> {
+        self.0.matrix.blocking_lock().stand(flow).cloned()
+    }
+
     fn alter<Answer>(
         &self,
         id: &PermaflowId,
@@ -309,6 +381,22 @@ impl Indexing for Flows {
         self.change(|rows| {
             let place = rows.place(By::Permaflow(id))?;
             Ok(change(&mut rows[place].permaflow))
+        })
+    }
+
+    fn anew(
+        &self,
+        id: &PermaflowId,
+        flow: &FlowId,
+        change: impl FnOnce(&mut Permaflow),
+    ) -> Result<(), Refusal> {
+        let mut heard = self.heard();
+        let heard = heard.entry(flow.clone()).or_default();
+        heard.anew();
+        self.change_with(|rows| {
+            let place = rows.place(By::Permaflow(id))?;
+            change(&mut rows[place].permaflow);
+            Ok(((), Some(heard.stand(flow))))
         })
     }
 }

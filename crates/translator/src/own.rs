@@ -5,7 +5,7 @@ use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 
 use flow_emission::tuning::Directory;
-use flow_emission::{Beginning, FLOW_DIRECTORY, FLOW_SOCKET, Leaving, Linking};
+use flow_emission::{Beginning, FLOW_DIRECTORY, FLOW_SOCKET, Leaving, Left, Linking};
 use nexus::Unobserved;
 use signal_flow::SessionId;
 use translator::Worded;
@@ -25,9 +25,8 @@ pub trait Reaching: Sized {
     /// it ended after that.
     fn answered(&self, request: &str) -> io::Result<String>;
 
-    /// Leaves a request that nobody heard, for when somebody is there again, and gives
-    /// where.
-    fn leave(&self, request: &str) -> io::Result<PathBuf>;
+    /// Leaves a request that nobody heard, for when somebody is there again.
+    fn leave(&self, request: &str) -> io::Result<Left>;
 }
 
 impl Reaching for OwnSocket {
@@ -61,7 +60,7 @@ impl Reaching for OwnSocket {
         }
     }
 
-    fn leave(&self, request: &str) -> io::Result<PathBuf> {
+    fn leave(&self, request: &str) -> io::Result<Left> {
         self.0.leave(request)
     }
 }

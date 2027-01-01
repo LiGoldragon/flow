@@ -5,11 +5,17 @@ use signal_flow::{FlowId, Refusal};
 use translator::Worded;
 use translator_contract::Emittable;
 
+use crate::alone::{Alone, Taking};
 use crate::left::Relaying;
+use crate::session::Beginning;
 use crate::shown::Showing;
 use crate::tuned::Declared;
 use crate::tuning::{Harness, Tuning};
 use crate::{Close, Emission, Find, Open, Opened, Outcome, Prompt, Put, Rest, Seat, Still};
+
+/// Who asked for one may have ended since, and another asks for it once more: what
+/// the first began is done before the second looks at what is there.
+static OPENING: Alone = Alone::nobody();
 
 /// A way into a harness: a flow is started there by it, and reached.
 pub trait Harnessing {
@@ -75,8 +81,10 @@ impl Emittable for Emission {
         let way = |target| tuning.as_ref().map_err(Refusal::clone)?.way(target);
         Ok(match self {
             Self::Open(open) => {
-                let opened = way(&open.target).and_then(|way| way.open(open));
-                Outcome::Opening(opened)
+                let current = open.current_option.as_ref();
+                let flow = current.map_or_else(|| open.session_id.flow(), |it| it.flow_id.clone());
+                let opens = || way(&open.target).and_then(|way| way.open(open));
+                Outcome::Opening(OPENING.alone(&flow, opens))
             }
             Self::Prompt(prompt) => {
                 let put = way(&prompt.seat.target);
@@ -87,8 +95,10 @@ impl Emittable for Emission {
                 Outcome::Resting(still)
             }
             Self::Close(close) => {
-                let closed = way(&close.seat.target).and_then(|way| way.close(close));
-                Outcome::Closing(closed.map(|()| close.seat.flow_id.clone()))
+                let flow = &close.seat.flow_id;
+                let closes = || way(&close.seat.target).and_then(|way| way.close(close));
+                let closed = OPENING.alone(flow, closes);
+                Outcome::Closing(closed.map(|()| flow.clone()))
             }
             Self::Find(find) => {
                 let found = tuning.as_ref().map_err(Refusal::clone);

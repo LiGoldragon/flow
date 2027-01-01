@@ -1258,7 +1258,8 @@ impl Shutting for Paned<'_> {
         session: &SessionId,
         label: &str,
     ) -> Result<bool, Refusal> {
-        let (herdr, own) = (&self.tuning.herdr, self.pane(flow, said));
+        let herdr = &self.tuning.herdr;
+        let own = herdr.named(flow)?.unwrap_or_else(|| self.pane(flow, said));
         let kept = self.tuning.directory.placed(flow);
         let is_window = kept.is_some_and(|place| !place.life.is_empty());
         for pane in herdr.labelled(label)? {
@@ -1405,6 +1406,9 @@ trait Calling {
     /// The harness of this pane, where it is there, and the pane is this flow's.
     fn life(&self, pane: &PaneId, flow: &FlowId) -> Result<Option<Life>, Said>;
 
+    /// The pane whose harness has this flow's name, whichever is kept for it.
+    fn named(&self, flow: &FlowId) -> Result<Option<PaneId>, Said>;
+
     /// Takes the name from a harness: it is no flow's.
     fn unname(&self, pane: &PaneId) -> Result<(), Said>;
 
@@ -1530,6 +1534,15 @@ impl Calling for Herdr {
         let harness = Some(harness).filter(|harness| **harness != there["shell_pid"]);
         let harness = harness.and_then(|harness| Pid::from_raw(harness.as_i64()?.try_into().ok()?));
         Ok(harness.and_then(|harness| Life::of_process(harness).ok()))
+    }
+
+    fn named(&self, flow: &FlowId) -> Result<Option<PaneId>, Said> {
+        match self.call("agent.get", json!({ "target": flow.agent() })) {
+            Err(said) if said.gone() => Ok(None),
+            there => Ok(there?["agent"]["pane_id"]
+                .as_str()
+                .map(|pane| PaneId(pane.to_owned()))),
+        }
     }
 
     fn unname(&self, pane: &PaneId) -> Result<(), Said> {

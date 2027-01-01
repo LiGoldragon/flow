@@ -27,7 +27,11 @@ mod shown;
 
 pub use generated::*;
 #[cfg(feature = "emit")]
+pub use herdr::{Life, Living};
+#[cfg(feature = "emit")]
 pub use link::{FLOW_DIRECTORY, FLOW_ID, FLOW_SOCKET, Linking};
 pub use session::{Beginning, Drawing};
 #[cfg(feature = "emit")]
 pub use shown::Reading;
+#[cfg(feature = "emit")]
+pub use tuned::Declared;

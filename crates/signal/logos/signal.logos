@@ -23,9 +23,9 @@
 ;
 ; HarnessReset ends a flow's harness and opens it again, on the same
 ; conversation. So does a message to a flow whose harness is there no more.
-; HarnessUp is told by a harness that many flows are in, as it starts: each flow
-; in it is opened again there, and given what waits for it, and what it was
-; given in a turn that was cut.
+; HarnessUp is told as that starts which many flows are in, a harness or what holds
+; their panes: each flow of it that is not there any more is opened again, and
+; given what waits for it, and what it was given in a turn that was cut.
 ;
 ; A permaflow that is wanted no more gives up its address, for another to
 ; take: once nothing runs there, and its Configuration has been taken away. What
@@ -216,6 +216,7 @@ Signal
     PreviousFlows
     Waiting
     Pending }
+  ; Awake is one whose flow runs, and whose harness is there as this is asked.
   State.[ Awake.FlowId Asleep ]
   Listing.{ Address State }
 
@@ -229,9 +230,11 @@ Signal
   ; Untuned is a translator that was told nothing of Herdr. Unmade is what a
   ; flow's harness is started with, where it could not be written. Unbegun is a
   ; prompt its harness did not say it has: it was not up yet, or the living had
-  ; a menu open. Gateway is what a harness's gateway said where it did not do
-  ; what it was asked. Untaken is a flow that would not have its own system
-  ; prompt there, and why: it is not begun, or is not given what was sent it.
+  ; a menu open; and, to a harness, one that is not for its model yet: it was
+  ; started anew, and its flow is not opened there again. Gateway is what a
+  ; harness's gateway said where it did not do what it was asked. Untaken is a
+  ; flow that would not have its own system prompt there, and why: it is not
+  ; begun, or is not given what was sent it.
   MatrixFault.[ Unread Unwritten ]
   Refusal.[
     Down.Address

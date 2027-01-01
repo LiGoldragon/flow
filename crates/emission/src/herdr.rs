@@ -2,8 +2,8 @@
 //! socket of its session. The words here are Herdr's own: its methods, their
 //! parameters, and what it answers.
 
-use std::fs::{read_link, read_to_string};
-use std::io::{BufRead, BufReader, Write};
+use std::fs::{read, read_link, read_to_string};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::process::Command;
@@ -11,8 +11,11 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use nexus::Unobserved;
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
-use rustix::io::ioctl_fionread;
+use rustix::io::{ioctl_fionread, retry_on_intr};
+use rustix::net::sockopt::socket_peercred;
+use rustix::process::{PidfdFlags, pidfd_open};
 use rustix::termios::{
     LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
 };
@@ -22,7 +25,7 @@ use translator::Worded;
 
 use crate::emit::Harnessing;
 use crate::harness::Starting;
-use crate::link::Linking;
+use crate::link::{FLOW_ID, Linking};
 use crate::session::Beginning;
 use crate::tuning::{
     Herdr, Holding, HookProgram, Interrupting, Keys, Menu, Pane_Data, Pasted, Repeated_Data, Sign,
@@ -66,14 +69,15 @@ impl Harnessing for Paned<'_> {
             None => (session.flow(), &nowhere),
         };
         let start = open.start(tuning, &flow, session)?;
-        self.shut(&flow, said)?;
+        let label = open.address.word();
+        self.shut(&flow, said, &label)?;
         tuning
             .directory
             .keep(&flow, &open.system_text)
             .map_err(|error| Refusal::Unmade(error.to_string()))?;
         let workspace = json!({
             "cwd": open.root_option.as_ref().unwrap_or(&tuning.root).0,
-            "label": open.address.word(),
+            "label": label,
             "env": start.variables,
         });
         let agent = json!({
@@ -82,7 +86,7 @@ impl Harnessing for Paned<'_> {
             "args": start.arguments,
         });
         let pane_id = herdr.pane(workspace)?;
-        let placed = tuning.directory.place(&flow, &pane_id);
+        let placed = tuning.directory.place(&flow, &pane_id, &label);
         placed
             .map_err(|error| Refusal::Unmade(error.to_string()))
             .and_then(|()| Ok(herdr.start(&pane_id, agent)?))
@@ -177,7 +181,9 @@ impl Harnessing for Paned<'_> {
 
     fn close(&self, close: &Close) -> Result<(), Refusal> {
         let seat = &close.seat;
-        self.shut(&seat.flow_id, &seat.pane_id)?;
+        let kept = self.tuning.directory.pane(&seat.flow_id);
+        let label = kept.map_or_else(String::new, |(_, label)| label);
+        self.shut(&seat.flow_id, &seat.pane_id, &label)?;
         if close.ending == Ending::Held {
             return Ok(());
         }
@@ -190,6 +196,43 @@ impl Harnessing for Paned<'_> {
             }
         }
         Ok(())
+    }
+
+    fn find(&self, seats: &[&Seat]) -> Result<Vec<FlowId>, Refusal> {
+        let mut found = Vec::new();
+        for seat in seats {
+            match self.tuning.herdr.free(&seat.flow_id) {
+                Err(Said::Unobserved(Unobserved::Unsubmitted)) => {}
+                Err(said) if said.gone() => {}
+                Err(said @ Said::Unobserved(_)) => return Err(said.into()),
+                _ => found.push(seat.flow_id.clone()),
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// The process of a Herdr, for as long as that is there.
+pub struct Life(OwnedFd);
+
+pub trait Living: Sized {
+    /// That of the Herdr on this socket, where there is one.
+    fn of(herdr: &Herdr) -> io::Result<Self>;
+
+    /// Waits for its end.
+    fn ends(&self) -> io::Result<()>;
+}
+
+impl Living for Life {
+    fn of(herdr: &Herdr) -> io::Result<Self> {
+        let stream = UnixStream::connect(&herdr.socket_path.0)?;
+        let process = socket_peercred(&stream)?.pid;
+        Ok(Self(pidfd_open(process, PidfdFlags::empty())?))
+    }
+
+    fn ends(&self) -> io::Result<()> {
+        let mut ended = [PollFd::new(&self.0, PollFlags::IN)];
+        Ok(retry_on_intr(|| poll(&mut ended, None)).map(drop)?)
     }
 }
 
@@ -1038,20 +1081,28 @@ trait Shutting {
     /// The pane that is kept for a flow, or else the one it is said to be in.
     fn pane(&self, flow: &FlowId, said: &PaneId) -> PaneId;
 
-    /// Closes the pane of this flow, if any, and takes away what it had.
-    fn shut(&self, flow: &FlowId, said: &PaneId) -> Result<(), Refusal>;
+    /// Closes the pane of this flow, if any, and what Herdr brought back under its
+    /// label: a shell alone, of nobody's. Takes away what it had. The name of a pane
+    /// is not enough: a Herdr that was killed may have given it once more.
+    fn shut(&self, flow: &FlowId, said: &PaneId, label: &str) -> Result<(), Refusal>;
 }
 
 impl Shutting for Paned<'_> {
     fn pane(&self, flow: &FlowId, said: &PaneId) -> PaneId {
         let kept = self.tuning.directory.pane(flow);
-        kept.unwrap_or_else(|| said.clone())
+        kept.map_or_else(|| said.clone(), |(pane, _)| pane)
     }
 
-    fn shut(&self, flow: &FlowId, said: &PaneId) -> Result<(), Refusal> {
-        let pane = self.pane(flow, said);
-        if !pane.0.is_empty() {
-            self.tuning.herdr.close(&pane)?;
+    fn shut(&self, flow: &FlowId, said: &PaneId, label: &str) -> Result<(), Refusal> {
+        let (herdr, own) = (&self.tuning.herdr, self.pane(flow, said));
+        for pane in herdr.labelled(label)? {
+            let is_shell = || herdr.reads(&pane.0).is_err_and(|said| said.gone());
+            if herdr.whose(&pane)?.is_none() && is_shell() {
+                herdr.close(&pane)?;
+            }
+        }
+        if herdr.whose(&own)?.is_some_and(|whose| whose == *flow) {
+            herdr.close(&own)?;
         }
         self.tuning.directory.clear(flow);
         Ok(())
@@ -1176,6 +1227,13 @@ trait Calling {
 
     /// Closes a pane, where it is still there.
     fn close(&self, pane: &PaneId) -> Result<(), Said>;
+
+    /// The flow that a pane was made for, by the environment of its shell: one that
+    /// Herdr brought back has none.
+    fn whose(&self, pane: &PaneId) -> Result<Option<FlowId>, Said>;
+
+    /// The panes under this label.
+    fn labelled(&self, label: &str) -> Result<Vec<PaneId>, Said>;
 }
 
 impl Calling for Herdr {
@@ -1312,5 +1370,37 @@ impl Calling for Herdr {
             Err(said) if !said.gone() => Err(said),
             _ => Ok(()),
         }
+    }
+
+    fn whose(&self, pane: &PaneId) -> Result<Option<FlowId>, Said> {
+        let there = match self.call("pane.process_info", json!({ "pane_id": pane.0 })) {
+            Err(said) if said.gone() => return Ok(None),
+            there => there?,
+        };
+        let shell = &there["process_info"]["shell_pid"];
+        let environment = read(format!("/proc/{shell}/environ"));
+        let flow = environment.ok().and_then(|variables| {
+            let variables = String::from_utf8_lossy(&variables);
+            let mut variables = variables
+                .split('\0')
+                .filter_map(|word| word.split_once('='));
+            let (_, flow) = variables.find(|(name, _)| *name == FLOW_ID)?;
+            Some(FlowId(flow.to_owned()))
+        });
+        Ok(flow)
+    }
+
+    fn labelled(&self, label: &str) -> Result<Vec<PaneId>, Said> {
+        let listed = self.call("workspace.list", json!({}))?;
+        let workspaces = listed["workspaces"].as_array().into_iter().flatten();
+        let mut labelled = Vec::new();
+        for workspace in workspaces.filter(|workspace| workspace["label"] == label) {
+            let within = json!({ "workspace_id": workspace["workspace_id"] });
+            let listed = self.call("pane.list", within)?;
+            let panes = listed["panes"].as_array().into_iter().flatten();
+            let panes = panes.filter_map(|pane| pane["pane_id"].as_str());
+            labelled.extend(panes.map(|pane| PaneId(pane.to_owned())));
+        }
+        Ok(labelled)
     }
 }

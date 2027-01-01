@@ -7,3 +7,12 @@ priority = 1200
 region = "bottom_non_empty_lines(1)"
 visible_blocker = true
 any = [{ line_regex = ['(?i)(?:^|·)\s*esc to (?:close|cancel|go back|clear|exit)\s*$'] }, { line_regex = ['^\s*Showing detailed transcript ·'] }]
+
+# The menu of a lone @ has rows of agents, "* Plan (agent) …", which the rule of a
+# turn takes for one: the thread would never rest. A turn is seen by the title.
+[[rules]]
+id = "flow_agents_menu"
+state = "idle"
+priority = 975
+region = "bottom_non_empty_lines(12)"
+line_regex = ['^\s{4}\* \S.* \(agent\)\s']

@@ -1,4 +1,4 @@
-# Flow 1.17.9 — made again
+# Flow 1.17.10 — made again
 
 No store of an earlier release is read. An address is two words now, whichever
 they are, where it was two of a list: a store, and `settings.signal`, hold
@@ -12,6 +12,10 @@ To come over, each thread keeps its handover, and is taken down: a flow that
 runs on is not known here. What is open is answered before, or asked again
 after, under a new id. The permaflows are minted and edited by the signals that
 made them, and each is given its handover once, by StartWith.
+
+From 1.17.9 alone nothing of that is needed: `permaflows.matrix`, `settings.signal`
+and `programs.signal` stay, all of the one is stopped and all of the other started,
+and each thread is opened again in its own session, with the turn that was cut.
 
 Both programs run in one directory, their place, and take no argument:
 
@@ -124,9 +128,10 @@ Herdr needs the rules of `runs/claude.toml`, `runs/codex.toml` and
 most open menus idle. A message sent into such a menu is not lost, but waits
 until something else happens there. That of Claude is another from 1.17.6: it
 knows the transcript that he opens with ctrl+o, too, so what comes meanwhile is
-given as he closes it. Of OpenCode it would see only what the window shows,
-which may be another session: those rules read in the title of its pane how the
-thread's own is, as `opencode/window` writes it.
+given as he closes it. And another from 1.17.10: it knows the menu of a lone `@`.
+Of OpenCode it would see only what the window shows, which may be another session:
+those rules read in the title of its pane how the thread's own is, as
+`opencode/window` writes it.
 
 What is otherwise than before, to who uses it:
 
@@ -137,9 +142,26 @@ What is otherwise than before, to who uses it:
   yet, each under its id.
 - What the harness was given in a turn that was cut, by a kill, a boot, a
   HarnessReset or a Renew, is given again under the same id, with what is sent
-  to it next: after a boot, one Notice to each has all go on. A Refresh cuts no
-  turn, and gives nothing again: it tells the next flow what the one before
-  was given since its handover.
+  to it next. A Refresh cuts no turn, and gives nothing again: it tells the next flow
+  what the one before was given since its handover.
+- From 1.17.10 nothing has to be sent after a boot, nor after a stop of all of Flow: as
+  the pair starts, or Herdr, or the gateway of Hermes, Flow asks once of each flow
+  whether its harness is there. One that is gone is opened again, in its own session,
+  at rest or not, and is given the turn that was cut, once. Before, each waited for
+  the next message, and was called Awake all the same. The translator sees by itself
+  that Herdr has started: no unit has to tell it. A harness that alone was ended, by
+  a kill or by him, is still opened again only by the next message, or HarnessReset.
+- From 1.17.10 MetaflowsWithIds calls Awake only a flow whose harness is there, as it
+  is asked. One that is being opened again, or was ended, is Asleep, and has its flow
+  all the same: what is sent to it is kept, and opens it.
+- From 1.17.10 a Herdr that was killed leaves no empty windows. It brings back each pane
+  as it was up to five seconds before, with a shell alone in it: one under the address
+  of a thread is closed as that is opened again. And the name of a pane that it gives
+  once more, to another thread, is not taken for the first one's.
+- From 1.17.10 a gateway of Hermes that was told to end, and is up again, gives its
+  models nothing before Flow has opened each thread there. It keeps what waited in
+  its queue, and began on that by itself, ahead of the turn that was cut; and Flow
+  then gave it once more. The hook of `runs/hermes.yaml` is to be taken over for it.
 - HandoverRequest, RefreshFailed and Typed have an id, as all that is
   delivered.
 - What was asked, and what is due, is the asker's still where its address has
@@ -232,6 +254,10 @@ What is otherwise than before, to who uses it:
   `Environment.{ CLAUDE_CODE_DISABLE_AGENT_VIEW 1 }` of its harness. It had opened
   Claude's list of agents, and the next message began a new session there, outside
   Flow. That line is to be taken over with the `Pane`.
+- From 1.17.10 a flow of Claude at rest is at rest too where a lone `@` stands in his
+  line. Its menu has rows of agents, `* Plan (agent) …`, which Herdr takes for a turn:
+  a Refresh waited until he took the `@` away, however long. The rules of
+  `runs/claude.toml` are to be taken over for it.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,
@@ -252,7 +278,8 @@ In OpenCode a thread has its own session alone, whatever its window shows. One
 he begins there with `/new`, or opens from the list, is his: Flow puts nothing
 into it, and is not told what he types there.
 
-What he has half typed in a pane is lost where that pane is closed.
+What he has half typed in a pane is lost where that pane is closed, or its Herdr ends.
+A line that he entered is not: where its turn is cut, it is given again, as Typed.
 
 A harness that is stopped before its model has said a word puts what it was
 given back before whoever stopped it, to be edited. An Interrupt puts that in

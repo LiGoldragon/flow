@@ -34,6 +34,10 @@ pub trait Continuing {
     /// is asked and is here no more was withdrawn.
     fn prompted(&mut self, flow: &FlowId, given: Vec<Delivered>) -> Vec<RequestId>;
 
+    /// Its harness began with this, and no model is given it: what the living typed
+    /// of it waits, and all else is here.
+    fn untaken(&mut self, given: Vec<Delivered>);
+
     /// The running flow is asked for its handover once, where it is large for
     /// its model, and is not refreshed by hand alone.
     fn sized(&mut self, flow: &FlowId, large: impl Fn(&Model) -> bool, id: RequestId);
@@ -234,7 +238,10 @@ impl Continuing for Permaflow {
 
     fn prompted(&mut self, flow: &FlowId, given: Vec<Delivered>) -> Vec<RequestId> {
         let ids = given.iter().map(|letter| letter.id().clone()).collect();
-        let is_gone = self.flow(flow).is_none();
+        if self.flow(flow).is_none() {
+            self.untaken(given);
+            return ids;
+        }
         let mut turn = Vec::new();
         for letter in given {
             // The id he typed under is not known to be of that alone: only of
@@ -242,12 +249,6 @@ impl Continuing for Permaflow {
             let waits = self.waiting.0.iter().any(|held| held.is(&letter));
             let is_new = matches!(letter, Delivered::Typed(_)) && !waits;
             let is_it = |held: &Delivered| held.is(&letter) && (!is_new || *held == letter);
-            if is_gone {
-                if is_new && !self.lists().flatten().any(|held| is_it(held)) {
-                    self.waiting.0.push(letter);
-                }
-                continue;
-            }
             let held = self.lists().find_map(|letters| {
                 let place = letters.iter().position(is_it)?;
                 Some(letters.remove(place))
@@ -258,6 +259,16 @@ impl Continuing for Permaflow {
             running.turn.0.append(&mut turn);
         }
         ids
+    }
+
+    fn untaken(&mut self, given: Vec<Delivered>) {
+        for letter in given {
+            let waits = self.waiting.0.iter().any(|held| held.is(&letter));
+            let is_new = matches!(letter, Delivered::Typed(_)) && !waits;
+            if is_new && !self.lists().flatten().any(|held| *held == letter) {
+                self.waiting.0.push(letter);
+            }
+        }
     }
 
     fn sized(&mut self, flow: &FlowId, large: impl Fn(&Model) -> bool, id: RequestId) {

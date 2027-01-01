@@ -5,12 +5,13 @@
 //! whenever: it is tended when something is sent to it, when its harness
 //! tells something, and when it comes to rest. Nothing looks again by itself.
 
+use std::mem::{replace, take};
 use std::sync::mpsc::channel;
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
 use flow_emission::{
-    Emission, Note, Outcome, Part, Prompt, Put, Reaching, Rest, Seat, Still, Undone, Untaken,
+    Emission, Find, Note, Outcome, Part, Prompt, Put, Reaching, Rest, Seat, Still, Undone, Untaken,
 };
 use nexus::Unobserved;
 use signal_curriculum_nexus::Target;
@@ -124,6 +125,18 @@ impl Delivering for Flows {
 
     fn report(&self, flow: &FlowId, report: Report_Data) -> Result<(), Refusal> {
         let settings = self.settings();
+        if let Event::Prompted(given) = &report.event
+            && self.is_unopened(flow)
+        {
+            let id = self.change(|rows| {
+                let place = rows.place(By::AnyFlow(flow))?;
+                let row = &mut rows[place].permaflow;
+                row.untaken(given.clone());
+                Ok(row.permaflow_id.clone())
+            })?;
+            self.tended(id);
+            return Err(Refusal::Unbegun);
+        }
         let (id, runs) = {
             let mut all = self.heard();
             let heard = all.entry(flow.clone()).or_default();
@@ -137,7 +150,7 @@ impl Delivering for Flows {
                 match report.event {
                     Event::Prompted(given) => {
                         let given = row.prompted(flow, given);
-                        if !std::mem::replace(&mut heard.turning, true) {
+                        if !replace(&mut heard.turning, true) {
                             heard.began = ids(row);
                         }
                         heard.prompts += 1;
@@ -189,6 +202,16 @@ pub trait Tending {
 
     /// Where this flow is.
     fn seat(&self, flow: &Current) -> Result<Seat, Refusal>;
+
+    /// Those of these whose harness is there.
+    fn there<'a>(
+        &self,
+        flows: impl IntoIterator<Item = &'a Current>,
+    ) -> Result<Vec<FlowId>, Refusal>;
+
+    /// Whether this flow's harness is another than it was opened in, and it is not
+    /// opened there yet.
+    fn is_unopened(&self, flow: &FlowId) -> bool;
 
     fn in_turn(&self, flow: &FlowId) -> bool;
 
@@ -312,6 +335,29 @@ impl Tending for Flows {
         })
     }
 
+    fn there<'a>(
+        &self,
+        flows: impl IntoIterator<Item = &'a Current>,
+    ) -> Result<Vec<FlowId>, Refusal> {
+        let seats = flows.into_iter().filter_map(|flow| self.seat(flow).ok());
+        let seats: Vec<Seat> = seats.collect();
+        if seats.is_empty() {
+            return Ok(Vec::new());
+        }
+        match self.emit(Emission::Find(Find(seats)))? {
+            Outcome::Finding(found) => found,
+            _ => Err(Refusal::Unobserved(Unobserved::Unanswered)),
+        }
+    }
+
+    fn is_unopened(&self, flow: &FlowId) -> bool {
+        let unopened = self.heard().get(flow).is_some_and(|heard| heard.unopened);
+        let current = || self.row(By::AnyFlow(flow)).ok()?.current_option;
+        let current = unopened.then(current).flatten();
+        let current = current.filter(|current| current.flow_id == *flow);
+        current.is_some_and(|current| self.there([&current]).is_ok_and(|there| there.is_empty()))
+    }
+
     fn in_turn(&self, flow: &FlowId) -> bool {
         let heard = self.heard();
         let heard = heard.get(flow);
@@ -322,7 +368,7 @@ impl Tending for Flows {
         {
             let mut heard = self.heard();
             let heard = heard.entry(flow.clone()).or_default();
-            if std::mem::replace(&mut heard.watched, true) {
+            if replace(&mut heard.watched, true) {
                 return;
             }
             heard.turning = true;
@@ -410,8 +456,10 @@ trait Caring {
     /// fails says nothing of the flow: it is asked again.
     fn ended(&self, id: &PermaflowId, flow: &FlowId) -> Result<bool, Refusal>;
 
-    /// Opens the running flow again, whose turn was cut, where nobody has since
-    /// it was so. What was in that waits again, also where it does not open yet.
+    /// Opens the running flow again, whose harness is gone or whose turn was cut,
+    /// where nobody has since it was so, and it is there. What was in that turn waits
+    /// again, also where it does not open yet; and Curriculum is waited for, which may
+    /// start later.
     fn again(&self, id: &PermaflowId, was: &Current) -> Result<(), Refusal>;
 
     /// The flow runs on, and the investigator is told, or the journal where
@@ -518,11 +566,19 @@ impl Caring for Flows {
                 continue;
             }
             (heard.turning, heard.watched) = (false, false);
+            let taken_up = take(&mut heard.taken_up);
+            heard.unopened = match &still {
+                Still::Gone => taken_up,
+                Still::Cut => true,
+                _ => false,
+            };
             match &still {
-                Still::Gone => return Ok(false),
-                Still::Cut => {
+                Still::Gone if !taken_up => return Ok(false),
+                Still::Gone | Still::Cut => {
                     drop(all);
-                    return self.again(id, &there).map(|()| false);
+                    let again = self.again(id, &there);
+                    self.heard().entry(flow.clone()).or_default().unopened = false;
+                    return again.map(|()| false);
                 }
                 Still::Resting | Still::Sized(_) => {}
             }
@@ -538,15 +594,27 @@ impl Caring for Flows {
     }
 
     fn again(&self, id: &PermaflowId, was: &Current) -> Result<(), Refusal> {
-        let _hands = self.hands(id);
-        let row = self.row(By::Permaflow(id))?;
-        let there = |flow: &Current| flow.flow_id == was.flow_id && flow.pane_id == was.pane_id;
-        match row.current_option.as_ref().is_some_and(there) {
-            true => {
-                self.alter(id, Permaflow::cut)?;
-                self.reopen(&row).map(drop)
+        let mut is_told = false;
+        loop {
+            let hands = self.hands(id);
+            let row = self.row(By::Permaflow(id))?;
+            let same = |flow: &&Current| flow.flow_id == was.flow_id;
+            let Some(flow) = row.current_option.as_ref().filter(same) else {
+                return Ok(());
+            };
+            if flow.pane_id != was.pane_id && !self.there([flow])?.is_empty() {
+                return Ok(());
             }
-            false => Ok(()),
+            self.alter(id, Permaflow::cut)?;
+            let opened = self.reopen(&row).map(drop);
+            drop(hands);
+            if !matches!(opened, Err(Refusal::CurriculumUnread(_))) {
+                return opened;
+            }
+            if !replace(&mut is_told, true) {
+                self.note(&row, Undone::Watching(was.flow_id.clone()), opened);
+            }
+            self.pause();
         }
     }
 
@@ -584,7 +652,8 @@ pub trait Resuming {
     fn resume(&self) -> Result<(), Refusal>;
 
     /// Takes up what there is for these flows: the turns that may be under way, and
-    /// what waits as they rest; and, after so long, what waits still.
+    /// what waits as they rest; and, after so long, what waits still. One whose
+    /// harness is gone is opened again.
     fn take_up(&self, after: Duration, these: impl Fn(&Current) -> bool) -> Vec<FlowId>;
 
     /// Those whose harness this is.
@@ -617,6 +686,11 @@ impl Resuming for Flows {
         });
         let (ids, taken): (Vec<_>, Vec<_>) = rows.collect();
         for (id, flow) in ids.iter().zip(&taken) {
+            {
+                let mut heard = self.heard();
+                let heard = heard.entry(flow.clone()).or_default();
+                (heard.taken_up, heard.unopened) = (true, true);
+            }
             self.watch(id, flow);
         }
         let flows = self.clone();

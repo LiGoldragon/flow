@@ -1,9 +1,11 @@
 //! The translator, beside the Nexus.
 
 use std::io;
+use std::thread::{sleep, spawn};
+use std::time::Duration;
 
-use flow_emission::tuning::Tuning;
-use flow_emission::{Beginning, Emission, FLOW_ID};
+use flow_emission::tuning::{Harness, Tuning, Way};
+use flow_emission::{Beginning, Declared, Emission, FLOW_ID, Life, Living};
 use rustix::net::sockopt::socket_peercred;
 use signal_flow::{Call, FlowId, Input, Output};
 use translator::{Translating, Worded};
@@ -13,6 +15,7 @@ use translator_contract::{
 };
 
 fn main() -> io::Result<()> {
+    spawn(|| Tuning::held().map(|tuning| tuning.announce()));
     let served =
         TRANSLATOR
             .with_limits(LIMITS)
@@ -27,6 +30,33 @@ fn main() -> io::Result<()> {
         .with_limits(LIMITS)
         .serve(|stream| stream.tune::<Tuning>())?;
     served.join().map_err(|_| io::Error::other("translator"))
+}
+
+trait Announcing {
+    /// Tells the Nexus of each Herdr that starts, for as long as this translator is
+    /// there: what was in the one before is gone. A Nexus that is not there asks
+    /// that itself as it starts.
+    fn announce(&self);
+}
+
+impl Announcing for Tuning {
+    fn announce(&self) {
+        let in_panes = |harness: &&Harness| matches!(harness.way, Way::Pane(_));
+        let pause = Duration::from_millis(self.hooking.pause.0.unsigned_abs());
+        loop {
+            let Ok(life) = Life::of(&self.herdr) else {
+                sleep(pause);
+                continue;
+            };
+            for harness in self.harness_vector.iter().filter(in_panes) {
+                let _ = NEXUS.with_limits(LIMITS).ask::<Output>(&Call {
+                    flow_id_option: None,
+                    input: Input::HarnessUp(harness.target.clone()),
+                });
+            }
+            let _ = life.ends();
+        }
+    }
 }
 
 trait Calling {

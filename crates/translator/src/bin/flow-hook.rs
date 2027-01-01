@@ -1,4 +1,5 @@
 use std::io;
+use std::process::ExitCode;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -6,13 +7,14 @@ use flow_emission::tuning::{Telling, Told};
 use flow_translator::{Given, OwnSocket, Reaching, Reporting};
 use nexus::Unobserved;
 use serde_json::Value;
-use signal_flow::{Event, Input, Report_Data};
+use signal_flow::{Event, Input, Output, Refusal, Report_Data};
 use translator::Worded;
 
 /// Reports what the harness told on standard input, or tells its thread that
-/// it was opened again. What the Nexus answers is only told: it holds the
-/// harness up in nothing.
-fn main() -> io::Result<()> {
+/// it was opened again. What the Nexus answers is only told, and holds the
+/// harness up in nothing; but where the flow is not opened there again yet, which
+/// this ends with a 3 for: it is given all of it once it is.
+fn main() -> io::Result<ExitCode> {
     let telling = Telling::given()?;
     if let Told::Reopened(said) = &telling.told {
         println!("{said}");
@@ -21,9 +23,13 @@ fn main() -> io::Result<()> {
     if let Some(report) = harness.report(&telling.told) {
         let own = OwnSocket::of_process();
         let own = own.or_else(|_| OwnSocket::of_session(&report.session_id))?;
-        eprintln!("{}", own.told(report, &telling)?);
+        let answer = own.told(report, &telling)?;
+        eprintln!("{answer}");
+        if answer == Output::Refused(Refusal::Unbegun).word() {
+            return Ok(ExitCode::from(3));
+        }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 trait Trying {

@@ -26,11 +26,12 @@ pub trait Linking {
 
     fn keep(&self, flow: &FlowId, text: &SystemText) -> io::Result<()>;
 
-    /// Keeps which pane the flow is in, as soon as there is one: whoever asked
-    /// for it may never hear of it.
-    fn place(&self, flow: &FlowId, pane: &PaneId) -> io::Result<()>;
+    /// Keeps which pane the flow is in, and under which label, as soon as there is
+    /// one: whoever asked for it may never hear of it.
+    fn place(&self, flow: &FlowId, pane: &PaneId, label: &str) -> io::Result<()>;
 
-    fn pane(&self, flow: &FlowId) -> Option<PaneId>;
+    /// Its pane and its label.
+    fn pane(&self, flow: &FlowId) -> Option<(PaneId, String)>;
 
     /// Takes away what the flow had, where it is still there.
     fn clear(&self, flow: &FlowId);
@@ -54,13 +55,15 @@ impl Linking for Directory {
         fs::write(self.system_prompt(flow), &text.0)
     }
 
-    fn place(&self, flow: &FlowId, pane: &PaneId) -> io::Result<()> {
-        fs::write(self.socket_link(flow).with_extension("pane"), &pane.0)
+    fn place(&self, flow: &FlowId, pane: &PaneId, label: &str) -> io::Result<()> {
+        let kept = format!("{}\n{label}", pane.0);
+        fs::write(self.socket_link(flow).with_extension("pane"), kept)
     }
 
-    fn pane(&self, flow: &FlowId) -> Option<PaneId> {
-        let pane = fs::read_to_string(self.socket_link(flow).with_extension("pane"));
-        pane.ok().map(PaneId)
+    fn pane(&self, flow: &FlowId) -> Option<(PaneId, String)> {
+        let kept = fs::read_to_string(self.socket_link(flow).with_extension("pane")).ok()?;
+        let (pane, label) = kept.split_once('\n').unwrap_or((&kept, ""));
+        Some((PaneId(pane.to_owned()), label.to_owned()))
     }
 
     fn clear(&self, flow: &FlowId) {

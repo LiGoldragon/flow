@@ -93,7 +93,7 @@ class Model(BaseHTTPRequestHandler):
             with LOCK:
                 LOG.write(json.dumps({"at": time.time(), "flow": turn.flow, "all": turn.all}) + "\n")
         time.sleep(turn.number("WRITES", 0, turn.all) if turn.asked else 0.3)
-        if "FAIL" in turn.new:
+        if "FAIL" in turn.last:
             return self.answer(400, {"type": "error", "error": {"type": "invalid_request_error", "message": "played fault"}})
         if "messages" in self.path and not body.get("stream"):
             said = {"id": "m", "type": "message", "role": "assistant", "model": body["model"], "stop_reason": "end_turn"}

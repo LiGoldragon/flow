@@ -12,7 +12,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, from_slice, from_str, json};
-use signal_flow::{Delivered, Effort, PaneId, Refusal, SessionId, Tokens};
+use signal_flow::{Delivered, Effort, FlowId, PaneId, Refusal, SessionId, Tokens};
 use translator::Worded;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket, client};
@@ -123,6 +123,19 @@ impl Harnessing for Gated<'_> {
         self.tuning.directory.unprompt(&seat.flow_id);
         line.free(&seat.session_id)?;
         Ok(line.end(&seat.session_id)?)
+    }
+
+    /// One that was opened in a life of the gateway before this one is not.
+    fn find(&self, seats: &[&Seat]) -> Result<Vec<FlowId>, Refusal> {
+        let Ok(mut line) = self.gateway.attach() else {
+            return Ok(Vec::new());
+        };
+        let mut is_there = |seat: &&&Seat| {
+            let there = line.there(&seat.session_id);
+            there.is_ok_and(|there| !there.outlives(&seat.pane_id))
+        };
+        let there = seats.iter().filter(|seat| is_there(seat));
+        Ok(there.map(|seat| seat.flow_id.clone()).collect())
     }
 }
 

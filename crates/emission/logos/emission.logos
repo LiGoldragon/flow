@@ -1,7 +1,7 @@
 ; What the Flow Nexus wants done in the world: a flow's harness opened,
-; prompted, waited for until it rests, and closed; and what was not done noted
-; in the journal, where nobody waits for it. Each emission is made by the
-; translator and has one outcome, in the same order.
+; prompted, waited for until it rests, and closed; those that are there found; and
+; what was not done noted in the journal, where nobody waits for it. Each emission
+; is made by the translator and has one outcome, in the same order.
 ;
 ; Open is given the identifier of the flow's session, or the harness's gateway
 ; makes another, and the FlowId is that identifier's beginning. Given one to open
@@ -16,11 +16,12 @@ Emission
 [ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Features Tokens Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
-[ Open Prompt Rest Close Note ]
+[ Open Prompt Rest Close Find Note ]
 [ Opening.Result<Opened Refusal>
   Prompting.Result<Put Refusal>
   Resting.Result<Still Refusal>
   Closing.Result<FlowId Refusal>
+  Finding.Result<⟦ FlowId ⟧ Refusal>
   Noted ]
 [ Open.{ Address Option<Root> Target ModelId Effort Features SessionId Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }
@@ -65,6 +66,9 @@ Emission
   ; the session of one in the window of another.
   Ending.[ Over Held ]
   Close.{ Seat Ending }
+
+  ; Which of these are there: the harness of each, and not its pane alone.
+  Find.⟦ Seat ⟧
 
   ; Whose, and what was not done.
   Undone.[ Closing.PaneId Delivering.FlowId Refreshing.FlowId Watching.FlowId ]

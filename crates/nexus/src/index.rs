@@ -64,6 +64,12 @@ pub struct Heard {
     pub turning: bool,
     /// Somebody waits until it rests: a turn may end, and another begin, before.
     pub watched: bool,
+    /// It was there before a start, of this Nexus or of its harness: where it is gone
+    /// now, it is opened again.
+    pub taken_up: bool,
+    /// Whether it is there is not known yet, or it is being opened again: what it
+    /// begins with before, where it is not, is not for its model.
+    pub unopened: bool,
     /// The flow that follows it is being started.
     pub replaced: bool,
     /// Who is giving it a prompt, and waits to hear that it has it.

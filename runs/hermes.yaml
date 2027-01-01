@@ -20,9 +20,10 @@ hooks_auto_accept: true
 hooks:
   pre_llm_call:
     - command: >-
-        sh -c 'if [ "$FLOW_DIRECTORY" ]; then exec flow-hook "$1"; else echo "$2"; fi' -
+        sh -c 'if [ "$FLOW_DIRECTORY" ]; then flow-hook "$1"; at=$?; [ $at = 3 ] || exit $at; echo "$3"; else echo "$2"; fi' -
         '{ Prompted.{ [ «[IMPORTANT: Background process » ] [] } 20 250 }'
         '{"action":"block","message":"Flow’s plugin is not here, so this is not given to the model. What you typed, type again once it is."}'
+        '{"action":"block","message":"Hermes was started again. Flow gives this to the model once it has opened this thread there, in a moment."}'
   on_session_end:
     - command: flow-hook '{ Stopped 20 250 }'
 

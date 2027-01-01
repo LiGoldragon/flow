@@ -170,6 +170,13 @@ pub struct Close {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Find(pub alloc::vec::Vec<Seat>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Undone {
     Closing(signal_flow::PaneId),
     Delivering(signal_flow::FlowId),
@@ -198,6 +205,7 @@ pub enum Emission {
     Prompt(Prompt),
     Rest(Rest),
     Close(Close),
+    Find(Find),
     Note(Note),
 }
 #[rustfmt::skip]
@@ -211,6 +219,9 @@ pub enum Outcome {
     Prompting(core::result::Result<Put, signal_flow::Refusal>),
     Resting(core::result::Result<Still, signal_flow::Refusal>),
     Closing(core::result::Result<signal_flow::FlowId, signal_flow::Refusal>),
+    Finding(
+        core::result::Result<alloc::vec::Vec<signal_flow::FlowId>, signal_flow::Refusal>,
+    ),
     Noted,
 }
 #[rustfmt::skip]
@@ -232,6 +243,13 @@ impl Emitted for Rest {
 #[rustfmt::skip]
 impl Emitted for Close {
     type Outcome = core::result::Result<signal_flow::FlowId, signal_flow::Refusal>;
+}
+#[rustfmt::skip]
+impl Emitted for Find {
+    type Outcome = core::result::Result<
+        alloc::vec::Vec<signal_flow::FlowId>,
+        signal_flow::Refusal,
+    >;
 }
 #[rustfmt::skip]
 impl Emitted for Note {

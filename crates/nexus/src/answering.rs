@@ -237,13 +237,17 @@ impl signal_flow::Answering for Asked {
     }
 
     fn metaflows_with_ids(&self) -> Result<Vec<Listing>, Output> {
-        let rows = self.flows.rows().into_iter();
-        let listed = rows.filter_map(|Row { permaflow: row, .. }| {
+        let rows = self.flows.rows();
+        let running = rows
+            .iter()
+            .filter_map(|row| row.permaflow.current_option.as_ref());
+        let there = self.flows.there(running)?;
+        let listed = rows.into_iter().filter_map(|Row { permaflow: row, .. }| {
             Some(Listing {
                 address: row.address_option?,
-                state: match row.current_option {
-                    Some(current) => State::Awake(current.flow_id),
-                    None => State::Asleep,
+                state: match row.current_option.map(|current| current.flow_id) {
+                    Some(flow) if there.contains(&flow) => State::Awake(flow),
+                    _ => State::Asleep,
                 },
             })
         });

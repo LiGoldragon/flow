@@ -15,6 +15,7 @@ use signal_flow::{
 use crate::curriculum::Composing;
 use crate::index::{Chosen, Flows, Indexing};
 use crate::mail::Tending;
+use crate::matrix::Begun;
 use crate::permaflow::Continuing;
 
 /// Each is done by whoever has the permaflow in hand.
@@ -57,9 +58,12 @@ impl Launching for Flows {
         let (opened, _) = self.open(row, &self.record(flow)?, &flow.session_id, Some(flow))?;
         let flow = opened.flow_id.clone();
         self.anew(&row.permaflow_id, &flow, |row| row.again(opened))?;
-        let mut heard = self.heard();
-        let heard = heard.entry(flow.clone()).or_default();
-        (heard.opened, heard.unopened) = (heard.opened + 1, false);
+        {
+            let mut heard = self.heard();
+            let heard = heard.entry(flow.clone()).or_default();
+            (heard.opened, heard.unopened) = (heard.opened + 1, false);
+        }
+        self.entitle(&row.permaflow_id)?;
         Ok(flow)
     }
 
@@ -107,10 +111,6 @@ trait Opening {
         session: &SessionId,
         again: Option<&Current>,
     ) -> Result<(Opened, Vec<Part>), Refusal>;
-
-    /// Has the translator open or close, and asks it again where it ended in it:
-    /// done once more, either is as if done once.
-    fn insist(&self, emission: &Emission) -> Result<Outcome, Refusal>;
 }
 
 impl Opening for Flows {
@@ -143,7 +143,11 @@ impl Opening for Flows {
                     row.next_option = Some(Next(next.clone()));
                     (row.handover(using), row.pending.0.clone())
                 })?;
-                self.begin(&next.flow_id, &record)?;
+                self.begin(Begun {
+                    flow_id: next.flow_id.clone(),
+                    address: row.address()?.clone(),
+                    model_record: record.clone(),
+                })?;
                 let after = Some(pending.clone()).filter(|pending| !pending.is_empty());
                 let before = handover?.map(Part::Handover).into_iter();
                 let before = before.chain(after.map(AfterHandover).map(Part::AfterHandover));
@@ -157,6 +161,7 @@ impl Opening for Flows {
         let before = match &begun {
             Ok(told) => {
                 self.pass(id, |row| row.follow(told, kept))?;
+                self.entitle(id)?;
                 row.current_option.as_ref()
             }
             Err(_) => {
@@ -213,14 +218,5 @@ impl Opening for Flows {
         ]);
         told.extend(row.configuration.purpose_option.clone().map(Part::Purpose));
         Ok((opened, told))
-    }
-
-    fn insist(&self, emission: &Emission) -> Result<Outcome, Refusal> {
-        loop {
-            match self.emit(emission.clone()) {
-                Err(Refusal::Unobserved(Unobserved::Unanswered)) => self.pause(),
-                outcome => return outcome,
-            }
-        }
     }
 }

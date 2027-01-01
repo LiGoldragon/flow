@@ -32,7 +32,7 @@ use crate::tuning::{
     Herdr, Holding, HookProgram, Interrupting, Keys, Menu, Pane_Data, Pasted, Repeated_Data,
     Served, Sign, Stay, Tuning,
 };
-use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still};
+use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still, Title};
 
 /// What it says of a harness the living is asked something in, or has a menu
 /// open in.
@@ -262,15 +262,19 @@ impl Harnessing for Paned<'_> {
         Ok(())
     }
 
-    fn find(&self, seats: &[&Seat]) -> Result<Vec<FlowId>, Refusal> {
+    fn find(&self, seats: &[&Seat]) -> Result<Vec<Seat>, Refusal> {
         let mut found = Vec::new();
+        let seated = |seat: &Seat| Seat {
+            pane_id: self.pane(&seat.flow_id, &seat.pane_id),
+            ..seat.clone()
+        };
         if let Some(served) = &self.keys.served_option {
             let Ok(Threads { life, .. }) = served.attach() else {
                 return Ok(found);
             };
             for seat in seats {
                 if self.is_seated(seat, &life)? {
-                    found.push(seat.flow_id.clone());
+                    found.push(seated(seat));
                 }
             }
             return Ok(found);
@@ -280,10 +284,33 @@ impl Harnessing for Paned<'_> {
                 Err(Said::Unobserved(Unobserved::Unsubmitted)) => {}
                 Err(said) if said.gone() => {}
                 Err(said @ Said::Unobserved(_)) => return Err(said.into()),
-                _ => found.push(seat.flow_id.clone()),
+                _ => found.push(seated(seat)),
             }
         }
         Ok(found)
+    }
+
+    fn title(&self, title: &Title) -> Result<Put, Refusal> {
+        let (seat, directory) = (&title.seat, &self.tuning.directory);
+        let Some(mut place) = directory.placed(&seat.flow_id) else {
+            return Ok(Put::Gone);
+        };
+        place.label = title.address.word();
+        match self.tuning.herdr.label(&place.pane, &place.label) {
+            Err(said) if said.gone() => return Ok(Put::Gone),
+            labelled => labelled?,
+        }
+        let kept = directory.place(&seat.flow_id, &place);
+        kept.map_err(|error| Refusal::Unmade(error.to_string()))?;
+        let Some(naming) = &self.keys.naming_option else {
+            return Ok(Put::Received);
+        };
+        let order = Prompt {
+            seat: seat.clone(),
+            reaching: Reaching::Sending,
+            part_vector: Vec::new(),
+        };
+        self.prompt(&order, format!("{}{}", naming.0, place.label))
     }
 }
 
@@ -1225,11 +1252,11 @@ trait Shutting {
     /// The pane that is kept for a flow, or else the one it is said to be in.
     fn pane(&self, flow: &FlowId, said: &PaneId) -> PaneId;
 
-    /// Closes the pane of this flow, if any, and what Herdr brought back in its
-    /// place: a shell alone, of nobody's. Takes away what it had. What the living has
-    /// beside it is his. The name of a pane is not enough: a Herdr that was killed may
-    /// have given it once more. A window that is on another thread than this is his,
-    /// too: that is left, and false is said.
+    /// Closes the pane of this flow, if any, and what Herdr brought back in its place, by
+    /// this label or the one it had: a shell alone, of nobody's. Takes away what it had.
+    /// What the living has beside it is his. The name of a pane is not enough: a Herdr
+    /// that was killed may have given it once more. A window that is on another thread
+    /// than this is his, too: that is left, and false is said.
     fn shut(
         &self,
         flow: &FlowId,
@@ -1261,8 +1288,13 @@ impl Shutting for Paned<'_> {
         let herdr = &self.tuning.herdr;
         let own = herdr.named(flow)?.unwrap_or_else(|| self.pane(flow, said));
         let kept = self.tuning.directory.placed(flow);
-        let is_window = kept.is_some_and(|place| !place.life.is_empty());
-        for pane in herdr.labelled(label)? {
+        let is_window = kept.as_ref().is_some_and(|place| !place.life.is_empty());
+        let had = kept.map(|place| place.label).filter(|had| had != label);
+        let mut panes = herdr.labelled(label)?;
+        if let Some(had) = had {
+            panes.append(&mut herdr.labelled(&had)?);
+        }
+        for pane in panes {
             let is_shell = || herdr.reads(&pane.0).is_err_and(|said| said.gone());
             if herdr.whose(&pane)?.is_none() && is_shell() {
                 herdr.close(&pane)?;
@@ -1441,6 +1473,9 @@ trait Calling {
     /// The flow that a pane was made for, by the environment of its shell: one that
     /// Herdr brought back has none.
     fn whose(&self, pane: &PaneId) -> Result<Option<FlowId>, Said>;
+
+    /// Gives the workspace that this pane was made with this label.
+    fn label(&self, pane: &PaneId, label: &str) -> Result<(), Said>;
 
     /// The pane that each workspace of this label was made with. What is split off
     /// beside it, or is in another tab, has another number: Herdr gives none twice in
@@ -1651,6 +1686,13 @@ impl Calling for Herdr {
             Some(FlowId(flow.to_owned()))
         });
         Ok(flow)
+    }
+
+    fn label(&self, pane: &PaneId, label: &str) -> Result<(), Said> {
+        let there = self.call("pane.get", json!({ "pane_id": pane.0 }))?;
+        let workspace = &there["pane"]["workspace_id"];
+        let labelled = json!({ "workspace_id": workspace, "label": label });
+        self.call("workspace.rename", labelled).map(drop)
     }
 
     fn labelled(&self, label: &str) -> Result<Vec<PaneId>, Said> {

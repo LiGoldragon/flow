@@ -8,20 +8,21 @@
 ; again, it closes that one's pane once it has all that opens the next. Opened is
 ; up and ready to be prompted; one that does not come up is closed. The pane of
 ; each flow is kept: so an Open or a Close that was not answered is asked again,
-; and leaves no harness that nobody knows. A harness that is not there any more
-; is Gone; one with a question to the living, or a menu of his, is Blocked, and
-; is not prompted. One is Cut that ended in the meantime, and is there again: it
-; is to be opened again.
+; and leaves no harness that nobody knows; and one that is found is given with the
+; pane it has. A harness that is not there any more is Gone; one with a question to the
+; living, or a menu of his, is Blocked, and is not prompted. One is Cut that ended in
+; the meantime, and is there again: it is to be opened again.
 Emission
 [ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Features Tokens Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
-[ Open Prompt Rest Close Find Note ]
+[ Open Prompt Rest Close Find Title Note ]
 [ Opening.Result<Opened Refusal>
   Prompting.Result<Put Refusal>
   Resting.Result<Still Refusal>
   Closing.Result<FlowId Refusal>
-  Finding.Result<⟦ FlowId ⟧ Refusal>
+  Finding.Result<⟦ Seat ⟧ Refusal>
+  Titling.Result<Put Refusal>
   Noted ]
 [ Open.{ Address Option<Root> Target ModelId Effort Features SessionId Option<Current> SystemText }
   Opened.{ FlowId SessionId PaneId }
@@ -70,6 +71,10 @@ Emission
   ; Which of these are there: the harness of each, and not its pane alone.
   Find.⟦ Seat ⟧
 
+  ; Its permaflow has another address: that is the title of its session, and of its pane,
+  ; from here on, and its turn goes on. One that is Gone has it as it is opened again.
+  Title.{ Seat Address }
+
   ; Whose, and what was not done.
-  Undone.[ Closing.PaneId Delivering.FlowId Refreshing.FlowId Watching.FlowId ]
+  Undone.[ Closing.PaneId Delivering.FlowId Refreshing.FlowId Watching.FlowId Titling.FlowId ]
   Note.{ Address Undone Refusal } ]

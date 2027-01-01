@@ -47,8 +47,8 @@ def day(place, system, code):
     say("its address passes to another: what was asked, and is due, is the first one's still")
     open_to = system.send(code, "Question.«moved: LATER which roof?»")
     code.takes("moved:")
-    old, other = system.address, Thread(place, "{ Audit System }", "Haiku")
-    system.moves("{ Design System }")
+    old, other = system.address, Thread(place, "{ Main Audit System }", "Haiku")
+    system.moves("{ Main Design System }")
     other.moves(old)
     said = place.flow(f"Send.{{ {old} Result.{{ {open_to} «astray: slate.» }} }}", code)
     assert said == f"Refused.AskedBy.{system.address}", said
@@ -439,6 +439,46 @@ def typed(place, system, code):
     assert not system.given("Reminder."), "what came back is due no more"
 
 
+def names(place, system, code):
+    """Its address is another, in a turn and at rest: it is told so once, its titles are
+    that, and who knows it by the one it had reaches it."""
+    old, flow = code.address, code.id
+    system.send(code, "Order.«WORK:10 dig.»")
+    code.works()
+    for at, new in enumerate(["{ Flow Code Other }", "{ Main Code Third }"]):
+        say(new, ["in its turn", "at rest"][at])
+        code.moves(new)
+        place.until(lambda: new in place.title(code.pane), 20, "what he sees there has it")
+        if code.model != "Sol":
+            assert place.labels().count(new) == 1 and old not in place.labels(), place.labels()
+        for word in [f"{at} first:", f"{at} next:"]:
+            said = place.flow(f"Send.{{ {old} Notice.«{word} by the old one.» }}", system)
+            assert said.startswith("Sent."), said
+            code.takes(word)
+            code.rests()
+        assert code.together([f"Address.{new}", f"{at} first:"]), "it is told with what comes next"
+        assert not code.together([f"Address.{new}", f"{at} next:"]), "and once"
+    assert code.id == flow and list(code.given("dig.").values()) == [1], "its turn went on"
+
+    say("who has it open again, and the next flow, by the old one")
+    code.dies()
+    place.flow(f"Send.{{ {old} Notice.«awake: it is.» }}", system)
+    code.takes("awake:")
+    code.rests()
+    place.until(lambda: new in place.title(code.pane), 20, "what he sees there has it")
+    said = place.flow(f"RefreshWith.{{ {old} Some.Text.«after: go on.» }}")
+    assert said.startswith(("RefreshedWith.", "RefreshDue.")), said
+    place.until(lambda: code.together([f"Address.{new}", "after:"]), 60, "the next is told it")
+    if code.model != "Sol":
+        place.until(lambda: place.labels().count(new) == 1, 20, "one pane of that name")
+
+    say("another has the old one, and is reached by it")
+    other = Thread(place, old, "Haiku")
+    place.flow(f"Send.{{ {old} Notice.«other: it is another’s.» }}", system)
+    other.takes("other:")
+    assert not code.given("other:")
+
+
 def storm(place, system, code):
     """Three write to it while it is refreshed and cut by Escape, and then also
     renewed and reset, which cut its turns: what was of these is given again. A
@@ -447,7 +487,7 @@ def storm(place, system, code):
     keep()
     half = time.time() + float(os.environ.get("STORM", 180)) / 2
     over = 2 * half - time.time()
-    senders = [system, Thread(place, "{ Audit System }", "Haiku"), Thread(place, "{ Design Flow }", "Haiku")]
+    senders = [system, Thread(place, "{ Main Audit System }", "Haiku"), Thread(place, "{ Flow Design Flow }", "Haiku")]
     sent, cuts, alone = [], [], []
 
     def writes(sender, name):
@@ -522,10 +562,10 @@ if __name__ == "__main__":
     run, kind = globals()[sys.argv[1]], sys.argv[2]
     place = Place(served=kind == "Served")
     say(run.__name__, kind, place.root, "-", run.__doc__)
-    system = Thread(place, "{ Direction System }", "Haiku")
+    system = Thread(place, "{ Main Direction System }", "Haiku")
     if kind == "Hermes":
         place.hermes()
-    code = Thread(place, "{ Code Flow }", {"Claude": "Haiku", "Codex": "Luna", "Served": "Luna", "OpenCode": "Terra", "Hermes": "Sol"}[kind])
+    code = Thread(place, "{ Flow Code Flow }", {"Claude": "Haiku", "Codex": "Luna", "Served": "Luna", "OpenCode": "Terra", "Hermes": "Sol"}[kind])
     try:
         run(place, system, code)
     except Exception:

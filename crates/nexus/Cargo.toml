@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "The Flow Nexus: the index of permaflows, and what is done with their flows"
 
+[features]
+datom = ["meta-signal-flow/datom", "signal-flow/datom"]
+
 [dependencies]
 datom-codec.workspace = true
 flow-emission.workspace = true

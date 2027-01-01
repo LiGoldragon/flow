@@ -15,6 +15,7 @@ extern crate alloc;
 )]
 pub struct Row {
     pub permaflow: signal_flow::Permaflow,
+    pub address_vector: alloc::vec::Vec<signal_flow::Address>,
     pub due_vector: alloc::vec::Vec<Due>,
 }
 #[rustfmt::skip]
@@ -25,6 +26,7 @@ pub struct Row {
 )]
 pub struct Begun {
     pub flow_id: signal_flow::FlowId,
+    pub address: signal_flow::Address,
     pub model_record: meta_signal_flow::ModelRecord,
 }
 #[rustfmt::skip]
@@ -36,6 +38,7 @@ pub struct Begun {
 pub struct Stand {
     pub flow_id: signal_flow::FlowId,
     pub turning_option: core::option::Option<Turning>,
+    pub left_option: core::option::Option<signal_flow::Left>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

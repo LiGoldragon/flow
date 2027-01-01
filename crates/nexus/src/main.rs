@@ -24,6 +24,7 @@ fn main() -> io::Result<()> {
         let asked = Asked {
             flows: asked.clone(),
             caller: call.flow_id_option,
+            left: call.left_option,
         };
         stream.say(&call.input.answer(&asked))
     })?;

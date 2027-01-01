@@ -1,6 +1,6 @@
 {
   { PLACE/curriculum/curriculum.sock 30000 }
-  { Outside Flow }
+  { Main Outside Flow }
   [ Spirit Intent ]
   3
   [ { Haiku Claude claude-haiku-5-5 Native.medium 160000 }
@@ -8,7 +8,7 @@
     { Terra OpenCode played/model Native.medium 160000 }
     { Sol Hermes of-flow/model Native.medium 160000 } ]
   20000
-  Some.{ Direction System }
+  Some.{ Main Direction System }
   15000
   250
 }

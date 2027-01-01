@@ -73,6 +73,7 @@ impl Announcing for Tuning {
             for harness in harnesses {
                 let _ = NEXUS.with_limits(LIMITS).ask::<Output>(&Call {
                     flow_id_option: None,
+                    left_option: None,
                     input: Input::HarnessUp(harness.target.clone()),
                 });
             }
@@ -114,6 +115,7 @@ impl Calling for Connection {
                     (Some(flow), Ok(tuning)) if is_report => tuning.directory.report(flow, input),
                     _ => NEXUS.with_limits(self.limits()).ask::<Output>(&Call {
                         flow_id_option,
+                        left_option: None,
                         input,
                     }),
                 };

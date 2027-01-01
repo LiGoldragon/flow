@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "1.19.0"
+version = "1.20.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -14,6 +14,11 @@ publish = false
 signal-flow = { path = "crates/signal" }
 meta-signal-flow = { path = "crates/meta-signal" }
 flow-emission = { path = "crates/emission" }
+flow-nexus = { path = "crates/nexus" }
+
+# 1.19.0, whose store flow-over reads.
+signal-flow-former = { package = "signal-flow", git = "https://github.com/LiGoldragon/flow", rev = "d1a4b24410ede3c9c3d2706c07e0a7b719057c77" }
+meta-signal-flow-former = { package = "meta-signal-flow", git = "https://github.com/LiGoldragon/flow", rev = "d1a4b24410ede3c9c3d2706c07e0a7b719057c77" }
 
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"] }

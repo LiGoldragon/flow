@@ -1,8 +1,11 @@
 ; What the Flow Nexus's public socket is given: one input of its ordinary
 ; contract, with the FlowId of the flow it is from, or none where no flow
-; sends it. The answer is that contract's Output.
+; sends it; and where a hook had left that, for nobody heard it then, when it was left:
+; of that flow no other was left at that moment, and it is heeded once, however often it
+; is told. The answer is that contract's Output.
 Library
 [ :signal_flow:[ FlowId Input ] ]
-[ Call.{ Option<FlowId> Input } ]
+[ Call.{ Option<FlowId> Option<Left> Input }
+  Left.Integer ]
 []
 []

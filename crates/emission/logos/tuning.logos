@@ -123,6 +123,9 @@ Library
   ; in the harness, those would take that: the message is not put in until it is
   ; begun, and one that interrupts it interrupts it before.
   ;
+  ; A message that begins with its Naming, if any, is an order to the harness, which its
+  ; model is not given: the session has the rest of it as its title from then on.
+  ;
   ; Where a flow is over, and its pane closed, the program that is run then, if
   ; any, has one word more: the session.
   ;
@@ -216,11 +219,12 @@ Library
   Stay.{ Sign Back Whole }
   Stays.⟦ Stay ⟧
   Holding.{ Look Times Most Longest Sign Empty Edge Stays Clear Restore Gather Ended Torn Menu Lettered Pasted }
+  Naming.String
   Over.⟦ Argument ⟧
   Served.{ SocketPath CallTimeout Pause }
   Attach.⟦ Argument ⟧
   Way.[
-    Pane.{ Interrupting Before After Option< Holding > Over Option< Served > }
+    Pane.{ Interrupting Before After Option< Holding > Option< Naming > Over Option< Served > }
     Gateway.{ Attach CallTimeout Pause } ]
   Harness.{ Target New Again ⟦ Word ⟧ ⟦ Effect ⟧ ⟦ Feature ⟧ Way }
 

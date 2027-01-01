@@ -11,8 +11,8 @@ use flow_emission::Drawing;
 use meta_signal_flow::{ModelRecord, SETTINGS, Settings};
 use signal_flow::id::Id;
 use signal_flow::{
-    Address, Configuration, Continuity, Current, Delivered, Edit, Effort, Features, FlowId, Model,
-    Modules, Next, Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said,
+    Address, Configuration, Continuity, Current, Delivered, Edit, Effort, Features, FlowId, Left,
+    Model, Modules, Next, Pending, Permaflow, PermaflowId, PreviousFlows, Refusal, RequestId, Said,
     Tokens, Waiting,
 };
 use tokio::sync::{Mutex, MutexGuard, OwnedMutexGuard};
@@ -67,6 +67,8 @@ pub struct Heard {
     pub covered: Vec<RequestId>,
     /// It may be in a turn, for all that its harness told.
     pub turning: bool,
+    /// The last that was heeded of what its hook had left.
+    pub left: Option<Left>,
     /// Somebody waits until it rests: a turn may end, and another begin, before.
     pub watched: bool,
     /// It was there before a start, of this Nexus or of its harness: where it is gone
@@ -103,6 +105,7 @@ impl Turned for Heard {
         Stand {
             flow_id: flow.clone(),
             turning_option: turning,
+            left_option: self.left,
         }
     }
 
@@ -115,6 +118,7 @@ impl Turned for Heard {
             turning: is_turning,
             began,
             waits,
+            left: stand.and_then(|stand| stand.left_option),
             ..Self::default()
         }
     }
@@ -174,7 +178,13 @@ pub trait Indexing {
     fn set(&self, settings: &Settings) -> io::Result<()>;
 
     /// Keeps what a flow is started with, where nothing is kept of it yet.
-    fn begin(&self, flow: &FlowId, record: &ModelRecord) -> Result<(), Refusal>;
+    fn begin(&self, begun: Begun) -> Result<(), Refusal>;
+
+    /// Whether this flow was last told another address than this.
+    fn misnamed(&self, flow: &FlowId, address: &Address) -> bool;
+
+    /// It was told this one.
+    fn named(&self, flow: &FlowId, address: &Address) -> Result<(), Refusal>;
 
     /// What a flow runs with: what the settings hold for its model now, where
     /// that is in the harness it was started in, and else what it was started
@@ -251,21 +261,37 @@ impl Indexing for Flows {
         Ok(())
     }
 
-    fn begin(&self, flow: &FlowId, record: &ModelRecord) -> Result<(), Refusal> {
+    fn begin(&self, begun: Begun) -> Result<(), Refusal> {
         let mut matrix = self.0.matrix.blocking_lock();
-        match matrix.begun(flow) {
+        match matrix.begun(&begun.flow_id) {
             Some(_) => Ok(()),
-            None => matrix.begin(Begun {
-                flow_id: flow.clone(),
-                model_record: record.clone(),
-            }),
+            None => matrix.begin(begun),
         }
+    }
+
+    fn misnamed(&self, flow: &FlowId, address: &Address) -> bool {
+        let matrix = self.0.matrix.blocking_lock();
+        let begun = matrix.begun(flow);
+        begun.is_some_and(|begun| begun.address != *address)
+    }
+
+    fn named(&self, flow: &FlowId, address: &Address) -> Result<(), Refusal> {
+        let mut matrix = self.0.matrix.blocking_lock();
+        let Some(begun) = matrix.begun(flow).cloned() else {
+            return Ok(());
+        };
+        matrix.begin(Begun {
+            address: address.clone(),
+            ..begun
+        })
     }
 
     fn record(&self, flow: &Current) -> Result<ModelRecord, Refusal> {
         let settings = self.settings();
         let matrix = self.0.matrix.blocking_lock();
-        let (begun, now) = (matrix.begun(&flow.flow_id), settings.chosen(&flow.model));
+        let begun = matrix.begun(&flow.flow_id);
+        let begun = begun.map(|begun| &begun.model_record);
+        let now = settings.chosen(&flow.model);
         let other =
             |begun: &&ModelRecord| !now.as_ref().is_ok_and(|now| now.target == begun.target);
         begun
@@ -290,10 +316,10 @@ impl Indexing for Flows {
                 waiting: Waiting(Vec::new()),
                 pending: Pending(Vec::new()),
             };
-            let due_vector = Vec::new();
             rows.push(Row {
                 permaflow,
-                due_vector,
+                address_vector: Vec::new(),
+                due_vector: Vec::new(),
             });
             Ok(id)
         })
@@ -303,24 +329,12 @@ impl Indexing for Flows {
         // Nobody starts a flow there meanwhile.
         let takes_away = matches!(edit, Edit::NoConfiguration | Edit::NoAddress);
         let _hands = takes_away.then(|| self.hands(id));
+        let renames = matches!(edit, Edit::Address(_));
         let heard = self.heard();
         let told = self.change(|rows| {
             let place = rows.place(By::Permaflow(id))?;
             if let Edit::Address(address) = &edit {
-                let taken = rows.place(By::Address(address));
-                if taken.is_ok_and(|taken| taken != place) {
-                    return Err(Refusal::AddressTaken(address.clone()));
-                }
-                let had = rows[place]
-                    .permaflow
-                    .address_option
-                    .replace(address.clone());
-                if let Some(had) = had {
-                    let named = rows.iter_mut().flat_map(|row| row.permaflow.lists());
-                    let named = named.flatten().filter_map(Lettered::address);
-                    let named = named.filter(|named| **named == had);
-                    named.for_each(|named| *named = address.clone());
-                }
+                rows.rename(place, address)?;
             }
             let permaflow = &mut rows[place].permaflow;
             if takes_away && permaflow.current_option.is_some() {
@@ -343,6 +357,7 @@ impl Indexing for Flows {
                         return Err(Refusal::Configured(had));
                     }
                     permaflow.address_option = None;
+                    rows[place].address_vector.clear();
                     return Ok(rows.withdraw(&had, &heard));
                 }
             }
@@ -351,6 +366,9 @@ impl Indexing for Flows {
         drop(heard);
         for told in told {
             self.tended(told);
+        }
+        if renames {
+            self.title(id);
         }
         Ok(())
     }
@@ -405,6 +423,10 @@ pub trait Tabling {
     /// Which row it is.
     fn place(&self, by: By<'_>) -> Result<usize, Refusal>;
 
+    /// Gives one this address, and with it each letter that names the one it had. It is
+    /// reached by that still, until another is given it.
+    fn rename(&mut self, place: usize, address: &Address) -> Result<(), Refusal>;
+
     /// An id that nothing has.
     fn request_id(&mut self) -> RequestId;
 
@@ -434,11 +456,42 @@ impl Tabling for [Row] {
                     || previous.any(|previous| previous.flow_id == *flow)
             }
         });
+        let found = found.or_else(|| match by {
+            By::Address(address) => self
+                .iter()
+                .position(|row| row.address_vector.contains(address)),
+            _ => None,
+        });
         found.ok_or_else(|| match by {
             By::Address(address) => Refusal::UnknownAddress(address.clone()),
             By::Permaflow(id) => Refusal::UnknownPermaflow(id.clone()),
             By::Flow(flow) | By::AnyFlow(flow) => Refusal::UnknownFlow(flow.clone()),
         })
+    }
+
+    fn rename(&mut self, place: usize, address: &Address) -> Result<(), Refusal> {
+        let has = |row: &Row| row.permaflow.address_option.as_ref() == Some(address);
+        if self
+            .iter()
+            .position(has)
+            .is_some_and(|taken| taken != place)
+        {
+            return Err(Refusal::AddressTaken(address.clone()));
+        }
+        for row in self.iter_mut() {
+            row.address_vector.retain(|had| had != address);
+        }
+        let row = &mut self[place];
+        let had = row.permaflow.address_option.replace(address.clone());
+        let Some(had) = had.filter(|had| had != address) else {
+            return Ok(());
+        };
+        row.address_vector.push(had.clone());
+        let letters = self.iter_mut().flat_map(|row| row.permaflow.lists());
+        let named = letters.flatten().filter_map(Lettered::address);
+        let named = named.filter(|named| **named == had);
+        named.for_each(|named| *named = address.clone());
+        Ok(())
     }
 
     fn request_id(&mut self) -> RequestId {

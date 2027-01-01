@@ -51,6 +51,7 @@ impl Reminding for Flows {
             for Row {
                 permaflow,
                 due_vector,
+                ..
             } in rows
             {
                 let due = due_vector.extract_if(.., |due| due.moment.0 <= now);

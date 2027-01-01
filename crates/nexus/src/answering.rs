@@ -7,10 +7,10 @@ use flow_emission::Reaching;
 use meta_signal_flow::Settings;
 use signal_curriculum_nexus::Target;
 use signal_flow::{
-    Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Listing, MatrixFault, Message,
-    Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal, Remind_Data,
-    Report_Data, RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending, StartWith_Data,
-    State, Using,
+    Address, EditPermaflow_Data, FlowId, Interrupt_Data, Keep_Data, Left, Listing, MatrixFault,
+    Message, Output, Permaflow, PermaflowId, Reached, RefreshWith_Data, Refreshing, Refusal,
+    Remind_Data, Report_Data, RequestId, Send_Data, SendFlow_Data, SendPermaflow_Data, Sending,
+    StartWith_Data, State, Using,
 };
 
 use crate::index::{By, Flows, Indexing, Tabling};
@@ -24,6 +24,8 @@ use crate::reminder::{Reminding, Timing};
 pub struct Asked {
     pub flows: Flows,
     pub caller: Option<FlowId>,
+    /// When its hook had left what is told here.
+    pub left: Option<Left>,
 }
 
 /// What the flow that asks does.
@@ -258,7 +260,7 @@ impl signal_flow::Answering for Asked {
     /// It waits for nothing that a harness does: that harness waits for it.
     fn report(&self, report: &Report_Data) -> Result<FlowId, Output> {
         let caller = self.caller()?;
-        self.flows.report(caller, report.clone())?;
+        self.flows.report(caller, self.left, report.clone())?;
         Ok(caller.clone())
     }
 

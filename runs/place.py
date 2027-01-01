@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 
 HERE = pathlib.Path(__file__).resolve().parent
 BEGAN = time.time()
@@ -258,9 +259,18 @@ trust_level = "trusted"
         """What there is to see where a run has failed."""
         for pane in [*self.panes(), *self.windows]:
             say(pane, self.screen(pane))
-        for address in re.findall(r"\{ (\{ \w+ \w+ \})", self.flow("MetaflowsWithIds")):
+        for address in re.findall(r"\{ (\{ [\w ]+ \})", self.flow("MetaflowsWithIds")):
             say(self.flow(f"Read.{address}"))
         say("journal:", (self.root / "journal").read_text()[-3000:])
+
+    def labels(self):
+        """What Herdr calls each workspace."""
+        return [there["label"] for there in self.ask_herdr("workspace.list")["result"]["workspaces"]]
+
+    def title(self, pane):
+        """What he sees there, and the title of it."""
+        there = self.ask_herdr("pane.get", pane_id=pane)["result"]["pane"]
+        return there.get("terminal_title", "") + self.screen(pane)
 
     def screen(self, pane):
         return "\n" + "\n".join(f"      | {line.rstrip()}" for line in self.lines(pane) if line.strip())
@@ -427,8 +437,12 @@ class Thread:
         self.place.until(lambda: self.current[5] != "[]", 20, f"{self.address} works")
 
     def archived(self, flow):
-        """Whether Claude's session of this flow is marked so that his app shows it no more."""
-        return any((self.place.root / "claude/projects").glob(f"*/{flow}*/archived.json"))
+        """Whether Claude's session of this flow is marked so that his app shows it no more:
+        it does, where the transcript is younger than the mark says."""
+        for mark in (self.place.root / "claude/projects").glob(f"*/{flow}*/archived.json"):
+            at = datetime.fromisoformat(json.loads(mark.read_text())["at"]).timestamp()
+            return mark.parent.with_suffix(".jsonl").stat().st_mtime <= at
+        return False
 
     def follows(self, before, seconds=90):
         """Waits until another flow runs there, with the pane of the one before closed."""

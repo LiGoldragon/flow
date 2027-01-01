@@ -2,7 +2,7 @@
 // All that is Flow's stands in the variables of the pane, as it is declared.
 import { spawn } from "node:child_process"
 
-export const { agent, keys, hooks } = JSON.parse(process.env.FLOW_PLUGIN)
+export const { agent, keys, naming, hooks } = JSON.parse(process.env.FLOW_PLUGIN)
 
 const run = (command, told) =>
   new Promise((said) => {

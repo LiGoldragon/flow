@@ -37,7 +37,7 @@ mod shown;
 
 pub use generated::*;
 #[cfg(feature = "emit")]
-pub use left::{Answered, Leaving, Left, Relaying};
+pub use left::{Answered, Held, Leaving, Relaying};
 #[cfg(feature = "emit")]
 pub use life::{Life, Living};
 #[cfg(feature = "emit")]

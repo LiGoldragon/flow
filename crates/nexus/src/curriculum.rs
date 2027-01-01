@@ -18,7 +18,8 @@ use signal_flow::{Permaflow, Refusal};
 use crate::permaflow::Continuing;
 
 pub trait Composing {
-    /// The system prompt and the first prompt of this permaflow's next flow.
+    /// The system prompt and the first prompt of this permaflow's next flow. Of its
+    /// address Curriculum has two words, and gives them back as they are.
     fn compose(&self, row: &Permaflow, target: &Target) -> Result<StartupComposition, Refusal>;
 }
 
@@ -31,7 +32,7 @@ impl Composing for Settings {
         let asked = self.asked(Call(Input::ComposeStartup(StartupSelection {
             caller_faculty: CallerFaculty {
                 faculty_role: FacultyRole(address.role.0.clone()),
-                faculty_domain: FacultyDomain(address.domain.0.clone()),
+                faculty_domain: FacultyDomain(address.function.0.clone()),
             },
             target: target.clone(),
             system_modules: SystemModules(system),

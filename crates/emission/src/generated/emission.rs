@@ -177,11 +177,22 @@ pub struct Find(pub alloc::vec::Vec<Seat>);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Title {
+    pub seat: Seat,
+    pub address: signal_flow::Address,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Undone {
     Closing(signal_flow::PaneId),
     Delivering(signal_flow::FlowId),
     Refreshing(signal_flow::FlowId),
     Watching(signal_flow::FlowId),
+    Titling(signal_flow::FlowId),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -206,6 +217,7 @@ pub enum Emission {
     Rest(Rest),
     Close(Close),
     Find(Find),
+    Title(Title),
     Note(Note),
 }
 #[rustfmt::skip]
@@ -219,9 +231,8 @@ pub enum Outcome {
     Prompting(core::result::Result<Put, signal_flow::Refusal>),
     Resting(core::result::Result<Still, signal_flow::Refusal>),
     Closing(core::result::Result<signal_flow::FlowId, signal_flow::Refusal>),
-    Finding(
-        core::result::Result<alloc::vec::Vec<signal_flow::FlowId>, signal_flow::Refusal>,
-    ),
+    Finding(core::result::Result<alloc::vec::Vec<Seat>, signal_flow::Refusal>),
+    Titling(core::result::Result<Put, signal_flow::Refusal>),
     Noted,
 }
 #[rustfmt::skip]
@@ -246,10 +257,11 @@ impl Emitted for Close {
 }
 #[rustfmt::skip]
 impl Emitted for Find {
-    type Outcome = core::result::Result<
-        alloc::vec::Vec<signal_flow::FlowId>,
-        signal_flow::Refusal,
-    >;
+    type Outcome = core::result::Result<alloc::vec::Vec<Seat>, signal_flow::Refusal>;
+}
+#[rustfmt::skip]
+impl Emitted for Title {
+    type Outcome = core::result::Result<Put, signal_flow::Refusal>;
 }
 #[rustfmt::skip]
 impl Emitted for Note {

@@ -16,7 +16,7 @@ tree() { nix flake prefetch --json "$1" | jq -r .storePath; }
 export CURRICULUM_REFERENCE="$(tree "$curriculum")/reference"
 export HERDR_RULES="$(tree github:herdrdev/herdr/v0.9.5)/src/detect/manifests"
 out=${OUT:-$(mktemp -d)}
-[ $# -gt 0 ] || set -- $(for run in day ends menu typed storm; do echo $run-Claude $run-Codex $run-Served $run-OpenCode $run-Hermes; done)
+[ $# -gt 0 ] || set -- $(for run in day ends menu typed names storm; do echo $run-Claude $run-Codex $run-Served $run-OpenCode $run-Hermes; done)
 for run; do
   timeout 600 python3 -B "$here/runs.py" ${run%-*} ${run#*-} > "$out/$run" 2>&1 < /dev/null &
 done

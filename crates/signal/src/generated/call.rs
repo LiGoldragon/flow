@@ -15,10 +15,18 @@ extern crate alloc;
 )]
 pub struct Call {
     pub flow_id_option: core::option::Option<signal_flow::FlowId>,
+    pub left_option: core::option::Option<Left>,
     pub input: signal_flow::Input,
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Left(pub i64);
+#[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(2861761207204697016i64),
+    ::signal::ContractDigest(2207848024441173031i64),
     &[::signal_flow::DIGEST],
 );

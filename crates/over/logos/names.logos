@@ -1,0 +1,13 @@
+; The names of three, for the addresses of two: under each domain, those that are to be
+; of it, each with what it has today, and a Mark for whoever reads the list, which
+; changes nothing in what is done.
+Library
+[ :signal_flow:[ Address Domain ] ]
+[ Today.Address
+  New.Address
+  Mark.[ Plain Unsure.String Gone.String ]
+  Renaming.{ Today New Mark }
+  Named.{ Domain ⟦ Renaming ⟧ }
+  Names.⟦ Named ⟧ ]
+[]
+[]

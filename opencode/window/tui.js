@@ -1,10 +1,12 @@
 // Flow's part in OpenCode's window. Before that is shown, it opens the session
 // of the flow in it. Then it has two keys for Flow: after the first, what is
 // pasted and entered goes to the session past the line the living is typing,
-// and the second stops a turn.
-import { agent, keys, tell } from "../hooks.js"
+// and the second stops a turn. What is given and begins with the naming is the title of
+// the session from then on.
+import { agent, keys, naming, tell } from "../hooks.js"
 
-const { FLOW_SESSION, FLOW_TITLE: title, FLOW_MODEL, FLOW_EFFORT = "" } = process.env
+const { FLOW_SESSION, FLOW_MODEL, FLOW_EFFORT = "" } = process.env
+let title = process.env.FLOW_TITLE
 
 const open = async ({ session }, sessionID) => {
   const isThere = await session.get({ sessionID }).catch(() => undefined)
@@ -47,6 +49,10 @@ export default {
       const text = given
       given = undefined
       if (!text) return false
+      if (text.startsWith(naming)) {
+        title = text.slice(naming.length)
+        return void client.session.update({ sessionID: FLOW_SESSION, title })
+      }
       void client.session.prompt({ sessionID: FLOW_SESSION, text })
     }
     const commands = [

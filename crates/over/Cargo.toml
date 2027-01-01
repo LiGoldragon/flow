@@ -1,0 +1,29 @@
+[package]
+name = "flow-over"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The store of a Flow before 1.20.0, made one of this, with the names of three"
+
+[features]
+default = ["datom"]
+datom = []
+
+[dependencies]
+datom-codec.workspace = true
+flow-nexus = { workspace = true, features = ["datom"] }
+matrix-engine.workspace = true
+meta-signal-flow = { workspace = true, features = ["datom"] }
+meta-signal-flow-former = { workspace = true, features = ["datom"] }
+protos.workspace = true
+rkyv.workspace = true
+signal = { workspace = true, features = ["datom"] }
+signal-flow = { workspace = true, features = ["datom"] }
+signal-flow-former = { workspace = true, features = ["datom"] }
+translator.workspace = true
+
+[lints]
+workspace = true

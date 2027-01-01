@@ -24,5 +24,6 @@
         [ { 200 \u0005 } { 1 «\u001b[200~ \u001b[201~\u0003» } ]
         [ { 2 «\u001b[A» } { 1 \u007f } ]
         None
+        Some.«/rename »
         []
         Some.{ PLACE/codex.sock 30000 250 } } }

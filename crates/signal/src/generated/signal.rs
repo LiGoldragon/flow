@@ -46,6 +46,24 @@ pub struct RequestId(pub crate::id::Id);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 #[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
+pub struct Domain(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for Domain {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct Role(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
@@ -64,10 +82,10 @@ impl datom_codec::Keying for Role {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 #[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Domain(pub alloc::string::String);
+pub struct Function(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
-impl datom_codec::Keying for Domain {
+impl datom_codec::Keying for Function {
     fn as_word(&self) -> &str {
         datom_codec::Keying::as_word(&self.0)
     }
@@ -81,9 +99,20 @@ impl datom_codec::Keying for Domain {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Address {
-    pub role: Role,
+pub struct Words {
     pub domain: Domain,
+    pub role: Role,
+    pub function: Function,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct FormerWords {
+    pub role: Role,
+    pub function: Function,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -212,7 +241,7 @@ pub struct Configuration {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Edit {
-    Address(Address),
+    Address(crate::address::Address),
     Model(Model),
     Effort(Effort),
     Purpose(Purpose),
@@ -319,7 +348,7 @@ pub enum Message {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct ToOne_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub message: Message,
 }
 #[rustfmt::skip]
@@ -329,7 +358,7 @@ pub struct ToOne_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct ToSeveral_Data {
-    pub address_vector: alloc::vec::Vec<Address>,
+    pub address_vector: alloc::vec::Vec<crate::address::Address>,
     pub message: Message,
 }
 #[rustfmt::skip]
@@ -350,7 +379,7 @@ pub enum Sending {
 )]
 pub enum Reached {
     Sent(RequestId),
-    Down(Address),
+    Down(crate::address::Address),
     Refused(Refusal),
 }
 #[rustfmt::skip]
@@ -360,7 +389,7 @@ pub enum Reached {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Said {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub request_id: RequestId,
     pub string: alloc::string::String,
 }
@@ -371,7 +400,7 @@ pub struct Said {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Delivered_Living_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub request_id: RequestId,
     pub context: Context,
     pub verbatim: Verbatim,
@@ -383,7 +412,7 @@ pub struct Delivered_Living_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Delivered_Task_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub request_id: RequestId,
     pub minutes: Minutes,
     pub string: alloc::string::String,
@@ -406,7 +435,7 @@ pub struct Reminder_Data {
 )]
 pub struct RefreshFailed_Data {
     pub request_id: RequestId,
-    pub address: Address,
+    pub address: crate::address::Address,
     pub refusal: Refusal,
 }
 #[rustfmt::skip]
@@ -637,7 +666,7 @@ pub struct PreviousFlows(pub alloc::vec::Vec<PreviousFlow>);
 )]
 pub struct Permaflow {
     pub permaflow_id: PermaflowId,
-    pub address_option: core::option::Option<Address>,
+    pub address_option: core::option::Option<crate::address::Address>,
     pub configuration: Configuration,
     pub handover_option: core::option::Option<Handover>,
     pub current_option: core::option::Option<Current>,
@@ -663,7 +692,7 @@ pub enum State {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Listing {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub state: State,
 }
 #[rustfmt::skip]
@@ -701,21 +730,21 @@ pub enum MatrixFault {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Refusal {
-    Down(Address),
-    UnknownAddress(Address),
+    Down(crate::address::Address),
+    UnknownAddress(crate::address::Address),
     UnknownPermaflow(PermaflowId),
     UnknownFlow(FlowId),
     Replaced(FlowId),
     UnknownModel(Model),
     UnknownFeature(FeatureName),
-    AddressTaken(Address),
-    AskedBy(Address),
+    AddressTaken(crate::address::Address),
+    AskedBy(crate::address::Address),
     NoAddress(PermaflowId),
     NoModel(PermaflowId),
     NoFlow,
     NoHandover,
     NoHandoverFile(Path),
-    Running(Address),
+    Running(crate::address::Address),
     Unbegun,
     Untuned,
     UnknownHarness(signal_curriculum_nexus::Target),
@@ -727,7 +756,7 @@ pub enum Refusal {
     MatrixFault(MatrixFault),
     Gateway(alloc::string::String),
     Untaken(alloc::string::String),
-    Configured(Address),
+    Configured(crate::address::Address),
     NotOpen(RequestId),
 }
 #[rustfmt::skip]
@@ -747,7 +776,7 @@ pub struct EditPermaflow_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Send_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub message: Message,
 }
 #[rustfmt::skip]
@@ -777,7 +806,7 @@ pub struct SendFlow_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Interrupt_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub message: Message,
 }
 #[rustfmt::skip]
@@ -787,7 +816,7 @@ pub struct Interrupt_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Remind_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub minutes: Minutes,
     pub string: alloc::string::String,
 }
@@ -798,7 +827,7 @@ pub struct Remind_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct StartWith_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub handover_option: core::option::Option<Handover>,
 }
 #[rustfmt::skip]
@@ -808,7 +837,7 @@ pub struct StartWith_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct RefreshWith_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub handover_option: core::option::Option<Handover>,
 }
 #[rustfmt::skip]
@@ -818,7 +847,7 @@ pub struct RefreshWith_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Keep_Data {
-    pub address: Address,
+    pub address: crate::address::Address,
     pub handover: Handover,
 }
 #[rustfmt::skip]
@@ -846,14 +875,14 @@ pub enum Input {
     SendSeveral(alloc::vec::Vec<Sending>),
     Interrupt(Interrupt_Data),
     Remind(Remind_Data),
-    Start(Address),
+    Start(crate::address::Address),
     StartWith(StartWith_Data),
-    TakeDown(Address),
-    Refresh(Address),
+    TakeDown(crate::address::Address),
+    Refresh(crate::address::Address),
     RefreshWith(RefreshWith_Data),
-    HarnessReset(Address),
+    HarnessReset(crate::address::Address),
     Keep(Keep_Data),
-    Read(Address),
+    Read(crate::address::Address),
     ReadPermaflow(PermaflowId),
     Metaflows,
     MetaflowsWithIds,
@@ -884,11 +913,11 @@ pub enum Output {
     Kept,
     Permaflow(Permaflow),
     PermaflowRead(Permaflow),
-    Listed(alloc::vec::Vec<Address>),
+    Listed(alloc::vec::Vec<crate::address::Address>),
     ListedWithIds(alloc::vec::Vec<Listing>),
     Reported(FlowId),
     Resumed(alloc::vec::Vec<FlowId>),
-    Down(Address),
+    Down(crate::address::Address),
     NoHandover,
     NoHandoverFile(Path),
     RefreshDue(FlowId),
@@ -920,25 +949,42 @@ pub trait Answering {
         interrupt: &Interrupt_Data,
     ) -> core::result::Result<RequestId, Output>;
     fn remind(&self, remind: &Remind_Data) -> core::result::Result<RequestId, Output>;
-    fn start(&self, address: &Address) -> core::result::Result<FlowId, Output>;
+    fn start(
+        &self,
+        address: &crate::address::Address,
+    ) -> core::result::Result<FlowId, Output>;
     fn start_with(
         &self,
         start_with: &StartWith_Data,
     ) -> core::result::Result<FlowId, Output>;
-    fn take_down(&self, address: &Address) -> core::result::Result<FlowId, Output>;
-    fn refresh(&self, address: &Address) -> core::result::Result<FlowId, Output>;
+    fn take_down(
+        &self,
+        address: &crate::address::Address,
+    ) -> core::result::Result<FlowId, Output>;
+    fn refresh(
+        &self,
+        address: &crate::address::Address,
+    ) -> core::result::Result<FlowId, Output>;
     fn refresh_with(
         &self,
         refresh_with: &RefreshWith_Data,
     ) -> core::result::Result<FlowId, Output>;
-    fn harness_reset(&self, address: &Address) -> core::result::Result<FlowId, Output>;
+    fn harness_reset(
+        &self,
+        address: &crate::address::Address,
+    ) -> core::result::Result<FlowId, Output>;
     fn keep(&self, keep: &Keep_Data) -> core::result::Result<(), Output>;
-    fn read(&self, address: &Address) -> core::result::Result<Permaflow, Output>;
+    fn read(
+        &self,
+        address: &crate::address::Address,
+    ) -> core::result::Result<Permaflow, Output>;
     fn read_permaflow(
         &self,
         permaflow_id: &PermaflowId,
     ) -> core::result::Result<Permaflow, Output>;
-    fn metaflows(&self) -> core::result::Result<alloc::vec::Vec<Address>, Output>;
+    fn metaflows(
+        &self,
+    ) -> core::result::Result<alloc::vec::Vec<crate::address::Address>, Output>;
     fn metaflows_with_ids(
         &self,
     ) -> core::result::Result<alloc::vec::Vec<Listing>, Output>;
@@ -1048,7 +1094,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(5701607782314965608i64),
+    ::signal::ContractDigest(-1604298880981607051i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

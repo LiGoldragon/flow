@@ -1,6 +1,8 @@
 {
   "git+https://github.com/LiGoldragon/datom-codec?rev=af2c61709a13ed0d6b1b708ad7ac230918fb415b#0.43.0": "1rr9d2351f8rzmyr93xqygdvx6zy4p6wp50zv389bchw76mrb3bq",
   "git+https://github.com/LiGoldragon/datom-codec?rev=af2c61709a13ed0d6b1b708ad7ac230918fb415b#datom-codec-derive@0.36.0": "1rr9d2351f8rzmyr93xqygdvx6zy4p6wp50zv389bchw76mrb3bq",
+  "git+https://github.com/LiGoldragon/flow?rev=d1a4b24410ede3c9c3d2706c07e0a7b719057c77#meta-signal-flow@1.19.0": "15d596i4mxwn1n4f5ni33qq34aa65w8kdlw7jn3mrk5p5ijvfmzb",
+  "git+https://github.com/LiGoldragon/flow?rev=d1a4b24410ede3c9c3d2706c07e0a7b719057c77#signal-flow@1.19.0": "15d596i4mxwn1n4f5ni33qq34aa65w8kdlw7jn3mrk5p5ijvfmzb",
   "git+https://github.com/LiGoldragon/logos-zero?rev=750804a0b434367d558c5fd5ab0a198effc6ccd2#55.0.0": "1h228m6vh4sawki0lli1421z092h9hyfcbgr6wy1yd6pihmy64jf",
   "git+https://github.com/LiGoldragon/matrix-engine?rev=0a5146fd3dc91a9c1be0b929cb9a06240babcbb6#0.20.1": "1gfkjm6f1hzh8nv076l1l7rr27adgn5rp386r4922bkbdf1px0an",
   "git+https://github.com/LiGoldragon/matrix.git?rev=403422674d4dfe6e1f5a20a5b1f327dd3ea53535#matrix@0.2.0": "1gp4ywsgd5q415symigbg290imbm1lwcdlv20r5ljiyzjfb73624",

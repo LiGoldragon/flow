@@ -11,7 +11,7 @@ use crate::session::Beginning;
 use crate::shown::Showing;
 use crate::tuned::Declared;
 use crate::tuning::{Harness, Tuning};
-use crate::{Close, Emission, Find, Open, Opened, Outcome, Prompt, Put, Rest, Seat, Still};
+use crate::{Close, Emission, Find, Open, Opened, Outcome, Prompt, Put, Rest, Seat, Still, Title};
 
 /// Who asked for one may have ended since, and another asks for it once more: what
 /// the first began is done before the second looks at what is there.
@@ -29,18 +29,21 @@ pub trait Harnessing {
 
     fn close(&self, close: &Close) -> Result<(), Refusal>;
 
-    /// The flows whose harness is there, of these. Where nobody is there to say so,
-    /// none is.
-    fn find(&self, seats: &[&Seat]) -> Result<Vec<FlowId>, Refusal>;
+    /// Where those of these flows are whose harness is there. Where nobody is there to
+    /// say so, none is.
+    fn find(&self, seats: &[&Seat]) -> Result<Vec<Seat>, Refusal>;
+
+    /// Gives a flow that is there this title.
+    fn title(&self, title: &Title) -> Result<Put, Refusal>;
 }
 
 trait Finding {
     /// Those of them that are there, in whichever harness.
-    fn found(&self, find: &Find) -> Result<Vec<FlowId>, Refusal>;
+    fn found(&self, find: &Find) -> Result<Vec<Seat>, Refusal>;
 }
 
 impl Finding for Tuning {
-    fn found(&self, find: &Find) -> Result<Vec<FlowId>, Refusal> {
+    fn found(&self, find: &Find) -> Result<Vec<Seat>, Refusal> {
         let mut found = Vec::new();
         for Harness { target, .. } in &self.harness_vector {
             let seats = find.0.iter().filter(|seat| seat.target == *target);
@@ -64,7 +67,8 @@ impl Following for Emission {
             Self::Open(open) => open.current_option.as_ref().map(|before| &before.flow_id),
             Self::Prompt(Prompt { seat, .. })
             | Self::Rest(Rest(seat))
-            | Self::Close(Close { seat, .. }) => Some(&seat.flow_id),
+            | Self::Close(Close { seat, .. })
+            | Self::Title(Title { seat, .. }) => Some(&seat.flow_id),
             Self::Find(_) | Self::Note(_) => None,
         }
     }
@@ -103,6 +107,10 @@ impl Emittable for Emission {
             Self::Find(find) => {
                 let found = tuning.as_ref().map_err(Refusal::clone);
                 Outcome::Finding(found.and_then(|tuning| tuning.found(find)))
+            }
+            Self::Title(title) => {
+                let titles = || way(&title.seat.target).and_then(|way| way.title(title));
+                Outcome::Titling(OPENING.alone(&title.seat.flow_id, titles))
             }
             Self::Note(note) => {
                 eprintln!("{}", note.word());

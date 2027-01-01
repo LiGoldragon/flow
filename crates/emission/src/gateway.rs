@@ -11,7 +11,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{Value, from_slice, json};
-use signal_flow::{Delivered, Effort, FlowId, PaneId, Refusal, SessionId, Tokens};
+use signal_flow::{Delivered, Effort, PaneId, Refusal, SessionId, Tokens};
 use translator::Worded;
 use tungstenite::client;
 use tungstenite::client::IntoClientRequest;
@@ -23,7 +23,7 @@ use crate::link::Linking;
 use crate::session::{Beginning, Drawing};
 use crate::shown::Reading;
 use crate::tuning::{Effect, Gateway_Data, Harness, Tuning};
-use crate::{Close, Open, Opened, Prompt, Put, Reaching, Seat, Sized_Data, Still, Untaken};
+use crate::{Close, Open, Opened, Prompt, Put, Reaching, Seat, Sized_Data, Still, Title, Untaken};
 
 /// The name Flow has there: its plugin's, and that of who made a session of a
 /// flow, or gave it a message.
@@ -126,7 +126,7 @@ impl Harnessing for Gated<'_> {
     }
 
     /// One that was opened in a life of the gateway before this one is not.
-    fn find(&self, seats: &[&Seat]) -> Result<Vec<FlowId>, Refusal> {
+    fn find(&self, seats: &[&Seat]) -> Result<Vec<Seat>, Refusal> {
         let Ok(mut line) = self.gateway.attach() else {
             return Ok(Vec::new());
         };
@@ -135,7 +135,15 @@ impl Harnessing for Gated<'_> {
             there.is_ok_and(|there| !there.outlives(&seat.pane_id))
         };
         let there = seats.iter().filter(|seat| is_there(seat));
-        Ok(there.map(|seat| seat.flow_id.clone()).collect())
+        Ok(there.map(|seat| Seat::clone(seat)).collect())
+    }
+
+    fn title(&self, title: &Title) -> Result<Put, Refusal> {
+        let mut line = self.gateway.attached()?;
+        let session = &title.seat.session_id;
+        let there = line.there(session)?;
+        line.title(session, &there, &title.address.word())?;
+        Ok(Put::Received)
     }
 }
 
@@ -227,8 +235,11 @@ trait Hosting {
     /// How a flow that rests now came to: by what was told of its turns.
     fn rested(&self, seat: &Seat, there: &Value) -> Still;
 
-    /// Makes a session, with a title that no other has.
+    /// Makes a session, with this title.
     fn create(&mut self, given: Value, title: &str) -> Result<SessionId, Said>;
+
+    /// Gives a session that is so this title, and behind it what no other has.
+    fn title(&mut self, session: &SessionId, there: &Value, title: &str) -> Result<(), Said>;
 
     /// Whether the flow's prompt is there for a session. One that will not take
     /// is Untaken; the gateway refuses it where the plugin is not there.
@@ -331,16 +342,20 @@ impl Hosting for Line<TcpStream> {
     fn create(&mut self, given: Value, title: &str) -> Result<SessionId, Said> {
         let made = self.ask("session.create", given)?;
         let session = SessionId(made["session_id"].as_str().unwrap_or_default().to_owned());
+        self.title(&session, &made, title)?;
+        Ok(session)
+    }
+
+    fn title(&mut self, session: &SessionId, there: &Value, title: &str) -> Result<(), Said> {
         let title = format!("{title} {}", session.flow().0);
         let named = json!({
             "session_id": session.0,
             "request_id": SessionId::drawn().0,
-            "expected_revision": made["revision"],
+            "expected_revision": there["revision"],
             "operation": "rename",
             "payload": { "title": title },
         });
-        self.ask("session.mutate", named)?;
-        Ok(session)
+        self.ask("session.mutate", named).map(drop)
     }
 
     fn takes(&mut self, session: &SessionId, there: &Value) -> Result<bool, Refusal> {

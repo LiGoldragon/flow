@@ -1,0 +1,15 @@
+; The store of a Flow before 1.20.0, as far as its form is another now, or names one that
+; is.
+Matrix
+[ :signal_flow_former:[ Permaflow RequestId FlowId ]
+  :meta_signal_flow_former:[ ModelRecord ] ]
+[ Row.{ Permaflow ⟦ Due ⟧ }
+  Begun.{ FlowId ModelRecord }
+  Stand.{ FlowId Option<Turning> } ]
+[]
+[]
+[ Began.⟦ RequestId ⟧
+  Waits.⟦ RequestId ⟧
+  Turning.{ Began Waits }
+  Moment.Integer
+  Due.{ RequestId Moment String } ]

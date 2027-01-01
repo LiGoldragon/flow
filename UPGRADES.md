@@ -1,32 +1,56 @@
-# Flow 1.19.0 — made again
+# Flow 1.20.0 — made again
 
-No store of an earlier release is read. An address is two words now, whichever
-they are, where it was two of a list: a store, and `settings.signal`, hold
-addresses, and are of another form. `flow.memory` is left on disk as it is, and
-the Nexus says so in its journal as it first starts. Its own store,
-`permaflows.matrix`, is begun beside it, with nothing in it. So the release
-before can be started in the same place again, with a `settings.signal` of its
-own, and has all it had.
+An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
+where it was two. So the store is of another form, and `settings.signal`, and each message
+of the two contracts.
 
-To come over, each thread keeps its handover, and is taken down: a flow that
-runs on is not known here. What is open is answered before, or asked again
-after, under a new id. The permaflows are minted and edited by the signals that
-made them, and each is given its handover once, by StartWith.
+From 1.17.9 or later, no flow is ended for it, and no handover asked:
 
-From 1.17.9 or later nothing of that is needed: `permaflows.matrix` and `settings.signal`
-stay, all of the one is stopped and all of the other started, and each thread is opened
-again in its own session, with the turn that was cut. `programs.signal` is of another
-form from 1.17.12, and once more from 1.18.0: with the `Pane` of Claude taken over, as
-below, and one word more, `None`, at the end of each `Pane`, it is made anew, and put in
-the place between the two. `flow-compile` makes both files or neither, and writes over
-nothing: so it is run with both datoms in a directory of its own, and `programs.signal` is
-taken from there.
+1. A list says what each address becomes. `flow-over` reads it, and nothing else decides:
+
+       ; Under each domain: what it is today, what it is to be, and a word to whoever reads the list.
+       [ { Main [ { { Direction System } { Main Direction System } Plain } ] }
+         { Flow [ { { Code FlowNexus } { Flow Code Nexus } Unsure.«or Flow?» }
+                  { { Audit Flow } { Flow Audit Nexus } Gone.«nobody needs it» } ] } ]
+
+2. `settings.signal` and `programs.signal` are made anew, by `flow-compile` of this release,
+   with both datoms in a directory of its own. In the settings the two addresses are of
+   three words. In the tuning each `Pane` has one member more, before the program that is
+   run at the end: what an order begins with that gives the session a title,
+   `Some.«/rename »` in Claude, Codex and OpenCode. OpenCode's plugin is told it too, as
+   `Json.{ Variable.FLOW_PLUGIN naming … }`; a window of OpenCode that the release before
+   opened gives that order to its model, so its `Pane` has `None` there as long as one of
+   those runs. The text of the tool is another.
+3. The pair of the release before is stopped. In the place, `flow-over <the list>` makes
+   `flow.matrix` of `permaflows.matrix`, and says of each address what it is now, which of
+   the list are not there, and which are there and not in the list: those keep their two
+   words, and work. It writes over nothing, and makes all of it or nothing. A Nexus that
+   finds the old store alone does not start, and says so.
+4. Both new `.signal` files are put in the place, `opencode/` with them where that is used,
+   and the pair of this release is started. Each thread runs on, in its turn too, with
+   the hook and the tool of the release that opened it. Such a hook cannot read a letter
+   from an address of three words: the translator reads it then.
+
+`permaflows.matrix` has all it had, and the release before can be started on it again, with
+its own two `.signal` files; what came since is not in it, and no new name. To come over once more then,
+`flow.matrix` is taken away first. A store of a release before 1.17.9 is brought to 1.19.0
+first, as its UPGRADES.md says.
+
+Each thread that runs is told its new address with what comes to it next, once:
+`Address.{ Flow Code Nexus }`, before the message. Its workspace in Herdr and its session
+are called so as soon as the pair is up; where he has a menu open, once that is closed. An
+address that was still reaches the thread that had it, in every request, and each answer
+has the new one: so a handover, a file or a letter that names the old one is right still.
+That ends once another permaflow is given it. It is the same with each
+`EditPermaflow.{ k7p2 Address.{ … } }` from now on.
+
+Whoever reads addresses in what Flow answers finds three words there.
 
 Both programs run in one directory, their place, and take no argument:
 
 | in the place | whose | what it is |
 |---|---|---|
-| `permaflows.matrix` | the Nexus | the Matrix |
+| `flow.matrix` | the Nexus | the Matrix |
 | `settings.signal` | the Nexus | what it decides by, read as it starts |
 | `programs.signal` | the translator | what it does things with, read at each call |
 | `nexus`, `nexus-meta` | the Nexus | sockets, in signal |
@@ -70,7 +94,11 @@ of Claude once more: it is to be taken over from `runs/programs.datom`, whole; s
 is `-c disable_paste_burst=true` of Codex, with which an Enter that comes right
 after a message is an Enter. What stands last in Claude's marks a session as
 archived: the directory in it is that of Claude, as `$HOME/.claude`, and `sh`,
-`mkdir` and `date` are in the translator's PATH. In the settings a model in Hermes has a name that no
+`mkdir` and `date` are in the translator's PATH. From 1.20.0 its time has thousandths
+of a second, `%FT%T.%3NZ`, and any release can be tuned so: his app passes over a mark
+that says an earlier time than its transcript has, and lists that session beside the new
+one. In whole seconds that was 10 of 17 as it ran, and 11 of 12 in the trials, wherever a
+link is in `projects/`. In the settings a model in Hermes has a name that no
 provider knows, `of-flow/` before its own. With its own name alone no flow of it
 starts.
 
@@ -314,6 +342,10 @@ What is otherwise than before, to who uses it:
   it in Herdr by its name. Where the Nexus was started anew within a second of its start, as
   it had its flows opened again, one could stay without what waited for it: Herdr said that
   its name was used already, each time, until its pane was closed by hand.
+- From 1.20.0 what the hook left is heeded once, also where the Nexus or its translator ends
+  before that was answered: it is told with the moment at which it was left, and the last
+  that was heeded is kept with the turn of its flow. Before, an end was counted once more
+  then, and a message that had come amid that turn was over with it.
 - From 1.17.4 an Interrupt is read about a second later also where messages wait
   in Claude, and so is a second one. It comes behind them there, and Claude begins
   on them as it is stopped: so it is stopped once more, right after that. Before,

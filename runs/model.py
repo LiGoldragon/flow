@@ -50,12 +50,12 @@ class Turn:
     def calls(self):
         """The requests it makes of Flow."""
         calls = []
-        for kind, asker, at, text in re.findall(r"(?:^|\n|\}|\[ ?)(Question|Task)\.\{ (\{ \w+ \w+ \}) (\w{4}) (?:\d+ )?([^«]*«.*?»)", self.new, re.S):
+        for kind, asker, at, text in re.findall(r"(?:^|\n|\}|\[ ?)(Question|Task)\.\{ (\{ [\w ]+ \}) (\w{4}) (?:\d+ )?([^«]*«.*?»)", self.new, re.S):
             if "LATER" not in text:
                 answer = "Result" if kind == "Question" else "Done"
                 calls.append(f"Send.{{ {asker} {answer}.{{ {at} «answered by {self.flow}» }} }}")
         if self.asked and "SILENT" not in self.all:
-            own = re.search(r"Address\.(\{ \w+ \w+ \})", self.all).group(1)
+            own = re.findall(r"Address\.(\{ [\w ]+ \})", self.all)[-1]
             calls.append(f"Keep.{{ {own} Text.«kept by {self.flow}» }}")
         if "SIZE" in self.new:
             calls.append("Metaflows")  # Claude has a turn's last size in its transcript only after its Stop.

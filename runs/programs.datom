@@ -7,8 +7,8 @@
     flow
     «The Flow Nexus: one request, as its datom, answered with the answer’s datom. The sender is never written.
 
-An address is { Role Domain }, as { Direction System } or { Code example }. A message goes to one with Send:
-Send.{ { Direction System } Question.«…» } gives Sent.q3w5, the id of what was sent: admitted, not yet read.
+An address is { Domain Role Function }, as { Main Direction System } or { Flow Code example }. A message goes to one with Send:
+Send.{ { Main Direction System } Question.«…» } gives Sent.q3w5, the id of what was sent: admitted, not yet read.
 
 What can be sent so:
 Order.«…»  Question.«…»  Notice.«…»  Task.{ 30 «…» }, with its minutes  Living.{ «context» «his words» }
@@ -18,23 +18,24 @@ A text of one word is written bare, without « »: Result.{ q3w5 yes }
 
 What you send is put in at once, also where the one it is for is at work.
 
-What reaches you has its sender first, then its id: Question.{ { Direction System } q3w5 «…» } is asked by Direction System. You answer it by calling this tool with Send.{ { Direction System } Result.{ q3w5 «…» } }, before your turn ends: what you say in chat reaches no thread. A Task is answered in the same way with its Done; the others take no answer.
+What reaches you has its sender first, then its id: Question.{ { Main Direction System } q3w5 «…» } is asked by Main Direction System. You answer it by calling this tool with Send.{ { Main Direction System } Result.{ q3w5 «…» } }, before your turn ends: what you say in chat reaches no thread. A Task is answered in the same way with its Done; the others take no answer.
 
-Interrupt.{ { Code example } Order.«…» } stops it, then sends. Interrupted.q3w5: it is stopped, or is once the living has closed the editor he has open there; what you sent comes next, and is not yet read.
-SendSeveral.[ ToOne.{ { Code example } Order.«…» } ToSeveral.{ [ { Code example } { Direction System } ] Notice.«…» } ]
-Remind.{ { Direction System } 30 «…» } reminds that address in 30 minutes.
-Start.{ Code example } starts it from its last flow’s handover; StartWith.{ { Code example } None } starts it without one. TakeDown.{ Code example } ends it.
-Refresh.{ Code example } starts its next flow from the handover it kept, and closes the old one; NoHandover: it kept none, and nothing was done. RefreshDue.f58186: that flow is in a turn, and is refreshed when it ends. RefreshWith.{ { Code example } Some.Path./absolute/path } uses that file this once.
-HarnessReset.{ Code example } ends its harness and opens it again, on the same conversation. A message to one whose harness is gone opens it so too.
-Keep.{ { Role Domain } Text.«The whole handover» } or Keep.{ { Role Domain } Path./absolute/path } gives your flow’s one handover; use your own address. It is the whole request: it is not put in a Send. When the next flow starts, the translator reads the file whole as it is then. Keep answers Kept; it does not start another flow.
+Interrupt.{ { Flow Code example } Order.«…» } stops it, then sends. Interrupted.q3w5: it is stopped, or is once the living has closed the editor he has open there; what you sent comes next, and is not yet read.
+SendSeveral.[ ToOne.{ { Flow Code example } Order.«…» } ToSeveral.{ [ { Flow Code example } { Main Direction System } ] Notice.«…» } ]
+Remind.{ { Main Direction System } 30 «…» } reminds that address in 30 minutes.
+Start.{ Flow Code example } starts it from its last flow’s handover; StartWith.{ { Flow Code example } None } starts it without one. TakeDown.{ Flow Code example } ends it.
+Refresh.{ Flow Code example } starts its next flow from the handover it kept, and closes the old one; NoHandover: it kept none, and nothing was done. RefreshDue.f58186: that flow is in a turn, and is refreshed when it ends. RefreshWith.{ { Flow Code example } Some.Path./absolute/path } uses that file this once.
+HarnessReset.{ Flow Code example } ends its harness and opens it again, on the same conversation. A message to one whose harness is gone opens it so too.
+Keep.{ { Domain Role Function } Text.«The whole handover» } or Keep.{ { Domain Role Function } Path./absolute/path } gives your flow’s one handover; use your own address. It is the whole request: it is not put in a Send. When the next flow starts, the translator reads the file whole as it is then. Keep answers Kept; it does not start another flow.
 HandoverRequest.q3w5, from the Nexus: your handover is due. Give it with Keep, and end your turn: your next flow starts when the turn ends, and what you have running ends with it. Until then nothing more is put to you: it waits for your next flow.
+Address.{ Flow Code example }, before what comes to you: that is your own address. Where you had another, it is this from now on; an address that was, of two words or three, still reaches the one that had it, and answers say the new one.
 AfterHandover.[ … ], in a first prompt: what the flow before yours was given as it wrote that handover and after, and what it was asked and has not answered. It is told you, not sent again: that flow was given it, and may not have done it. A Question and a Task in it are still to be answered. Of the rest, do nothing that the handover says is done. Where it does not say so, ask its sender whether it is, and end your turn: the answer comes to you, and you do it only if that says it is not done.
-Typed.{ q3w5 «…» }: what the living typed to the flow before yours, which had no time for it. Reminder.{ q3w5 «…» }: a reminder asked for, or that of a Task you gave whose minutes have passed. RefreshFailed.{ q3w5 { Code example } NoHandover }: that one runs on in its old flow, and why. Refused.{ q3w5 UnknownFlow.f58186 }: that flow ended before it was given what you sent by SendFlow; Send reaches the next. Refused.{ q3w5 Gateway.«…» }: its harness would not take what you sent, and says why; it was not read, and nothing is open of it.
-Read.{ Code example } shows its permaflow: last what waits to be put in, and what is still open there.  Metaflows lists every address, MetaflowsWithIds with what runs.
+Typed.{ q3w5 «…» }: what the living typed to the flow before yours, which had no time for it. Reminder.{ q3w5 «…» }: a reminder asked for, or that of a Task you gave whose minutes have passed. RefreshFailed.{ q3w5 { Flow Code example } NoHandover }: that one runs on in its old flow, and why. Refused.{ q3w5 UnknownFlow.f58186 }: that flow ended before it was given what you sent by SendFlow; Send reaches the next. Refused.{ q3w5 Gateway.«…» }: its harness would not take what you sent, and says why; it was not read, and nothing is open of it.
+Read.{ Flow Code example } shows its permaflow: last what waits to be put in, and what is still open there.  Metaflows lists every address, MetaflowsWithIds with what runs.
 SendPermaflow.{ k7p2 Notice.«…» } and SendFlow.{ f58186 Notice.«…» } send by ID.
-MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Address.{ Code example } }, and so Model.Opus, Effort.Native.high, Purpose.«…», Modules.[ { Intent chat Single.0 } ], Features.[ NoBashTool ], Root./home/li/primary. Continuity.Manual has it refreshed by a Refresh alone, however large it is; Continuity.OneShot has it taken down once its work is done: as it rests, with nothing open that it was asked, or asked; Continuity.Maintained is neither. StartWith.{ { Code example } None } starts its first flow. After its TakeDown, EditPermaflow.{ k7p2 NoConfiguration }, then NoAddress, gives its address up, for another to take; ReadPermaflow.k7p2 shows what is kept of it.
+MintPermaflow gives Minted.k7p2, a new permaflow, then EditPermaflow.{ k7p2 Address.{ Flow Code example } }, and so Model.Opus, Effort.Native.high, Purpose.«…», Modules.[ { Intent chat Single.0 } ], Features.[ NoBashTool ], Root./home/li/primary. Continuity.Manual has it refreshed by a Refresh alone, however large it is; Continuity.OneShot has it taken down once its work is done: as it rests, with nothing open that it was asked, or asked; Continuity.Maintained is neither. StartWith.{ { Flow Code example } None } starts its first flow. After its TakeDown, EditPermaflow.{ k7p2 NoConfiguration }, then NoAddress, gives its address up, for another to take; ReadPermaflow.k7p2 shows what is kept of it.
 
-Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refused.… says why a request was not done; Refused.Replaced.f58186: the flow after that one is being started; Send reaches it. Refused.Unbegun: the next flow did not say it had its first prompt, and the one before runs on. Refused.NotOpen.q3w5: your Result, Done or Withdrawal was not sent: what it names is not open there, for it was never asked, is answered already, or was withdrawn. Refused.AskedBy.{ Direction System }: nor was this: that one asked it, and it goes there. Unsubmitted, alone or in a Refused: nothing was done, for the one that does it was not up: send it again. Unanswered: it may have been done, or not: Read shows it.»
+Down.{ Flow Code example }: nothing runs there, and nothing sent there is kept. Refused.… says why a request was not done; Refused.Replaced.f58186: the flow after that one is being started; Send reaches it. Refused.Unbegun: the next flow did not say it had its first prompt, and the one before runs on. Refused.NotOpen.q3w5: your Result, Done or Withdrawal was not sent: what it names is not open there, for it was never asked, is answered already, or was withdrawn. Refused.AskedBy.{ Main Direction System }: nor was this: that one asked it, and it goes there. Unsubmitted, alone or in a Refused: nothing was done, for the one that does it was not up: send it again. Unanswered: it may have been done, or not: Read shows it.»
     «One request, as its datom.» }
   [ { Claude
       [ { Flag.--session-id «» Session } ]
@@ -89,9 +90,10 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
           { [ «[Pasted» «─ ↑ » «─ ↓ » ]
             [ { 200 «\u001b[97;5u\u001b[98;3u» } { 1 «\u001b[127u\u001b[200~ \u001b[201~\u001b[A» } ]
             [ { 1 «\u001b[115;5u» } { 200 «\u001b[101;5u\u001b[102;5u» } { 400 «\u001b[117;5u» } { 1 «\u001b[B» } { 200 «\u001b[97;5u\u001b[98;3u» } { 1 «\u001b[3~\u001b[121;5u» } ] } }
+        Some.«/rename »
         [ sh -c «for told in PLACE/claude/projects/*/"$0".jsonl; do
           mark=${told%.jsonl}/archived.json
-          if [ -f "$told" ]; then mkdir -p "${mark%/*}" && printf '{"archived":true,"at":"%s","by":"flow"}' "$(date -u +%FT%TZ)" > "$mark"; fi
+          if [ -f "$told" ]; then mkdir -p "${mark%/*}" && printf '{"archived":true,"at":"%s","by":"flow"}' "$(date -u +%FT%T.%3NZ)" > "$mark"; fi
         done» ]
         None } }
     { Codex
@@ -120,6 +122,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         [ { 200 \u0005 } { 1 «\u001b[200~ \u001b[201~\u0003» } ]
         [ { 2 «\u001b[A» } { 1 \u007f } ]
         None
+        Some.«/rename »
         []
         None } }
     { OpenCode
@@ -139,6 +142,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         Json.{ Variable.OPENCODE_CLI_CONFIG_CONTENT plugins JsonText.«["RUNS/../opencode/window"]» }
         Json.{ Variable.FLOW_PLUGIN agent JsonText."flow" }
         Json.{ Variable.FLOW_PLUGIN keys JsonText.«{"give":"f7","enter":"return","stop":"f8"}» }
+        Json.{ Variable.FLOW_PLUGIN naming JsonText.«"/rename "» }
         Json.{ Variable.FLOW_PLUGIN hooks Hooks.[
           { prompted None Prompted.{ [] [] } }
           { stopped None Stopped }
@@ -150,7 +154,7 @@ Down.{ Code example }: nothing runs there, and nothing sent there is kept. Refus
         { NoWebTools [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"webfetch","resource":"*","effect":"deny"},{"action":"websearch","resource":"*","effect":"deny"}]» } ] }
         { NoSkillTool [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"skill","resource":"*","effect":"deny"}]» } ] }
         { NoShell [ Json.{ Variable.OPENCODE_CONFIG_CONTENT permissions JsonText.«[{"action":"shell","resource":"*","effect":"deny"}]» } ] } ]
-      Pane.{ Within.[ { 1 «\u001b[19~» } ] [ { 1 «\u001b[18~» } ] [] None [] None } }
+      Pane.{ Within.[ { 1 «\u001b[19~» } ] [ { 1 «\u001b[18~» } ] [] None Some.«/rename » [] None } }
     { Hermes
       []
       []

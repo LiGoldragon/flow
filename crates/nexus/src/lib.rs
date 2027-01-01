@@ -17,5 +17,8 @@ mod permaflow;
 mod reminder;
 
 pub use answering::Asked;
-pub use index::{Flows, Placed};
+pub use index::{By, Flows, Placed, Tabling};
 pub use mail::Resuming;
+pub use matrix::{
+    Began, Begun, Due, FORMER, Matrix, Moment, Remembering, Row, Stand, Turning, Waits,
+};

@@ -1,7 +1,9 @@
 //! A prompt, as a flow reads it.
 
+use std::mem::take;
+
 use datom_codec::{Budget, Composing, Datom, Datomizable, Error, Path};
-use signal_flow::{Delivered, Handover, Refusal, Text};
+use signal_flow::{Delivered, Event, Handover, Input, Refusal, Text};
 use translator::Worded;
 
 use crate::{Part, Prompt};
@@ -23,6 +25,31 @@ impl Reading for Vec<Delivered> {
             _ => None,
         });
         Some(delivered.collect())
+    }
+}
+
+/// What a hook tells. A harness that runs on has the hook of the release that opened it:
+/// a prompt of this one's may be of a form that it cannot read, and it tells that as what
+/// the living typed.
+pub trait Hearing {
+    /// Each such text that is a prompt of the Nexus's, as what is delivered in it.
+    fn heard(self) -> Self;
+}
+
+impl Hearing for Input {
+    fn heard(mut self) -> Self {
+        if let Self::Report(report) = &mut self
+            && let Event::Prompted(given) | Event::Returned(given) = &mut report.event
+        {
+            let heard = take(given).into_iter().flat_map(|letter| match letter {
+                Delivered::Typed(typed) => {
+                    Vec::shown(&typed.verbatim.0).unwrap_or_else(|| vec![Delivered::Typed(typed)])
+                }
+                letter => vec![letter],
+            });
+            *given = heard.collect();
+        }
+        self
     }
 }
 

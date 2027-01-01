@@ -11,12 +11,13 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nexus::Unobserved;
-use signal_flow::{Call, FlowId, Input, Output, Refusal};
+use signal_flow::{Call, FlowId, Input, Left, Output, Refusal};
 use translator::Worded;
 use translator_contract::{CLASSIC_STOCK_LIMITS, Dialing, NEXUS};
 
 use crate::alone::{Alone, Taking};
 use crate::link::Linking;
+use crate::shown::Hearing;
 use crate::tuning::Directory;
 
 /// How the name of what is left ends.
@@ -27,21 +28,24 @@ static TELLING: Alone = Alone::nobody();
 /// The link of a flow.
 pub trait Leaving {
     /// Leaves this request beside it: what is left later comes later.
-    fn leave(&self, request: &str) -> io::Result<Left>;
+    fn leave(&self, request: &str) -> io::Result<Held>;
 
     /// What is left beside it, in that order.
     fn left(&self) -> io::Result<Vec<PathBuf>>;
+
+    /// When this was left.
+    fn left_at(&self) -> Option<Left>;
 }
 
 /// One that is left, open still to who left it.
-pub struct Left(File);
+pub struct Held(File);
 
 pub trait Answered {
     /// What it was answered, once it is told: it is there no more then.
     fn answer(&mut self) -> io::Result<Option<String>>;
 }
 
-impl Answered for Left {
+impl Answered for Held {
     fn answer(&mut self) -> io::Result<Option<String>> {
         if self.0.metadata()?.nlink() > 0 {
             return Ok(None);
@@ -54,7 +58,7 @@ impl Answered for Left {
 }
 
 impl Leaving for Path {
-    fn leave(&self, request: &str) -> io::Result<Left> {
+    fn leave(&self, request: &str) -> io::Result<Held> {
         let since = SystemTime::now().duration_since(UNIX_EPOCH);
         let at = since.map_err(io::Error::other)?.as_nanos().to_string();
         let (written, left) = (self.with_extension(&at), format!("{at}.{LEFT}"));
@@ -63,7 +67,7 @@ impl Leaving for Path {
         let mut file = file.open(&written)?;
         file.write_all(request.as_bytes())?;
         fs::rename(written, self.with_extension(left))?;
-        Ok(Left(file))
+        Ok(Held(file))
     }
 
     fn left(&self) -> io::Result<Vec<PathBuf>> {
@@ -78,6 +82,11 @@ impl Leaving for Path {
         let mut left: Vec<_> = paths.filter(is_left).collect();
         left.sort();
         Ok(left)
+    }
+
+    fn left_at(&self) -> Option<Left> {
+        let at = self.file_stem().map(Path::new)?.extension()?;
+        at.to_str()?.parse().ok().map(Left)
     }
 }
 
@@ -111,21 +120,22 @@ impl Relaying for Directory {
     fn report(&self, flow: &FlowId, report: Input) -> Result<Output, Unobserved> {
         TELLING.alone(flow, || {
             self.told(flow)?;
-            flow.tells(report)
+            flow.tells(None, report)
         })
     }
 }
 
 trait Telling {
-    /// What the Nexus answers to this, of this flow.
-    fn tells(&self, input: Input) -> Result<Output, Unobserved>;
+    /// What the Nexus answers to this, of this flow, and when it was left.
+    fn tells(&self, left: Option<Left>, input: Input) -> Result<Output, Unobserved>;
 }
 
 impl Telling for FlowId {
-    fn tells(&self, input: Input) -> Result<Output, Unobserved> {
+    fn tells(&self, left: Option<Left>, input: Input) -> Result<Output, Unobserved> {
         NEXUS.with_limits(CLASSIC_STOCK_LIMITS).ask(&Call {
             flow_id_option: Some(self.clone()),
-            input,
+            left_option: left,
+            input: input.heard(),
         })
     }
 }
@@ -143,7 +153,7 @@ impl Told for Directory {
             let Ok(input) = Input::read(&request) else {
                 continue;
             };
-            let answer = flow.tells(input);
+            let answer = flow.tells(left.left_at(), input);
             let answer = answer.map_err(|_| Unobserved::Unsubmitted)?;
             if let Output::Reported(_) | Output::Refused(Refusal::Unbegun) = answer {
                 // Its hook may wait for that, and has it open.

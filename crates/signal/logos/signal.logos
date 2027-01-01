@@ -35,7 +35,8 @@ Signal
 [ :nexus:[ Unobserved ]
   :signal_curriculum_nexus:[ ModuleReference Target ]
   :signal_curriculum_nexus:CurriculumRefusal.Refusal
-  :crate:id:[ Id ] ]
+  :crate:id:[ Id ]
+  :crate:address:[ Address ] ]
 [ MintPermaflow
   EditPermaflow.{ PermaflowId Edit }
   Send.{ Address Message }
@@ -87,10 +88,16 @@ Signal
   FlowId.String
   RequestId.Id
 
-  ; Who is spoken to: any two words.
-  Role.String
+  ; Who is spoken to. An Address is written as Words are, and nothing else here says in
+  ; which order; what is kept of it is the same in any. One given before 1.20.0 is
+  ; written as FormerWords, until the permaflow is given another. What names an address
+  ; that it had reaches it still, as long as no other was given that; the answer has the
+  ; one it has now.
   Domain.String
-  Address.{ Role Domain }
+  Role.String
+  Function.String
+  Words.{ Domain Role Function }
+  FormerWords.{ Role Function }
 
   ; What a permaflow is started with. The modules' own kinds say which of the
   ; two prompts each is in; a Default effort is the model's. What a feature does

@@ -3,6 +3,7 @@
 
 extern crate self as signal_flow;
 
+pub mod address;
 #[rustfmt::skip]
 #[path = "generated/call.rs"]
 mod call;
@@ -11,7 +12,8 @@ mod call;
 mod generated;
 pub mod id;
 
-pub use call::Call;
+pub use address::Address;
+pub use call::{Call, Left};
 pub use generated::*;
 
 /// The refusals which are also answers of their own.

@@ -204,10 +204,10 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flow-emission"
-version = "1.20.4"
+version = "1.20.5"
 dependencies = [
  "datom-codec",
- "meta-signal-flow 1.20.4",
+ "meta-signal-flow 1.20.5",
  "nexus",
  "protos",
  "rkyv",
@@ -215,7 +215,7 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-curriculum-nexus",
- "signal-flow 1.20.4",
+ "signal-flow 1.20.5",
  "translator 0.1.5",
  "translator-contract 0.1.5",
  "tungstenite",
@@ -223,50 +223,50 @@ dependencies = [
 
 [[package]]
 name = "flow-nexus"
-version = "1.20.4"
+version = "1.20.5"
 dependencies = [
  "datom-codec",
  "flow-emission",
  "matrix-engine",
- "meta-signal-flow 1.20.4",
+ "meta-signal-flow 1.20.5",
  "nexus",
  "nexus-querying",
  "rkyv",
  "signal",
  "signal-curriculum-nexus",
- "signal-flow 1.20.4",
+ "signal-flow 1.20.5",
  "tokio",
  "translator-contract 0.1.5",
 ]
 
 [[package]]
 name = "flow-over"
-version = "1.20.4"
+version = "1.20.5"
 dependencies = [
  "datom-codec",
  "flow-nexus",
  "matrix-engine",
  "meta-signal-flow 1.19.0",
- "meta-signal-flow 1.20.4",
+ "meta-signal-flow 1.20.5",
  "protos",
  "rkyv",
  "signal",
  "signal-flow 1.19.0",
- "signal-flow 1.20.4",
+ "signal-flow 1.20.5",
  "translator 0.1.5",
 ]
 
 [[package]]
 name = "flow-translator"
-version = "1.20.4"
+version = "1.20.5"
 dependencies = [
  "flow-emission",
- "meta-signal-flow 1.20.4",
+ "meta-signal-flow 1.20.5",
  "nexus",
  "rustix",
  "serde_json",
  "signal",
- "signal-flow 1.20.4",
+ "signal-flow 1.20.5",
  "translator 0.1.5",
  "translator-contract 0.1.5",
 ]
@@ -458,14 +458,14 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "1.20.4"
+version = "1.20.5"
 dependencies = [
  "datom-codec",
  "protos",
  "rkyv",
  "signal",
  "signal-curriculum-nexus",
- "signal-flow 1.20.4",
+ "signal-flow 1.20.5",
  "translator-contract 0.1.5",
 ]
 
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "signal-flow"
-version = "1.20.4"
+version = "1.20.5"
 dependencies = [
  "datom-codec",
  "nexus",

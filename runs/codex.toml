@@ -11,28 +11,28 @@ any = [{ line_regex = ['(?i)(?:^|·)\s*esc (?:close|cancel|back|clear search/clo
 # He is in the panel beside the thread: his side conversation (/side), his /diff.
 # What is sent would go into that one, or close it, so it waits, as with a menu,
 # until he closes it or goes back to the thread. Where the panel is shown, its bar
-# of tabs is the first line of the window, and its edge is in each line below. Beside
-# it he is in the thread while the line above its prompt ends at the panel, and the
-# panel's last row has no keys of its own.
+# of tabs is the first line of the window, and its edge is in each line below, in a
+# low window to the last. Beside it he is in the thread while the line above its
+# prompt ends at the panel, and the panel's last row has no keys of its own.
 [[rules]]
 id = "flow_panel"
 state = "blocked"
 priority = 1200
 region = "whole_recent"
 visible_blocker = true
-regex = ['\A\s*[^\r\n]*│ [^\r\n│]*×[ \t]+\+[ \t]+›[ \t]*\r?\n(?:[^\r\n]*│[^\r\n]*\r?\n){8}']
-not = [{ regex = ['(?m)^─{8,}│[^\r\n]*\r?\n[›!]', '│(?:[^\r\n│]* focus sidebar)?\s*\z'] }]
+regex = ['\A\s*[^\r\n]*│ [^\r\n│]*×[ \t]+\+[ \t]+›[ \t]*\r?\n(?:(?:[^\r\n]*│[^\r\n]*\r?\n){8}|(?:[^\r\n]*│[^\r\n]*(?:\r?\n|\z))+\z)']
+not = [{ regex = ['(?m)^(?:[^\r\n│]*│ )?─{8,}│[^\r\n]*\r?\n(?:[^\r\n│]*│ )?[›!]', '│(?:[^\r\n│]* focus sidebar)?\s*\z'] }]
 
-# In a window of less than 100 columns the panel has all of it. In a wider one such a
-# first line is a thread's own: an answer that tells of that bar.
+# The panel has all of the window: where that has less than 100 columns, and in each
+# where he has zoomed it (ctrl+x z). Its bar begins after one space; a line of the
+# thread's own begins after two, or with its sign.
 [[rules]]
 id = "flow_panel_alone"
 state = "blocked"
 priority = 1200
 region = "whole_recent"
 visible_blocker = true
-regex = ['\A\s*[^\r\n│]*×[ \t]+\+[ \t]+›[ \t]*(?:[\r\n]|\z)']
-not = [{ regex = ['(?m)^[^\r\n]{100}'] }]
+regex = ['\A(?:[ \t]*\r?\n)* [^\s│][^\r\n│]*×[ \t]+\+[ \t]+›[ \t]*(?:[\r\n]|\z)']
 
 # The Command Center of its agents is open (←, /agents): each letter is a command
 # there, and ctrl+c ends Codex. Its heading is the first line of the window.

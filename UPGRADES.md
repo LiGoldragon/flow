@@ -1,4 +1,4 @@
-# Flow 1.20.4 — made again
+# Flow 1.20.5 — made again
 
 An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
 where it was two. So the store is of another form, and `settings.signal`, and each message
@@ -14,7 +14,7 @@ are laid first, and in this order:
 2. The rules are put in their place, and read.
 3. Herdr calls no thread `unknown` any more. One that stays so has his help (`?`) open in
    Codex: Escape closes it.
-4. The pair goes over, as is told next. From 1.20.0 to 1.20.3 that is an exchange of the
+4. The pair goes over, as is told next. From 1.20.0 to 1.20.4 that is an exchange of the
    two programs and no more.
 
 This release waits where Herdr says `unknown`, until it knows.
@@ -179,7 +179,7 @@ most open menus idle. A message sent into such a menu is not lost, but waits
 until something else happens there. That of Claude is another from 1.17.6: it
 knows the transcript that he opens with ctrl+o, too, so what comes meanwhile is
 given as he closes it. And another from 1.17.10: it knows the menu of a lone `@`.
-That of Codex is another from 1.20.4: where the config of Codex has `animations = false`,
+That of Codex is another from 1.20.5: where the config of Codex has `animations = false`,
 Herdr called it idle through its turns, so a Refresh cut them, a message was gone with a
 harness that ended, and a handover that was still written was said to have failed. What
 Codex says in its status line is read now: `status_line` in its config has to have

@@ -370,6 +370,7 @@ def typed(place, system, code):
     assert list(code.given("alone:")) == [first] and code.told("alone:"), code.given("alone:")
     assert list(code.given("first:")) == [first], code.given("first:")
     assert code.told("first:"), "his line, in the next flow"
+    assert code.begins() == ["UserText", "Handover", "AfterHandover", "Address"], code.begins()
     assert not code.told("covered:"), "he had read it as he wrote the handover"
     code.settles()
 

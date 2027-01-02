@@ -1,4 +1,4 @@
-# Flow 1.21.0 — made again
+# Flow 1.21.1 — made again
 
 An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
 where it was two. So the store is of another form, and `settings.signal`, and each message
@@ -8,6 +8,9 @@ A permaflow has no Purpose any more: `EditPermaflow` takes none, and no first pr
 What `Read` shows of its configuration is six members, where it was seven: the model, the
 effort, the modules, the features, the root and the continuity. Whoever reads it by place
 reads one less after the effort. `flow-over` leaves each Purpose behind, and keeps all else.
+
+In a first prompt the handover comes after the modules, where it came before them, and
+`AfterHandover` right after it.
 
 The rules of Herdr for Codex are others, in `runs/codex.toml`: they are put after Herdr's
 own, and its `server.reload_agent_manifests` has one that runs read them. Nothing is opened

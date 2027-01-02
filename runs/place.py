@@ -368,7 +368,7 @@ class Thread:
         pane = self.pane
         self.stops()
         time.sleep(1)
-        if any(self.shows(start, pane) for start in ["[Pasted", "Handover.", *(f"{kind}." for kind in KINDS)]):
+        if any(self.shows(start, pane) for start in ["[Pasted", "UserText.", "Handover.", *(f"{kind}." for kind in KINDS)]):
             say("he sends it again")
             self.keys("enter", pane=pane)
 
@@ -407,6 +407,11 @@ class Thread:
     def told(self, words):
         """Whether one of its flows was told this of the flow before."""
         return any(words in part for request in self.place.requests() for part in re.findall(AFTER, request["all"], re.S))
+
+    def begins(self):
+        """What its flow's first prompt is made of, in its order."""
+        began = next(request["all"] for request in self.place.requests() if f"\n\nFlowId.{self.id}\n\n" in request["all"])
+        return re.findall(r"^\x1e?(UserText|Handover|AfterHandover|Address)\.", began, re.M)
 
     def takes(self, words, seconds=60):
         """Waits until its model has this, once."""

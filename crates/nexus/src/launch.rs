@@ -149,9 +149,12 @@ impl Opening for Flows {
                     model_record: record.clone(),
                 })?;
                 let after = Some(pending.clone()).filter(|pending| !pending.is_empty());
-                let before = handover?.map(Part::Handover).into_iter();
-                let before = before.chain(after.map(AfterHandover).map(Part::AfterHandover));
-                let parts = before.chain(told).collect();
+                let is_module = |part: &Part| matches!(part, Part::UserText(_));
+                let (modules, itself): (Vec<Part>, Vec<Part>) =
+                    told.into_iter().partition(is_module);
+                let parts = modules.into_iter().chain(handover?.map(Part::Handover));
+                let parts = parts.chain(after.map(AfterHandover).map(Part::AfterHandover));
+                let parts = parts.chain(itself).collect();
                 match self.give(&next, || Ok((parts, Reaching::Sending)))? {
                     Put::Submitted | Put::Received => Ok(pending),
                     Put::Blocked | Put::Gone => Err(Refusal::Unbegun),

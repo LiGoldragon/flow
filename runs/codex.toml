@@ -8,18 +8,44 @@ region = "bottom_non_empty_lines(1)"
 visible_blocker = true
 any = [{ line_regex = ['(?i)(?:^|·)\s*esc (?:close|cancel|back|clear search/close)\s*$'] }]
 
+# He is in the panel beside the thread: his side conversation (/side), his /diff.
+# What is sent would go into that one, or close it, so it waits, as with a menu,
+# until he closes it or goes back to the thread. Where the panel is shown, its bar
+# of tabs is the first line of the window. Beside it he is in the thread while the
+# line above its prompt ends at the panel, and the panel's last row has no keys of
+# its own.
+[[rules]]
+id = "flow_panel"
+state = "blocked"
+priority = 1200
+region = "whole_recent"
+visible_blocker = true
+regex = ['\A\s*[^\r\n]*×[ \t]+\+[ \t]+›[ \t]*(?:[\r\n]|\z)']
+not = [{ regex = ['(?m)^─{8,}│[^\r\n]*\r?\n›', '│(?:[^\r\n│]* focus sidebar)?\s*\z'] }]
+
+# The Command Center of its agents is open (←, /agents): each letter is a command
+# there, and ctrl+c ends Codex. Its heading is the first line of the window.
+[[rules]]
+id = "flow_agents"
+state = "blocked"
+priority = 1200
+region = "top_non_empty_lines(1)"
+visible_blocker = true
+line_regex = ['^\s*(?:Agent command center|Command Center)\s']
+
 # Codex says itself how it stands, in its status line, also where its animations
 # are off: its title has no sign of its work then, and above the prompt is none
 # while it writes. Its config has "run-state" in the status line. Only what is
-# below the line under the prompt is read: a draft of his can have the same word.
-# A panel of his beside it begins with │.
+# below the line under the prompt is read, and of a row only what is left of a
+# panel's │: a draft of his, or a row of his /diff, can have the same word. That
+# line begins its row.
 [[rules]]
 id = "flow_working"
 state = "working"
 priority = 1040
 region = "bottom_non_empty_lines(10)"
 visible_working = true
-regex = ['─{8,}[^\r\n─]*\r?\n(?:[^─]*[·\n])?[ \t]*(?:Starting|Working|Thinking|Waiting|Undoing)[ \t]*(?:[·│\r\n]|\z)[^─]*\z']
+regex = ['(?m)^─{8,}[^\n]*\n(?:[^─\n][^\n]*\n)*(?:[^\n│]*·)?[ \t]*(?:Starting|Working|Thinking|Waiting|Undoing)[ \t]*(?:[·│][^\n]*)?\r?(?:\n(?:[^─\n][^\n]*)?)*\z']
 
 # Its help stands where the status line was: it is as it was before.
 [[rules]]

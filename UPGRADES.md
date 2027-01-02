@@ -1,12 +1,22 @@
-# Flow 1.20.2 — made again
+# Flow 1.20.3 — made again
 
 An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
 where it was two. So the store is of another form, and `settings.signal`, and each message
 of the two contracts.
 
-From 1.20.0 only the rules of Herdr for Codex are others, in `runs/codex.toml`: they are
-put after Herdr's own, and its `server.reload_agent_manifests` has one that runs read them.
-Nothing is opened again. Herdr says unknown of each thread then, for some seconds.
+The rules of Herdr for Codex are others, in `runs/codex.toml`: they are put after Herdr's
+own, and its `server.reload_agent_manifests` has one that runs read them. Nothing is opened
+again, but for some 4 seconds Herdr says `unknown` of each thread then, and every release
+before this one takes that for free: it would type into a menu that he has open. So they
+are laid first, and in this order:
+
+1. Herdr calls no thread `blocked`: he has no menu open.
+2. The rules are put in their place, and read.
+3. Herdr calls no thread `unknown` any more.
+4. The pair goes over, as is told next. From 1.20.0 to 1.20.2 that is an exchange of the
+   two programs and no more.
+
+This release waits where Herdr says `unknown`, until it knows.
 
 From 1.17.9 or later, no flow is ended for it, and no handover asked:
 
@@ -28,8 +38,9 @@ From 1.17.9 or later, no flow is ended for it, and no handover asked:
 3. The pair of the release before is stopped. In the place, `flow-over <the list>` makes
    `flow.matrix` of `permaflows.matrix`, and says of each address what it is now, which of
    the list are not there, and which are there and not in the list: those keep their two
-   words, and work. It writes over nothing, and makes all of it or nothing. A Nexus that
-   finds the old store alone does not start, and says so.
+   words, and work. It writes over nothing, and makes all of it or nothing: until it is
+   whole it is `making.matrix`. A Nexus that finds the old store alone does not start, and
+   says so.
 4. Both new `.signal` files are put in the place, `opencode/` with them where that is used,
    and the pair of this release is started. Each thread runs on, in its turn too, with
    the hook and the tool of the release that opened it. Such a hook cannot read a letter
@@ -167,11 +178,17 @@ most open menus idle. A message sent into such a menu is not lost, but waits
 until something else happens there. That of Claude is another from 1.17.6: it
 knows the transcript that he opens with ctrl+o, too, so what comes meanwhile is
 given as he closes it. And another from 1.17.10: it knows the menu of a lone `@`.
-That of Codex is another from 1.20.2: where the config of Codex has `animations = false`,
+That of Codex is another from 1.20.3: where the config of Codex has `animations = false`,
 Herdr called it idle through its turns, so a Refresh cut them, a message was gone with a
 harness that ended, and a handover that was still written was said to have failed. What
 Codex says in its status line is read now: `status_line` in its config has to have
-`"run-state"`. In a window of 45 columns or less that is not shown.
+`"run-state"`. In a window of 45 columns or less that is not shown. And what comes
+while he is in his side conversation (`/side`), in his `/diff` or in the Command Center
+of its agents (← in an empty line, `/agents`) waits, as with a menu, and is given as he
+closes it or goes back to the thread (ctrl+/): before, it went into that conversation,
+closed the diff, or ended that Codex. Herdr says “blocked” as long as it is open. An
+Interrupt presses Escape once there, as in a menu: it closes the diff and the Command
+Center, and stops an answer in his side conversation.
 Of OpenCode it would see only what the window shows, which may be another session:
 those rules read in the title of its pane how the thread's own is, as
 `opencode/window` writes it.

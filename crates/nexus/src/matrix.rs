@@ -1,6 +1,6 @@
 //! What the Flow Nexus remembers, in its one Matrix file.
 
-use std::fs::exists;
+use std::fs::{File, exists, remove_file, rename};
 use std::io;
 
 use matrix_engine::{
@@ -29,8 +29,9 @@ pub struct Matrix {
 }
 
 /// Its file, in the Nexus's place, and that of each release before 1.20.0, which is of
-/// another form.
+/// another form. One that is being made has its own name until it is whole.
 const FILE: &str = "flow.matrix";
+const MAKING: &str = "making.matrix";
 pub const FORMER: &str = "permaflows.matrix";
 
 /// What a table is of.
@@ -119,14 +120,17 @@ impl Remembering for Matrix {
                 "{FORMER} is the store of a Flow before 1.20.0: flow-over makes {FILE} of it"
             )));
         }
-        Self::opened()
+        Self::opened(FILE)
     }
 
     fn make(rows: Vec<Row>, begun: Vec<Begun>, stands: Vec<Stand>) -> io::Result<()> {
         if exists(FILE)? {
             return Err(io::Error::other(format!("{FILE} is there already")));
         }
-        let made = Self::opened()?;
+        if exists(MAKING)? {
+            remove_file(MAKING)?;
+        }
+        let made = Self::opened(MAKING)?;
         let mut commit = made.engine.begin_atomic_commit();
         for row in rows {
             commit = commit.assert(made.table, row);
@@ -137,8 +141,11 @@ impl Remembering for Matrix {
         for stand in stands {
             commit = commit.assert(made.stands_table, stand);
         }
-        let made = made.commit(commit);
-        made.map_err(|refusal| io::Error::other(format!("{refusal:?}")))
+        let kept = made.commit(commit);
+        kept.map_err(|refusal| io::Error::other(format!("{refusal:?}")))?;
+        drop(made);
+        rename(MAKING, FILE)?;
+        File::open(".")?.sync_all()
     }
 
     fn rows(&self) -> &[Row] {
@@ -218,12 +225,12 @@ impl Remembering for Matrix {
 
 trait Opening: Sized {
     /// The file as it is, or a new one.
-    fn opened() -> io::Result<Self>;
+    fn opened(file: &str) -> io::Result<Self>;
 }
 
 impl Opening for Matrix {
-    fn opened() -> io::Result<Self> {
-        let open = EngineOpen::new(FILE, SchemaVersion::new(1))
+    fn opened(file: &str) -> io::Result<Self> {
+        let open = EngineOpen::new(file, SchemaVersion::new(1))
             .with_family(&Row::table())
             .with_family(&Begun::table())
             .with_family(&Stand::table());

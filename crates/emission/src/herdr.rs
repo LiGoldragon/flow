@@ -38,6 +38,10 @@ use crate::{Close, Ending, Open, Opened, Prompt, Put, Reaching, Seat, Still, Tit
 /// open in.
 const BLOCKED: &str = "agent_blocked";
 
+/// What is said here of one of which Herdr knows nothing yet: it was started just now,
+/// or Herdr reads its rules anew. A menu of his may be open there.
+const UNKNOWN: &str = "agent_unknown";
+
 /// What is said here of one whose harness reads no keys: he writes his line in
 /// his own editor. No key is pressed there.
 const LENT: &str = "pane_lent";
@@ -138,7 +142,10 @@ impl Harnessing for Paned<'_> {
             }
         }
         let (flow, pane) = (&seat.flow_id, self.pane(&seat.flow_id, &seat.pane_id));
-        let free = herdr.free(flow);
+        let free = match herdr.free(flow) {
+            Err(said) if said.is(UNKNOWN) => herdr.knows(flow).and_then(|()| herdr.free(flow)),
+            free => free,
+        };
         let menu = free.as_ref().is_err_and(|said| said.is(BLOCKED));
         let (cut, is_ahead) = match &self.keys.interrupting {
             Interrupting::Ahead(cut) => (cut, true),
@@ -170,7 +177,11 @@ impl Harnessing for Paned<'_> {
         match told {
             Ok(()) => Ok(Put::Submitted),
             Err(said) if said.gone() => Ok(Put::Gone),
-            Err(said) if [BLOCKED, LENT, TAKEN].iter().any(|code| said.is(code)) => {
+            Err(said)
+                if [BLOCKED, UNKNOWN, LENT, TAKEN]
+                    .iter()
+                    .any(|code| said.is(code)) =>
+            {
                 Ok(Put::Blocked)
             }
             Err(said) => Err(said.into()),
@@ -1463,6 +1474,9 @@ trait Calling {
     /// Whether a prompt can be typed there: then with no keys more.
     fn free(&self, flow: &FlowId) -> Result<String, Said>;
 
+    /// Waits until Herdr knows how a flow stands, for as long as one may take to start.
+    fn knows(&self, flow: &FlowId) -> Result<(), Said>;
+
     /// Whether the harness of this pane is there, and reads its keys: gives its
     /// terminal.
     fn reads(&self, pane: &str) -> Result<Terminal, Said>;
@@ -1626,10 +1640,24 @@ impl Calling for Herdr {
         let there = self.call("agent.get", json!({ "target": flow.agent() }))?;
         let agent = &there["agent"];
         self.reads(agent["pane_id"].as_str().unwrap_or_default())?;
-        if agent["agent_status"] == "blocked" {
-            return Err(BLOCKED.said("the harness is blocked"));
+        match agent["agent_status"].as_str() {
+            Some("blocked") => Err(BLOCKED.said("the harness is blocked")),
+            Some("unknown") => Err(UNKNOWN.said("Herdr does not know how the harness stands")),
+            _ => Ok(String::new()),
         }
-        Ok(String::new())
+    }
+
+    fn knows(&self, flow: &FlowId) -> Result<(), Said> {
+        let wait = self.start_timeout.0;
+        let known = json!({
+            "target": flow.agent(),
+            "until": ["idle", "done", "working", "blocked"],
+            "timeout_ms": wait,
+        });
+        match self.waited("agent.wait", known, wait) {
+            Err(said) if !said.is("timeout") => Err(said),
+            _ => Ok(()),
+        }
     }
 
     /// While it does not, its terminal gives whole lines, or another program

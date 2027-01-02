@@ -216,7 +216,6 @@ impl Opening for Flows {
             Part::ModelId(record.model_id.clone()),
             Part::Effort(effort.clone()),
         ]);
-        told.extend(row.configuration.purpose_option.clone().map(Part::Purpose));
         Ok((opened, told))
     }
 }

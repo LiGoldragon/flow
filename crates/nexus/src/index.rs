@@ -41,7 +41,6 @@ struct Held {
 const NO_CONFIGURATION: Configuration = Configuration {
     model_option: None,
     effort: Effort::Default,
-    purpose_option: None,
     modules: Modules(Vec::new()),
     features: Features(Vec::new()),
     root_option: None,
@@ -345,7 +344,6 @@ impl Indexing for Flows {
                 Edit::Address(_) => {}
                 Edit::Model(model) => configuration.model_option = Some(model),
                 Edit::Effort(effort) => configuration.effort = effort,
-                Edit::Purpose(purpose) => configuration.purpose_option = Some(purpose),
                 Edit::Modules(modules) => configuration.modules = modules,
                 Edit::Features(features) => configuration.features = features,
                 Edit::Root(root) => configuration.root_option = Some(root),

@@ -67,7 +67,6 @@ pub enum Part {
     FlowId(signal_flow::FlowId),
     ModelId(meta_signal_flow::ModelId),
     Effort(signal_flow::Effort),
-    Purpose(signal_flow::Purpose),
     Handover(signal_flow::Handover),
     AfterHandover(AfterHandover),
     Delivered(signal_flow::Delivered),

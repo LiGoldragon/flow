@@ -141,24 +141,6 @@ pub enum Effort {
     Native(alloc::string::String),
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Purpose(pub alloc::string::String);
-#[cfg(feature = "datom")]
-#[rustfmt::skip]
-impl datom_codec::Keying for Purpose {
-    fn as_word(&self) -> &str {
-        datom_codec::Keying::as_word(&self.0)
-    }
-    fn from_word(word: &str) -> Self {
-        Self(datom_codec::Keying::from_word(word))
-    }
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -228,7 +210,6 @@ pub enum Continuity {
 pub struct Configuration {
     pub model_option: core::option::Option<Model>,
     pub effort: Effort,
-    pub purpose_option: core::option::Option<Purpose>,
     pub modules: Modules,
     pub features: Features,
     pub root_option: core::option::Option<Root>,
@@ -244,7 +225,6 @@ pub enum Edit {
     Address(crate::address::Address),
     Model(Model),
     Effort(Effort),
-    Purpose(Purpose),
     Modules(Modules),
     Features(Features),
     Root(Root),
@@ -1094,7 +1074,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-1604298880981607051i64),
+    ::signal::ContractDigest(6994997856570329145i64),
     &[::nexus::DIGEST, ::signal_curriculum_nexus::DIGEST],
 );
 #[rustfmt::skip]

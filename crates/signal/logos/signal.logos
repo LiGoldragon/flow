@@ -110,7 +110,6 @@ Signal
   ; nothing waits for it, and nothing is open that it was asked, or that it asked.
   Model.[ Fable Opus Sonnet Haiku Astra Sol Luna Terra ]
   Effort.[ Default Native.String ]
-  Purpose.String
   Modules.⟦ ModuleReference ⟧
   FeatureName.String
   Features.⟦ FeatureName ⟧
@@ -119,13 +118,12 @@ Signal
   Configuration.{
     Option<Model>
     Effort
-    Option<Purpose>
     Modules
     Features
     Option<Root>
     Continuity }
   Edit.[
-    Address Model Effort Purpose Modules Features Root Continuity
+    Address Model Effort Modules Features Root Continuity
     NoConfiguration NoAddress ]
 
   ; What is sent. A Reply names what it is to: a Result a Question, a Done a

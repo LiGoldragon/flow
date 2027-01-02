@@ -1,8 +1,13 @@
-# Flow 1.20.5 — made again
+# Flow 1.21.0 — made again
 
 An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
 where it was two. So the store is of another form, and `settings.signal`, and each message
 of the two contracts.
+
+A permaflow has no Purpose any more: `EditPermaflow` takes none, and no first prompt has one.
+What `Read` shows of its configuration is six members, where it was seven: the model, the
+effort, the modules, the features, the root and the continuity. Whoever reads it by place
+reads one less after the effort. `flow-over` leaves each Purpose behind, and keeps all else.
 
 The rules of Herdr for Codex are others, in `runs/codex.toml`: they are put after Herdr's
 own, and its `server.reload_agent_manifests` has one that runs read them. Nothing is opened
@@ -14,8 +19,8 @@ are laid first, and in this order:
 2. The rules are put in their place, and read.
 3. Herdr calls no thread `unknown` any more. One that stays so has his help (`?`) open in
    Codex: Escape closes it.
-4. The pair goes over, as is told next. From 1.20.0 to 1.20.4 that is an exchange of the
-   two programs and no more.
+4. The pair goes over, as is told next. The store of a 1.20.0 to 1.20.5, none of which was
+   laid, is not read: `flow.matrix` is taken away, and made once more of `permaflows.matrix`.
 
 This release waits where Herdr says `unknown`, until it knows.
 

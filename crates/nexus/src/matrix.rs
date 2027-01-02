@@ -230,7 +230,7 @@ trait Opening: Sized {
 
 impl Opening for Matrix {
     fn opened(file: &str) -> io::Result<Self> {
-        let open = EngineOpen::new(file, SchemaVersion::new(1))
+        let open = EngineOpen::new(file, SchemaVersion::new(2))
             .with_family(&Row::table())
             .with_family(&Begun::table())
             .with_family(&Stand::table());

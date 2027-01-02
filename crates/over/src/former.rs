@@ -1,5 +1,5 @@
 //! The store of a Flow before 1.20.0, and what was in it as it is now: by its words,
-//! for they are the same.
+//! for they are the same, but of a configuration, which has one member less.
 
 use std::io;
 
@@ -8,7 +8,7 @@ use matrix_engine::{
     Engine, EngineOpen, EngineRecord, FamilyName, QueryPlan, RecordIdentifier, RecordKey,
     SchemaHash, SchemaVersion, TableDescriptor, TableName,
 };
-use signal_flow::FlowId;
+use signal_flow::{Configuration, FlowId, Permaflow};
 use translator::Worded;
 
 #[rustfmt::skip]
@@ -53,7 +53,7 @@ impl Remembered for Former {
         };
         for row in rows.records() {
             former.rows.push(flow_nexus::Row {
-                permaflow: row.permaflow.renewed()?,
+                permaflow: row.permaflow.kept()?,
                 address_vector: Vec::new(),
                 due_vector: row.due_vector.renewed()?,
             });
@@ -100,6 +100,35 @@ trait Renewing {
 impl<Old: Worded> Renewing for Old {
     fn renewed<New: Worded>(&self) -> io::Result<New> {
         New::read(&self.word()).map_err(|error| io::Error::other(error.word()))
+    }
+}
+
+/// A permaflow with all it had, its Purpose aside.
+trait Keeping {
+    fn kept(&self) -> io::Result<Permaflow>;
+}
+
+impl Keeping for signal_flow_former::Permaflow {
+    fn kept(&self) -> io::Result<Permaflow> {
+        let configuration = &self.configuration;
+        Ok(Permaflow {
+            permaflow_id: self.permaflow_id.renewed()?,
+            address_option: self.address_option.renewed()?,
+            configuration: Configuration {
+                model_option: configuration.model_option.renewed()?,
+                effort: configuration.effort.renewed()?,
+                modules: configuration.modules.renewed()?,
+                features: configuration.features.renewed()?,
+                root_option: configuration.root_option.renewed()?,
+                continuity: configuration.continuity.renewed()?,
+            },
+            handover_option: self.handover_option.renewed()?,
+            current_option: self.current_option.renewed()?,
+            next_option: self.next_option.renewed()?,
+            previous_flows: self.previous_flows.renewed()?,
+            waiting: self.waiting.renewed()?,
+            pending: self.pending.renewed()?,
+        })
     }
 }
 

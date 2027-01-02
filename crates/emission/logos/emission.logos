@@ -13,7 +13,7 @@
 ; living, or a menu of his, is Blocked, and is not prompted. One is Cut that ended in
 ; the meantime, and is there again: it is to be opened again.
 Emission
-[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Purpose Root Handover Delivered PaneId Current Features Tokens Refusal ]
+[ :signal_flow:[ Address PermaflowId FlowId SessionId Effort Root Handover Delivered PaneId Current Features Tokens Refusal ]
   :signal_curriculum_nexus:[ SystemText UserText Target ]
   :meta_signal_flow:[ ModelId ] ]
 [ Open Prompt Rest Close Find Title Note ]
@@ -46,7 +46,6 @@ Emission
     FlowId
     ModelId
     Effort
-    Purpose
     Handover
     AfterHandover
     Delivered ]

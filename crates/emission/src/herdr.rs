@@ -1474,7 +1474,7 @@ trait Calling {
     /// Whether a prompt can be typed there: then with no keys more.
     fn free(&self, flow: &FlowId) -> Result<String, Said>;
 
-    /// Waits until Herdr knows how a flow stands, for as long as one may take to start.
+    /// Waits until Herdr knows how a flow stands, for as long as a call may take.
     fn knows(&self, flow: &FlowId) -> Result<(), Said>;
 
     /// Whether the harness of this pane is there, and reads its keys: gives its
@@ -1648,7 +1648,7 @@ impl Calling for Herdr {
     }
 
     fn knows(&self, flow: &FlowId) -> Result<(), Said> {
-        let wait = self.start_timeout.0;
+        let wait = self.call_timeout.0;
         let known = json!({
             "target": flow.agent(),
             "until": ["idle", "done", "working", "blocked"],

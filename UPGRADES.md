@@ -1,4 +1,4 @@
-# Flow 1.20.3 — made again
+# Flow 1.20.4 — made again
 
 An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
 where it was two. So the store is of another form, and `settings.signal`, and each message
@@ -12,8 +12,9 @@ are laid first, and in this order:
 
 1. Herdr calls no thread `blocked`: he has no menu open.
 2. The rules are put in their place, and read.
-3. Herdr calls no thread `unknown` any more.
-4. The pair goes over, as is told next. From 1.20.0 to 1.20.2 that is an exchange of the
+3. Herdr calls no thread `unknown` any more. One that stays so has his help (`?`) open in
+   Codex: Escape closes it.
+4. The pair goes over, as is told next. From 1.20.0 to 1.20.3 that is an exchange of the
    two programs and no more.
 
 This release waits where Herdr says `unknown`, until it knows.
@@ -178,7 +179,7 @@ most open menus idle. A message sent into such a menu is not lost, but waits
 until something else happens there. That of Claude is another from 1.17.6: it
 knows the transcript that he opens with ctrl+o, too, so what comes meanwhile is
 given as he closes it. And another from 1.17.10: it knows the menu of a lone `@`.
-That of Codex is another from 1.20.3: where the config of Codex has `animations = false`,
+That of Codex is another from 1.20.4: where the config of Codex has `animations = false`,
 Herdr called it idle through its turns, so a Refresh cut them, a message was gone with a
 harness that ended, and a handover that was still written was said to have failed. What
 Codex says in its status line is read now: `status_line` in its config has to have
@@ -188,7 +189,10 @@ of its agents (← in an empty line, `/agents`) waits, as with a menu, and is gi
 closes it or goes back to the thread (ctrl+/): before, it went into that conversation,
 closed the diff, or ended that Codex. Herdr says “blocked” as long as it is open. An
 Interrupt presses Escape once there, as in a menu: it closes the diff and the Command
-Center, and stops an answer in his side conversation.
+Center, and stops an answer in his side conversation. Where he has taken the thread in the
+Command Center with Enter, its column stays beside it, and what comes is given at once;
+only where it counts more than one agent it waits as long as the column stands, for the
+other may be the one that he is in.
 Of OpenCode it would see only what the window shows, which may be another session:
 those rules read in the title of its pane how the thread's own is, as
 `opencode/window` writes it.

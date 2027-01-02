@@ -11,17 +11,28 @@ any = [{ line_regex = ['(?i)(?:^|·)\s*esc (?:close|cancel|back|clear search/clo
 # He is in the panel beside the thread: his side conversation (/side), his /diff.
 # What is sent would go into that one, or close it, so it waits, as with a menu,
 # until he closes it or goes back to the thread. Where the panel is shown, its bar
-# of tabs is the first line of the window. Beside it he is in the thread while the
-# line above its prompt ends at the panel, and the panel's last row has no keys of
-# its own.
+# of tabs is the first line of the window, and its edge is in each line below. Beside
+# it he is in the thread while the line above its prompt ends at the panel, and the
+# panel's last row has no keys of its own.
 [[rules]]
 id = "flow_panel"
 state = "blocked"
 priority = 1200
 region = "whole_recent"
 visible_blocker = true
-regex = ['\A\s*[^\r\n]*×[ \t]+\+[ \t]+›[ \t]*(?:[\r\n]|\z)']
-not = [{ regex = ['(?m)^─{8,}│[^\r\n]*\r?\n›', '│(?:[^\r\n│]* focus sidebar)?\s*\z'] }]
+regex = ['\A\s*[^\r\n]*│ [^\r\n│]*×[ \t]+\+[ \t]+›[ \t]*\r?\n(?:[^\r\n]*│[^\r\n]*\r?\n){8}']
+not = [{ regex = ['(?m)^─{8,}│[^\r\n]*\r?\n[›!]', '│(?:[^\r\n│]* focus sidebar)?\s*\z'] }]
+
+# In a window of less than 100 columns the panel has all of it. In a wider one such a
+# first line is a thread's own: an answer that tells of that bar.
+[[rules]]
+id = "flow_panel_alone"
+state = "blocked"
+priority = 1200
+region = "whole_recent"
+visible_blocker = true
+regex = ['\A\s*[^\r\n│]*×[ \t]+\+[ \t]+›[ \t]*(?:[\r\n]|\z)']
+not = [{ regex = ['(?m)^[^\r\n]{100}'] }]
 
 # The Command Center of its agents is open (←, /agents): each letter is a command
 # there, and ctrl+c ends Codex. Its heading is the first line of the window.
@@ -29,9 +40,20 @@ not = [{ regex = ['(?m)^─{8,}│[^\r\n]*\r?\n›', '│(?:[^\r\n│]* focus si
 id = "flow_agents"
 state = "blocked"
 priority = 1200
-region = "top_non_empty_lines(1)"
+region = "whole_recent"
 visible_blocker = true
-line_regex = ['^\s*(?:Agent command center|Command Center)\s']
+regex = ['\A\s*(?:Agent command center|Command Center)\s[^\n]*\n\s*All \d']
+not = [{ regex = ['\A[^\n]*\n\s*All 1\s', '\^x a focus Comm[^\n│]*(?:│[^\n]*)?\s*\z'] }]
+
+# He has taken the thread there, the only one: the column stays beside it, and the
+# thread is at the right of it.
+[[rules]]
+id = "flow_working_beside"
+state = "working"
+priority = 1040
+region = "whole_recent"
+visible_working = true
+regex = ['\A\s*Command Center\s[\s\S]*│ ?─{8,}[^\n]*\n(?:[^\n─]*\n)*[^\n│─]*│(?:[^\n│─]*·)?[ \t]*(?:Starting|Working|Thinking|Waiting|Undoing)[ \t]*(?:[·│][^\n─]*)?(?:\n[^\n─]*)*\z']
 
 # Codex says itself how it stands, in its status line, also where its animations
 # are off: its title has no sign of its work then, and above the prompt is none

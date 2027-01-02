@@ -84,9 +84,9 @@ rec {
       debug = internal.debugCrate { inherit packageId; };
     };
     "meta-signal-flow" = rec {
-      packageId = "meta-signal-flow 1.20.1";
+      packageId = "meta-signal-flow 1.20.2";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "meta-signal-flow 1.20.1";
+        packageId = "meta-signal-flow 1.20.2";
       };
 
       # Debug support which might change between releases.
@@ -94,9 +94,9 @@ rec {
       debug = internal.debugCrate { inherit packageId; };
     };
     "signal-flow" = rec {
-      packageId = "signal-flow 1.20.1";
+      packageId = "signal-flow 1.20.2";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow 1.20.1";
+        packageId = "signal-flow 1.20.2";
       };
 
       # Debug support which might change between releases.
@@ -675,7 +675,7 @@ rec {
       };
       "flow-emission" = rec {
         crateName = "flow-emission";
-        version = "1.20.1";
+        version = "1.20.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "flow_emission";
@@ -688,7 +688,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 1.20.1";
+            packageId = "meta-signal-flow 1.20.2";
           }
           {
             name = "nexus";
@@ -729,7 +729,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 1.20.1";
+            packageId = "signal-flow 1.20.2";
           }
           {
             name = "translator";
@@ -757,7 +757,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "1.20.1";
+        version = "1.20.2";
         edition = "2024";
         crateBin = [
           {
@@ -784,7 +784,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 1.20.1";
+            packageId = "meta-signal-flow 1.20.2";
           }
           {
             name = "nexus";
@@ -813,7 +813,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 1.20.1";
+            packageId = "signal-flow 1.20.2";
           }
           {
             name = "tokio";
@@ -833,7 +833,7 @@ rec {
       };
       "flow-over" = rec {
         crateName = "flow-over";
-        version = "1.20.1";
+        version = "1.20.2";
         edition = "2024";
         crateBin = [
           {
@@ -866,7 +866,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 1.20.1";
+            packageId = "meta-signal-flow 1.20.2";
             features = [ "datom" ];
           }
           {
@@ -894,7 +894,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 1.20.1";
+            packageId = "signal-flow 1.20.2";
             features = [ "datom" ];
           }
           {
@@ -909,7 +909,7 @@ rec {
       };
       "flow-translator" = rec {
         crateName = "flow-translator";
-        version = "1.20.1";
+        version = "1.20.2";
         edition = "2024";
         crateBin = [
           {
@@ -948,7 +948,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 1.20.1";
+            packageId = "meta-signal-flow 1.20.2";
             features = [ "datom" ];
           }
           {
@@ -973,7 +973,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 1.20.1";
+            packageId = "signal-flow 1.20.2";
             features = [ "datom" ];
           }
           {
@@ -1595,9 +1595,9 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
-      "meta-signal-flow 1.20.1" = rec {
+      "meta-signal-flow 1.20.2" = rec {
         crateName = "meta-signal-flow";
-        version = "1.20.1";
+        version = "1.20.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_flow";
@@ -1631,7 +1631,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 1.20.1";
+            packageId = "signal-flow 1.20.2";
           }
           {
             name = "translator-contract";
@@ -2756,9 +2756,9 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
-      "signal-flow 1.20.1" = rec {
+      "signal-flow 1.20.2" = rec {
         crateName = "signal-flow";
-        version = "1.20.1";
+        version = "1.20.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_flow";

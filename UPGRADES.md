@@ -1,4 +1,4 @@
-# Flow 1.20.1 — made again
+# Flow 1.20.2 — made again
 
 An address is three words now, `{ Domain Role Function }`, as `{ Main Direction System }`,
 where it was two. So the store is of another form, and `settings.signal`, and each message
@@ -167,11 +167,11 @@ most open menus idle. A message sent into such a menu is not lost, but waits
 until something else happens there. That of Claude is another from 1.17.6: it
 knows the transcript that he opens with ctrl+o, too, so what comes meanwhile is
 given as he closes it. And another from 1.17.10: it knows the menu of a lone `@`.
-That of Codex is another from 1.20.1: where the config of Codex has `animations = false`,
+That of Codex is another from 1.20.2: where the config of Codex has `animations = false`,
 Herdr called it idle through its turns, so a Refresh cut them, a message was gone with a
 harness that ended, and a handover that was still written was said to have failed. What
 Codex says in its status line is read now: `status_line` in its config has to have
-`"run-state"`.
+`"run-state"`. In a window of 45 columns or less that is not shown.
 Of OpenCode it would see only what the window shows, which may be another session:
 those rules read in the title of its pane how the thread's own is, as
 `opencode/window` writes it.
